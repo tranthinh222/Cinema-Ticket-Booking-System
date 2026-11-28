@@ -1,0 +1,24 @@
+{
+  "name": "cinema-ticket-booking-system",
+  "version": "1.0.0",
+  "description": "Web Programming course project – Cinema Ticket Booking System, an online movie ticket booking platform for a cinema chain in Vietnam.",
+  "scripts": {
+    "dev": "npm run dev -w client",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "private": true,
+  "workspaces": [
+    "client",
+    "services/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
