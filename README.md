@@ -2,53 +2,56 @@
 
 Web Programming course project – an online movie ticket booking platform for a cinema chain in Vietnam.
 
-> Đồ án môn Lập trình Web – Hệ thống đặt vé xem phim trực tuyến.
-
-## Cấu trúc thư mục
+## Project structure
 
 ```
 .
-├── client/                # SPA React (Vite, Tailwind CSS, shadcn/ui)
+├── client/                # React SPA (Vite, Tailwind CSS, shadcn/ui)
 ├── services/
-│   ├── api/               # Dịch vụ lõi: xác thực, rạp, phim, suất chiếu, đặt vé, báo cáo
-│   ├── payment/           # Dịch vụ thanh toán giả lập
-│   └── notification/      # Dịch vụ thông báo: email, vé điện tử QR
+│   ├── api/               # Core service: auth, cinemas, movies, showtimes, bookings, reports
+│   ├── payment/           # Mock payment service
+│   └── notification/      # Notification service: emails, QR e-tickets
 └── packages/
-    └── shared/            # Schema zod và hằng số dùng chung FE/BE
+    └── shared/            # Shared zod schemas and constants (frontend & backend)
 ```
 
-Dự án dùng **npm workspaces**: chỉ cần chạy `npm install` một lần ở thư mục gốc.
+This project uses **npm workspaces**: run `npm install` once at the repository root.
 
-## Yêu cầu
+## Requirements
 
 - Node.js >= 22
 - npm >= 10
 
-## Cài đặt và chạy
+## Getting started
 
 ```bash
-npm install        # cài dependency cho tất cả workspace
-npm run dev        # chạy client tại http://localhost:5173
-npm run build      # build tất cả workspace
-npm run lint       # lint tất cả workspace
-npm test           # chạy test tất cả workspace
+npm install        # install dependencies for all workspaces
+npm run dev        # start the client at http://localhost:5173
+npm run build      # build all workspaces
+npm run lint       # lint all workspaces
+npm test           # run tests in all workspaces
 ```
 
-Chạy lệnh cho một workspace cụ thể:
+Run a script in a specific workspace:
 
 ```bash
 npm run <script> -w client
 npm run <script> -w @cinema/api
 ```
 
-Thêm component shadcn/ui (chạy trong thư mục `client`):
+Add a shadcn/ui component (run inside `client/`):
 
 ```bash
 npx shadcn@latest add <component>
 ```
 
-## Quy trình làm việc
+## Workflow
 
-- Không push trực tiếp lên `main`; tạo nhánh mới (`feature/...`, `fix/...`) và mở Pull Request.
-- Mỗi Pull Request cần ít nhất 1 thành viên review trước khi merge.
-- Không commit bí mật (mật khẩu, khóa JWT, API key); dùng biến môi trường và chỉ commit `.env.example`.
+- Never push directly to `main`; create a branch (`feature/...`, `fix/...`) and open a Pull Request.
+- Every Pull Request needs at least one approving review from another member before merging.
+- Never commit secrets (database passwords, JWT keys, API keys); use environment variables and commit only `.env.example`.
+
+## Conventions
+
+- Code, database tables/columns, API endpoints, JSON fields, commit messages and documentation are written in **English**.
+- User-facing UI text is in **Vietnamese** (with diacritics), as required by the project specification.
