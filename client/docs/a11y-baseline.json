@@ -1,0 +1,74 @@
+{
+  "checked_at": "2026-12-03",
+  "browser": "Chromium",
+  "tags": [
+    "wcag2a",
+    "wcag2aa",
+    "wcag21a",
+    "wcag21aa",
+    "wcag22aa"
+  ],
+  "results": [
+    {
+      "path": "/",
+      "viewport_width": 360,
+      "violations": []
+    },
+    {
+      "path": "/movies",
+      "viewport_width": 360,
+      "violations": []
+    },
+    {
+      "path": "/movies/example",
+      "viewport_width": 360,
+      "violations": []
+    },
+    {
+      "path": "/missing",
+      "viewport_width": 360,
+      "violations": []
+    },
+    {
+      "path": "/",
+      "viewport_width": 768,
+      "violations": []
+    },
+    {
+      "path": "/movies",
+      "viewport_width": 768,
+      "violations": []
+    },
+    {
+      "path": "/movies/example",
+      "viewport_width": 768,
+      "violations": []
+    },
+    {
+      "path": "/missing",
+      "viewport_width": 768,
+      "violations": []
+    },
+    {
+      "path": "/",
+      "viewport_width": 1280,
+      "violations": []
+    },
+    {
+      "path": "/movies",
+      "viewport_width": 1280,
+      "violations": []
+    },
+    {
+      "path": "/movies/example",
+      "viewport_width": 1280,
+      "violations": []
+    },
+    {
+      "path": "/missing",
+      "viewport_width": 1280,
+      "violations": []
+    }
+  ],
+  "limits": "Automated checks only; screen-reader and full manual WCAG audit pending."
+}
