@@ -5,11 +5,11 @@ import { defineConfig } from "vitest/config";
 
 // https://vite.dev/config/
 export default defineConfig({
-	test: { include: ["src/**/*.test.{js,jsx}"] },
-	plugins: [react(), tailwindcss()],
-	resolve: {
-		alias: {
-			"@": path.resolve(import.meta.dirname, "./src"),
-		},
-	},
+  test: { include: ["src/**/*.test.{js,jsx}"] },
+  plugins: [react(), tailwindcss()],
+  resolve: {
+    alias: {
+      "@": path.resolve(import.meta.dirname, "./src"),
+    },
+  },
 });
