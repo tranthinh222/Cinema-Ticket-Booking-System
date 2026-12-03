@@ -1,0 +1,76 @@
+import {
+	Clapperboard,
+	ExternalLink,
+	Menu,
+	PanelLeftClose,
+	PanelLeftOpen,
+	X,
+} from "lucide-react";
+import { Link } from "react-router";
+import { adminPath } from "@/app/admin-navigation";
+import { Button } from "@/components/ui/button";
+
+export function AdminHeader({
+	collapsed,
+	mobileOpen,
+	mobileToggleRef,
+	onToggleSidebar,
+	onToggleMobile,
+}) {
+	const desktopLabel = collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên";
+	const mobileLabel = mobileOpen ? "Đóng menu quản trị" : "Mở menu quản trị";
+	const DesktopIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+	const MobileIcon = mobileOpen ? X : Menu;
+
+	return (
+		<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b bg-card px-3 sm:px-5">
+			<div className="flex min-w-0 items-center gap-2 sm:gap-3">
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					className="md:hidden"
+					ref={mobileToggleRef}
+					aria-label={mobileLabel}
+					aria-controls="admin-sidebar"
+					aria-expanded={mobileOpen}
+					onClick={onToggleMobile}
+				>
+					<MobileIcon aria-hidden="true" className="size-5" />
+				</Button>
+				<Button
+					type="button"
+					variant="ghost"
+					size="icon"
+					className="hidden md:inline-flex"
+					aria-label={desktopLabel}
+					title={desktopLabel}
+					aria-controls="admin-sidebar"
+					aria-expanded={!collapsed}
+					onClick={onToggleSidebar}
+				>
+					<DesktopIcon aria-hidden="true" className="size-5" />
+				</Button>
+				<Link
+					to={adminPath}
+					className="inline-flex min-h-11 items-center gap-2 font-bold tracking-tight"
+				>
+					<Clapperboard
+						aria-hidden="true"
+						className="size-6 shrink-0 text-primary"
+					/>
+					Cinema
+					<span className="hidden text-sm font-medium text-muted-foreground sm:inline">
+						Quản trị
+					</span>
+				</Link>
+			</div>
+			<Button asChild variant="outline">
+				<Link to="/">
+					<ExternalLink aria-hidden="true" />
+					<span>Trang khách</span>
+				</Link>
+			</Button>
+		</header>
+	);
+}

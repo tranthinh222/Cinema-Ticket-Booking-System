@@ -1,0 +1,39 @@
+import { LoadingPage } from "@/components/common/loading-page";
+import { RouteError } from "@/components/common/route-error";
+import {
+	adminAreaRoles,
+	adminGroups,
+	adminOverview,
+	adminPath,
+} from "./admin-navigation";
+
+export const adminRoute = {
+	path: adminPath,
+	lazy: () => import("@/layouts/admin-layout"),
+	ErrorBoundary: RouteError,
+	HydrateFallback: LoadingPage,
+	// Roles describe the intended access for integration with the shared auth module.
+	handle: { roles: adminAreaRoles },
+	children: [
+		{
+			index: true,
+			lazy: () => import("@/pages/admin/admin-dashboard"),
+			handle: { breadcrumb: adminOverview.label, roles: adminAreaRoles },
+		},
+		...adminGroups.flatMap(({ entries }) =>
+			entries.map(({ path, label, roles }) => ({
+				path,
+				lazy: () => import("@/pages/admin/admin-placeholder"),
+				handle: { breadcrumb: label, roles },
+			})),
+		),
+		{
+			path: "*",
+			lazy: async () => {
+				const { AdminNotFound } = await import("@/pages/admin/admin-placeholder");
+				return { Component: AdminNotFound };
+			},
+			handle: { breadcrumb: "Không tìm thấy trang", roles: adminAreaRoles },
+		},
+	],
+};
