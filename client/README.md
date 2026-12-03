@@ -36,6 +36,7 @@ The API must allow the configured client origin through CORS.
 - `src/components/common/`: initial loading and route error UI.
 - `src/lib/query-client.js`: Query client and a factory for isolated tests.
 - `src/lib/api-client.js`: JSON fetch wrapper and `ApiError`.
+- `src/lib/formatters.js`: Vietnamese đồng and Vietnam date/time formatting.
 - `src/components/ui/`: existing shadcn/ui components.
 
 | URL             | Purpose                                                         |
@@ -99,12 +100,21 @@ failures retry once; 4xx and aborts do not retry. Mutations never retry automati
 Override timing per feature: seat availability needs its own polling/stale settings.
 Clear private cached data on logout when auth is integrated.
 
+## Intl formatting
+
+Use `formatVnd(amount)` for numeric VND amounts and
+`formatVietnamDateTime(value)` for `Date` values or ISO timestamps with an
+explicit timezone (`Z` or an offset). For example, `2026-12-05T17:30:00Z`
+displays as `06/12/2026, 00:30` in `Asia/Ho_Chi_Minh`. Avoid timestamps
+without a timezone because JavaScript interprets them using the runtime's local
+timezone.
+
 ## Scope and validation
 
-Week 1 foundation only: no admin layout, auth flows, checkout, catalog API,
-Intl utilities, database tables or migrations. These remain separate tasks.
-Tests cover HTTP response/error/cancellation behavior, cache retry defaults, and
-lazy nested routing, not-found navigation and route error recovery.
+Week 1 client foundation and Intl utilities only: no admin layout, auth flows,
+checkout, catalog API, database tables or migrations. These remain separate tasks.
+Tests cover HTTP response/error/cancellation behavior, cache retry defaults,
+Intl formatting, lazy nested routing, not-found navigation and route error recovery.
 
 ```bash
 # From the repository root, after building:
