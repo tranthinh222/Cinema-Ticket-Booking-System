@@ -2,10 +2,15 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createDb } from './db/knex.js';
+import { createMailer, createTransport } from './mail/transport.js';
+import { createNotificationRepository } from './repositories/notificationRepository.js';
+import { createEmailService } from './services/emailService.js';
 
 const env = loadEnv();
 const db = createDb();
-const app = createApp({ db });
+const mailer = createMailer({ transport: createTransport(env), from: env.MAIL_FROM });
+const emailService = createEmailService({ repository: createNotificationRepository(db), mailer });
+const app = createApp({ db, emailService, apiKeys: env.NOTIFICATION_API_KEY });
 
 const server = app.listen(env.PORT, () => {
   console.log(`Notification service running on http://localhost:${env.PORT}`);
