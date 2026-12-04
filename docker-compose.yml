@@ -103,6 +103,8 @@ services:
       args:
         SERVICE_DIR: services/notification
         WORKSPACE: "@cinema/notification"
+    # Apply pending migrations of cinema_notification before starting the server.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/notification && npm start --workspace=@cinema/notification"]
     environment:
       PORT: 3002
       DB_HOST: postgres
