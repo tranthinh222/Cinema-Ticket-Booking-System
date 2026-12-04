@@ -32,6 +32,37 @@ npm run lint       # lint all workspaces
 npm test           # run tests in all workspaces
 ```
 
+## Running with Docker Compose
+
+The whole backend stack runs with Docker Compose: PostgreSQL (one server with three databases
+`cinema_api`, `cinema_payment`, `cinema_notification`), Mailpit and the three backend services.
+
+```bash
+cp .env.example .env               # local development values
+docker compose up -d --build       # start everything
+docker compose ps                  # check health status
+docker compose logs -f api         # follow logs of one service
+docker compose down                # stop (add -v to also delete the database volume)
+```
+
+| Service      | URL                          |
+| ------------ | ---------------------------- |
+| api          | http://localhost:3000        |
+| payment      | http://localhost:3001        |
+| notification | http://localhost:3002        |
+| Mailpit UI   | http://localhost:8025        |
+| PostgreSQL   | `localhost:5432` (user/password from `.env`) |
+
+Host ports can be changed in `.env` (e.g. `POSTGRES_PORT=5433` if a local PostgreSQL already uses 5432).
+The database init script in `docker/postgres/init/` only runs when the volume is first created;
+run `docker compose down -v` to recreate the databases from scratch.
+
+To run only the infrastructure and start the services with `npm run dev` on the host:
+
+```bash
+docker compose up -d postgres mailpit
+```
+
 Run a script in a specific workspace:
 
 ```bash
