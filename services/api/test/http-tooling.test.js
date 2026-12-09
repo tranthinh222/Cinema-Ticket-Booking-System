@@ -145,7 +145,19 @@ test('OpenAPI documents existing routes and accepts module registrations', {
   assert.equal(response.status, 200);
   const { openapi, paths, components } = await response.json();
   assert.equal(openapi, '3.1.0');
-  assert.deepEqual(Object.keys(paths).sort(), ['/', '/api/health']);
+  assert.deepEqual(Object.keys(paths).sort(), [
+    '/',
+    '/api/cinemas',
+    '/api/cinemas/{cinemaId}',
+    '/api/cinemas/{cinemaId}/rooms',
+    '/api/cinemas/{cinemaId}/rooms/{roomId}',
+    '/api/cinemas/{cinemaId}/rooms/{roomId}/seats',
+    '/api/cinemas/{cinemaId}/rooms/{roomId}/seats/{seatId}',
+    '/api/health',
+  ]);
+  for (const [path, operations] of Object.entries(paths)) {
+    if (path.startsWith('/api/cinemas')) assert.deepEqual(Object.keys(operations), ['get']);
+  }
   for (const schema of ['RootResponse', 'HealthResponse', 'ApiError', 'ValidationError', 'InvalidJsonError', 'PaginationMetadata']) {
     assert.ok(components.schemas[schema], schema);
   }

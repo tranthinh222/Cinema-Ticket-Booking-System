@@ -1,18 +1,27 @@
 import express from 'express';
 import cors from 'cors';
 import routes from './routes/index.js';
+import db from './db/knex.js';
+import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations } from './cinema/router.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { createDocumentationRouter } from './openapi/router.js';
 
-const app = express();
+export function createApp({ database = db, cinemaWriteAccess } = {}) {
+  const app = express();
+  const documentation = [registerCinemaOperations(cinemaReads)];
+  if (cinemaWriteAccess !== undefined) {
+    documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
+  }
 
-app.use(cors());
-app.use(express.json());
-app.get('/', (req, res) => {
-  res.json({ message: 'Cinema API is running' });
-});
-app.use('/api', routes);
-app.use(createDocumentationRouter());
-app.use(errorHandler);
+  app.use(cors());
+  app.use(express.json());
+  app.get('/', (req, res) => {
+    res.json({ message: 'Cinema API is running' });
+  });
+  app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
+  app.use(createDocumentationRouter(documentation));
+  app.use(errorHandler);
+  return app;
+}
 
-export default app;
+export default createApp();
