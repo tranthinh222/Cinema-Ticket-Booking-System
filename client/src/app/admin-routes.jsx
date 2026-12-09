@@ -13,6 +13,11 @@ const cinemaPages = {
 	"seat-maps": "SeatMapsPage",
 };
 
+const catalogRoutes = {
+	"ticket-prices": async () => ({ Component: (await import("@/pages/admin/catalog")).TicketPricesPage }),
+	combos: async () => ({ Component: (await import("@/pages/admin/catalog")).CombosPage }),
+};
+
 export const adminRoute = {
 	path: adminPath,
 	lazy: () => import("@/layouts/admin-layout"),
@@ -29,12 +34,12 @@ export const adminRoute = {
 		...adminGroups.flatMap(({ entries }) =>
 			entries.map(({ path, label, roles }) => ({
 				path,
-				lazy: cinemaPages[path]
+				lazy: catalogRoutes[path] ?? (cinemaPages[path]
 					? async () => {
 							const pages = await import("@/pages/admin/cinema-setup");
 							return { Component: pages[cinemaPages[path]] };
 						}
-					: () => import("@/pages/admin/admin-placeholder"),
+					: () => import("@/pages/admin/admin-placeholder")),
 				handle: { breadcrumb: label, roles },
 			})),
 		),

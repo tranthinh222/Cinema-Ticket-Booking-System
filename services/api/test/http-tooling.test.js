@@ -153,7 +153,11 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/cinemas/{cinemaId}/rooms/{roomId}',
     '/api/cinemas/{cinemaId}/rooms/{roomId}/seats',
     '/api/cinemas/{cinemaId}/rooms/{roomId}/seats/{seatId}',
+    '/api/combos',
+    '/api/combos/{id}',
     '/api/health',
+    '/api/ticket-prices',
+    '/api/ticket-prices/{id}',
   ]);
   for (const [path, operations] of Object.entries(paths)) {
     if (path.startsWith('/api/cinemas')) assert.deepEqual(Object.keys(operations), ['get']);
