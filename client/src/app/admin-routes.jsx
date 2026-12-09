@@ -7,6 +7,12 @@ import {
 	adminPath,
 } from "./admin-navigation";
 
+const cinemaPages = {
+	cinemas: "CinemasPage",
+	rooms: "RoomsPage",
+	"seat-maps": "SeatMapsPage",
+};
+
 export const adminRoute = {
 	path: adminPath,
 	lazy: () => import("@/layouts/admin-layout"),
@@ -23,7 +29,12 @@ export const adminRoute = {
 		...adminGroups.flatMap(({ entries }) =>
 			entries.map(({ path, label, roles }) => ({
 				path,
-				lazy: () => import("@/pages/admin/admin-placeholder"),
+				lazy: cinemaPages[path]
+					? async () => {
+							const pages = await import("@/pages/admin/cinema-setup");
+							return { Component: pages[cinemaPages[path]] };
+						}
+					: () => import("@/pages/admin/admin-placeholder"),
 				handle: { breadcrumb: label, roles },
 			})),
 		),

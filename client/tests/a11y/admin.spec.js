@@ -8,6 +8,9 @@ for (const width of [360, 768, 1280]) {
 	test(`admin navigation, reflow and accessibility at ${width}px`, async ({ page }) => {
 		const mobile = width < 768;
 		await page.setViewportSize({ width, height: 800 });
+		await page.route("**/api/cinemas?*", (route) =>
+			route.fulfill({ json: { data: [], pagination: { totalPages: 0 } } }),
+		);
 		await page.goto("/admin");
 
 		const main = page.getByRole("main");
@@ -37,7 +40,7 @@ for (const width of [360, 768, 1280]) {
 		await rooms.click();
 		await expect(page).toHaveURL(/\/admin\/rooms$/);
 		await expect(main.getByRole("heading", { level: 1 })).toHaveText("Phòng chiếu");
-		await expect(main.getByRole("heading", { name: "Chưa triển khai" })).toBeVisible();
+		await expect(main.getByText("Chưa có cụm rạp.")).toBeVisible();
 		await expect(main).toBeFocused();
 		await expect(page.getByRole("navigation", { name: "Đường dẫn trang" }).locator('[aria-current="page"]')).toHaveText("Phòng chiếu");
 
@@ -87,4 +90,88 @@ test("opens admin routes directly and keeps the admin shell for unknown pages", 
 	await expect(page).toHaveURL(/\/admin$/);
 	await page.getByRole("link", { name: "Trang khách" }).click();
 	await expect(page.getByRole("navigation", { name: "Điều hướng chính" })).toBeVisible();
+});
+
+test("loads cinema, room and paginated seats and edits a draft without sending writes", async ({ page }) => {
+	await page.setViewportSize({ width: 360, height: 800 });
+	const requests = [];
+	const cinema = { id: 21, name: "Rạp Bình Minh", city: "Hà Nội", address: "16 Lê Duẩn", is_active: true };
+	const room = { id: 42, name: "Phòng IMAX", screen_type: "imax", supports_3d: true, total_rows: 2, total_columns: 5, is_active: true };
+	const seats = [
+		{ id: 1, row_label: "A", column_number: 1, seat_type: "standard", span: 1, is_active: true },
+		{ id: 2, row_label: "A", column_number: 2, seat_type: "vip", span: 1, is_active: false },
+		{ id: 3, row_label: "B", column_number: 4, seat_type: "couple", span: 2, is_active: true },
+	];
+	const layoutPath = "/api/cinemas/21/rooms/42/seats";
+	await page.route("**/api/cinemas**", async (route) => {
+		const url = new URL(route.request().url());
+		const method = route.request().method();
+		requests.push({ method, path: url.pathname, page: url.searchParams.get("page") });
+		const data = {
+			"/api/cinemas": [cinema],
+			"/api/cinemas/21/rooms": [room, { ...room, id: 43, name: "Phòng 02" }],
+			"/api/cinemas/21/rooms/43/seats": [],
+			[layoutPath]: url.searchParams.get("page") === "1" ? seats.slice(0, 2) : seats.slice(2),
+		}[url.pathname];
+		if (method !== "GET" || !data) return route.fulfill({ status: 404 });
+		return route.fulfill({ json: { data, pagination: { totalPages: url.pathname === layoutPath ? 2 : 1 } } });
+	});
+
+	await page.goto("/admin/cinemas");
+	await page.getByRole("link", { name: "Xem phòng chiếu – Rạp Bình Minh" }).click();
+	await expect(page).toHaveURL(/\/admin\/rooms\?cinemaId=21$/);
+	await page.getByRole("link", { name: "Xem sơ đồ ghế – Phòng IMAX" }).click();
+	await expect(page).toHaveURL(/\/admin\/seat-maps\?cinemaId=21&roomId=42$/);
+	await expect(page.getByRole("button", { name: "A1 · Ghế thường" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "A2 · Ghế VIP · Ngừng sử dụng" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "B4 · Ghế đôi" })).toBeVisible();
+	await expect(page.getByRole("button", { name: "Thêm ghế tại B5" })).toHaveCount(0);
+	await expect(page.getByRole("button", { name: "Lưu sơ đồ" })).toBeDisabled();
+	await checkAccessibilityAndReflow(page);
+	const first = page.getByRole("button", { name: "A1 · Ghế thường" });
+	await first.focus();
+	await page.keyboard.press("ArrowRight");
+	await expect(page.getByRole("button", { name: "A2 · Ghế VIP · Ngừng sử dụng" })).toBeFocused();
+	await page.keyboard.press("Enter");
+	await page.getByRole("button", { name: "Quay lại lưới ghế" }).click();
+	await expect(page.getByRole("button", { name: "A2 · Ghế VIP · Ngừng sử dụng" })).toBeFocused();
+
+	await page.getByRole("button", { name: "Thêm ghế tại B3" }).click();
+	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("couple");
+	const apply = page.getByRole("button", { name: "Áp dụng vào bản nháp" });
+	await apply.click();
+	await expect(page.getByRole("alert")).toContainText("chồng lên ghế khác");
+	await page.getByRole("spinbutton", { name: "Cột bắt đầu" }).fill("5");
+	await apply.click();
+	await expect(page.getByRole("alert")).toContainText("vượt kích thước phòng");
+	await page.getByRole("textbox", { name: "Hàng" }).fill("a");
+	await page.getByRole("spinbutton", { name: "Cột bắt đầu" }).fill("4");
+	await apply.click();
+	await expect(page.getByRole("button", { name: "A4 · Ghế đôi · Bản nháp" })).toBeVisible();
+	await page.getByRole("button", { name: "Bỏ ghế nháp" }).click();
+	await expect(page.getByRole("button", { name: "Thêm ghế tại A4" })).toBeVisible();
+
+	await page.getByRole("button", { name: "A1 · Ghế thường" }).click();
+	await expect(page.getByRole("button", { name: "Xóa ghế" })).toBeDisabled();
+	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("vip");
+	await apply.click();
+	await expect(page.getByRole("button", { name: "A1 · Ghế VIP · Bản nháp" })).toBeVisible();
+	await page.getByRole("combobox", { name: "Phòng chiếu" }).selectOption("43");
+	await page.getByRole("button", { name: "Tiếp tục chỉnh" }).click();
+	await expect(page.getByRole("button", { name: "A1 · Ghế VIP · Bản nháp" })).toBeVisible();
+	await page.goBack();
+	await page.getByRole("dialog").waitFor();
+	await page.keyboard.press("Escape");
+	await expect(page).toHaveURL(/roomId=42$/);
+	await page.getByRole("button", { name: "Hủy bản nháp" }).click();
+	await expect(page.getByRole("button", { name: "A1 · Ghế thường" })).toBeVisible();
+	await first.click();
+	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("vip");
+	await page.getByRole("combobox", { name: "Phòng chiếu" }).selectOption("43");
+	await page.getByRole("button", { name: "Bỏ bản nháp và rời đi" }).click();
+	await expect(page).toHaveURL(/roomId=43$/);
+	await expect(page.getByText("0 ghế · 0 thay đổi nháp")).toBeVisible();
+	const layoutPages = new Set(requests.filter(({ path }) => path === layoutPath).map(({ page }) => page));
+	expect([...layoutPages]).toEqual(["1", "2"]);
+	expect(requests.every(({ method }) => method === "GET")).toBe(true);
 });
