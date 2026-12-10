@@ -4,9 +4,9 @@ import { router } from "@/app/router";
 import { queryClient } from "@/lib/query-client";
 
 export default function App() {
-	return (
-		<QueryClientProvider client={queryClient}>
-			<RouterProvider router={router} />
-		</QueryClientProvider>
-	);
+  return (
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  );
 }
