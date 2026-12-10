@@ -1,0 +1,199 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import knex from "knex";
+import knexConfig from "../knexfile.js";
+import { createApp } from "../src/app.js";
+
+const configured = Boolean(process.env.DB_NAME && process.env.DB_USER);
+const db = configured ? knex(knexConfig.development) : null;
+after(async () => {
+	if (db) await db.destroy();
+});
+
+test(
+	"movie catalog reads, guarded writes, validation, and soft deletion",
+	{ skip: !configured },
+	async () => {
+		const trx = await db.transaction();
+		const token = `catalog-test-${Date.now()}`;
+		const app = createApp({
+			database: trx,
+			movieWriteAccess: {
+				authenticate: (req, res, next) =>
+					req.headers.authorization === "Bearer test"
+						? next()
+						: res.status(401).json({ error: "Cần đăng nhập." }),
+				authorize: (req, res, next) =>
+					req.headers["x-test-role"] === "admin"
+						? next()
+						: res.status(403).json({ error: "Không có quyền." }),
+			},
+		});
+		const server = app.listen(0, "127.0.0.1");
+		await new Promise((resolve) => server.once("listening", resolve));
+		const base = `http://127.0.0.1:${server.address().port}/api`;
+		const request = async (path, method = "GET", body, admin = true) => {
+			const response = await fetch(`${base}${path}`, {
+				method,
+				headers: {
+					...(body && { "content-type": "application/json" }),
+					...(admin && {
+						authorization: "Bearer test",
+						"x-test-role": "admin",
+					}),
+				},
+				...(body && { body: JSON.stringify(body) }),
+			});
+			return {
+				status: response.status,
+				data: response.status === 204 ? null : await response.json(),
+			};
+		};
+
+		try {
+			assert.equal(
+				(await request("/movies?sort=deleted_at")).status,
+				400,
+			);
+			assert.equal(
+				(await request("/movies/autocomplete?q=a")).status,
+				400,
+			);
+			assert.equal(
+				(await request("/movies", "POST", {}, false)).status,
+				401,
+			);
+			const unusedGenre = (
+				await request("/genres", "POST", { name: "Test", slug: token })
+			).data;
+			assert.equal(
+				(await request(`/genres/${unusedGenre.id}`, "DELETE")).status,
+				204,
+			);
+			const genre = (
+				await request("/genres", "POST", {
+					name: `Thể loại ${token}`,
+					slug: `${token}-genre`,
+				})
+			).data;
+			const genres = await request(
+				`/genres?q=${encodeURIComponent(token)}&limit=1`,
+			);
+			assert.equal(genres.data.pagination.total, 1);
+			assert.equal(genres.data.data[0].id, genre.id);
+			const movieInput = {
+				title: `Phim ${token}`,
+				slug: token,
+				duration_minutes: 95,
+				age_rating: "T13",
+				status: "now_showing",
+				release_date: "2026-12-10",
+				genre_ids: [genre.id],
+			};
+			assert.equal(
+				(
+					await request("/movies", "POST", {
+						...movieInput,
+						extra: "invalid",
+					})
+				).status,
+				400,
+			);
+			assert.equal(
+				(
+					await request("/movies", "POST", {
+						...movieInput,
+						genre_ids: [2147483647],
+					})
+				).status,
+				400,
+			);
+			const created = await request("/movies", "POST", movieInput);
+			assert.equal(created.status, 201);
+			assert.equal(created.data.genres[0].id, genre.id);
+			assert.equal(created.data.release_date, "2026-12-10");
+
+			const list = await request(
+				`/movies?genre=${genre.slug}&status=now_showing&q=${encodeURIComponent(token)}&sort=title&order=asc&limit=1`,
+			);
+			assert.equal(list.status, 200);
+			assert.equal(list.data.pagination.total, 1);
+			assert.equal(list.data.data[0].slug, token);
+			assert.equal(
+				(await request("/movies?q=%25")).data.pagination.total,
+				0,
+			);
+			assert.equal(
+				(
+					await request(
+						`/movies/autocomplete?q=${encodeURIComponent(token)}`,
+					)
+				).data.data[0].slug,
+				token,
+			);
+			assert.equal(
+				(await request(`/movies/${token}`)).data.id,
+				created.data.id,
+			);
+			assert.equal(
+				(await request(`/genres/${genre.slug}`)).data.id,
+				genre.id,
+			);
+
+			const updated = await request(
+				`/movies/${created.data.id}`,
+				"PATCH",
+				{ title: `Đã sửa ${token}`, genre_ids: [genre.id] },
+			);
+			assert.equal(updated.status, 200);
+			assert.equal(updated.data.title, `Đã sửa ${token}`);
+			assert.equal(
+				(
+					await request(`/genres/${genre.id}`, "PATCH", {
+						name: "Thể loại đã sửa",
+					})
+				).status,
+				200,
+			);
+			assert.equal(
+				(await request(`/movies/${created.data.id}`, "DELETE")).status,
+				204,
+			);
+			assert.equal((await request(`/movies/${token}`)).status, 404);
+			assert.equal(
+				(
+					await request(
+						`/movies?genre=${genre.slug}&q=${encodeURIComponent(token)}`,
+					)
+				).data.pagination.total,
+				0,
+			);
+			assert.equal(
+				(await request(`/genres/${genre.id}`, "DELETE")).status,
+				409,
+			);
+		} finally {
+			await new Promise((resolve) => server.close(resolve));
+			await trx.rollback();
+		}
+	},
+);
+
+test(
+	"write routes are absent until admin middleware is supplied",
+	{ skip: !configured },
+	async () => {
+		const app = createApp({ database: db });
+		const server = app.listen(0, "127.0.0.1");
+		await new Promise((resolve) => server.once("listening", resolve));
+		try {
+			const response = await fetch(
+				`http://127.0.0.1:${server.address().port}/api/movies`,
+				{ method: "POST" },
+			);
+			assert.equal(response.status, 404);
+		} finally {
+			await new Promise((resolve) => server.close(resolve));
+		}
+	},
+);

@@ -9,7 +9,9 @@
     "migrate:latest": "knex migrate:latest",
     "migrate:rollback": "knex migrate:rollback",
     "migrate:make": "knex migrate:make",
-    "seed:run": "knex seed:run"
+    "seed:run": "knex seed:run",
+    "test": "node --test test/*.unit.test.js",
+    "test:integration": "node --test test/movie-catalog.integration.test.js"
   },
   "keywords": [],
   "author": "",
