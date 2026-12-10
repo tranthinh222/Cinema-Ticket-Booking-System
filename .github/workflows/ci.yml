@@ -127,3 +127,22 @@ jobs:
       - name: Stop stack
         if: always() && steps.compose.outputs.enabled == 'true'
         run: docker compose down -v
+
+  client-a11y:
+    name: Client accessibility & responsive
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run a11y -w client
+      - name: Upload browser test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-browser-results
+          path: client/test-results

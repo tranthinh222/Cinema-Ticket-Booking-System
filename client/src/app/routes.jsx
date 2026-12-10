@@ -1,0 +1,21 @@
+import { CustomerLayout } from "@/layouts/customer-layout";
+import { RouteError } from "@/components/common/route-error";
+import { LoadingPage } from "@/components/common/loading-page";
+
+export const routes = [
+  {
+    path: "/",
+    Component: CustomerLayout,
+    ErrorBoundary: RouteError,
+    HydrateFallback: LoadingPage,
+    children: [
+      { index: true, lazy: () => import("@/pages/home") },
+      { path: "movies", lazy: () => import("@/pages/movies") },
+      {
+        path: "movies/:slug",
+        lazy: () => import("@/pages/movie-detail"),
+      },
+      { path: "*", lazy: () => import("@/pages/not-found") },
+    ],
+  },
+];

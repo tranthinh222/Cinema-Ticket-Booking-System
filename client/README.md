@@ -1,24 +1,163 @@
 # Client
 
-React SPA for the Cinema Ticket Booking System.
+React 19 SPA with Vite, React Router 8 (Data Mode), TanStack Query 5,
+Tailwind CSS 4 and shadcn/ui. Source code is JavaScript/JSX; `@/` resolves to `src/`.
 
-- React 19, Vite
-- Tailwind CSS 4, shadcn/ui (`radix-nova` style, configured in `components.json`)
-- `@/` alias points to `src/`
+## Run locally
 
-## Scripts
-
-```bash
-npm run dev       # start the dev server
-npm run build     # production build into dist/
-npm run preview   # preview the production build
-npm run lint      # oxlint
-```
-
-## Adding shadcn/ui components
+From the repository root:
 
 ```bash
-npx shadcn@latest add <component>
+npm ci
+cp client/.env.example client/.env
+npm run dev -w client
+npm run lint -w client
+npm test -w client
+npm run build -w client
+npm run preview -w client
 ```
 
-Components are generated into `src/components/ui/`.
+The customer shell and placeholder pages work without a backend. They do not
+request or fabricate movie data. The movie catalog and booking features are later tasks.
+
+`VITE_API_BASE_URL` includes the API prefix, for example
+`http://localhost:3000/api`. Without it, requests use `/api` on the SPA origin;
+configure a reverse proxy in that case. Vite reads env changes at startup, so
+restart the dev server after editing `.env`. All `VITE_*` values are public.
+The API must allow the configured client origin through CORS.
+
+## Structure and routes
+
+- `src/app/routes.jsx`: nested route objects and lazy page imports.
+- `src/app/router.js`: browser router, created once outside React rendering.
+- `src/layouts/customer-layout.jsx`: shared customer navigation, footer, Outlet,
+  route transition status, focus management and scroll restoration.
+- `src/pages/`: lazy modules exporting `Component`.
+- `src/components/common/`: initial loading and route error UI.
+- `src/lib/query-client.js`: Query client and a factory for isolated tests.
+- `src/lib/api-client.js`: JSON fetch wrapper and `ApiError`.
+- `src/lib/formatters.js`: Vietnamese đồng and Vietnam date/time formatting.
+- `src/components/ui/`: existing shadcn/ui components.
+
+| URL             | Purpose                                                         |
+| --------------- | --------------------------------------------------------------- |
+| `/`             | Home placeholder                                                |
+| `/movies`       | Movie list placeholder                                          |
+| `/movies/:slug` | Movie detail placeholder; does not validate movie existence yet |
+| `*`             | Not-found page inside the customer layout                       |
+
+Add a page module exporting `Component` and a child route with
+`lazy: () => import('@/pages/your-page')`. Use `Link`/`NavLink` for SPA navigation.
+For future data routes, export `loader`/`action` from the lazy module when needed.
+Use Query for server state and keep filters in URL search parameters. Do not add a
+second cache in Context. Auth and checkout state belong to their respective modules.
+
+The root error boundary handles loader/render/lazy-import failures without exposing
+stack traces or server messages. Initial lazy loading uses `HydrateFallback`;
+subsequent navigation keeps the current page visible and announces loading.
+
+Production hosting must rewrite non-asset SPA URLs (including `/movies/:slug`)
+to `index.html`, while keeping `/api` routes separate. No hosting is configured by this task.
+
+## API and Query usage
+
+```jsx
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api-client";
+
+const query = useQuery({
+	queryKey: ["movies", { page }],
+	queryFn: ({ signal }) => api(`/movies?page=${page}`, { signal }),
+});
+```
+
+This example is for integration when the movie API exists. Use `URLSearchParams`
+for user-entered filters and `encodeURIComponent` for path values.
+
+```js
+await api("/bookings", {
+	method: "POST",
+	body: bookingInput,
+	token: accessToken, // supplied from in-memory auth state
+	signal,
+});
+```
+
+The wrapper serializes JSON, sets Accept/Content-Type, returns parsed data (or
+`null` for an empty response), and throws `ApiError` for non-2xx HTTP responses.
+`error.status` and `error.data` are available to feature code for validation.
+Do not render raw server errors or HTML. Network errors and AbortError propagate.
+Request paths must stay under the configured base URL. Bodies are JSON only;
+file uploads should use a separate helper.
+
+Cookies are omitted by default. Auth endpoints needing refresh cookies must
+explicitly pass `credentials: 'include'` and use the server's Origin/CSRF checks.
+The wrapper does not persist tokens or automatically refresh/replay requests.
+
+Queries are fresh for one minute and inactive data is collected after five minutes.
+Stale queries retain TanStack's focus/reconnect refetch behavior. Network/5xx
+failures retry once; 4xx and aborts do not retry. Mutations never retry automatically.
+Override timing per feature: seat availability needs its own polling/stale settings.
+Clear private cached data on logout when auth is integrated.
+
+## Intl formatting
+
+Use `formatVnd(amount)` for numeric VND amounts and
+`formatVietnamDateTime(value)` for `Date` values or ISO timestamps with an
+explicit timezone (`Z` or an offset). For example, `2026-12-05T17:30:00Z`
+displays as `06/12/2026, 00:30` in `Asia/Ho_Chi_Minh`. Avoid timestamps
+without a timezone because JavaScript interprets them using the runtime's local
+timezone.
+
+## Scope and validation
+
+Week 1 client foundation and Intl utilities only: no admin layout, auth flows,
+checkout, catalog API, database tables or migrations. These remain separate tasks.
+Tests cover HTTP response/error/cancellation behavior, cache retry defaults,
+Intl formatting, lazy nested routing, not-found navigation and route error recovery.
+
+```bash
+# From the repository root, after building:
+bash scripts/scan-dist-secrets.sh client/dist
+```
+
+Manual smoke check: open `/`, navigate to `/movies`, directly open
+`/movies/example`, then `/missing`; use browser Back and the keyboard skip link.
+Check at 360, 768 and 1280 px. Verify route-specific JS chunks in the build output.
+
+Official references: [Data Router](https://reactrouter.com/start/data/installation),
+[route objects](https://reactrouter.com/start/data/route-object),
+[Query defaults](https://tanstack.com/query/latest/docs/framework/react/guides/important-defaults).
+
+## Customer UI direction
+
+The foundation uses a light cinema identity rather than a streaming catalog:
+background `#F6F7FC`, white surfaces, ink `#20243D`, secondary text `#596078`,
+violet actions `#5940B5`, and soft violet `#EAE5FA`. These map to shared semantic
+shadcn tokens in `src/index.css`. Geist remains the local variable font, including
+Vietnamese glyphs. Headlines scale from 36px on phones to 60px on wide screens;
+body copy is 16–18px with constrained line lengths.
+
+Layout: a compact logo/navigation row, a left-aligned headline and primary action,
+and one decorative auditorium on the home page. On phones, these stack naturally.
+The auditorium is hidden from assistive technology and is not a seat map or live
+availability display. No fictional movies, prices, showtimes or booking actions
+are added. Empty pages explain availability and provide a working return link.
+
+Shared shadcn Button, Empty and Skeleton primitives keep states consistent.
+Primary controls are at least 44px high, active navigation has an underline as
+well as color, focus stays visible, and reduced-motion preferences disable effects.
+Success feedback will be added with real mutations; this foundation has none.
+
+### Browser checks
+
+```bash
+npx playwright install chromium
+npm run a11y -w client
+```
+
+Run from the repository root. The suite starts its own local Vite server. It
+checks the four customer routes at 360/768/1280px, keyboard navigation, 320px reflow,
+reduced motion, console errors and axe WCAG 2.2 AA rules. Screenshots and axe
+attachments are in `client/test-results/`. CI runs this suite independently of
+backend Docker Compose. See `docs/accessibility.md` for verification limits.
