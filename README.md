@@ -45,6 +45,27 @@ Add a shadcn/ui component (run inside `client/`):
 npx shadcn@latest add <component>
 ```
 
+## Database migrations and demo data
+
+```bash
+npm run migrate:latest -w @cinema/api    # create/upgrade the cinema_api schema
+npm run seed:run -w @cinema/api          # demo cinemas, rooms, prices and accounts (idempotent)
+```
+
+Demo accounts (password `Cinema@123`, or `SEED_USER_PASSWORD` if set when seeding):
+
+| Role     | Email                              | Notes                                   |
+| -------- | ---------------------------------- | --------------------------------------- |
+| admin    | `admin@cinema.local`               |                                         |
+| manager  | `manager.saomai@cinema.local`      | Cinema "Rạp mẫu Sao Mai"                |
+| staff    | `staff.saomai@cinema.local`        | Cinema "Rạp mẫu Sao Mai"                |
+| customer | `customer@cinema.local`            |                                         |
+| customer | `customer.unverified@cinema.local` | Email not verified (verification flow)  |
+
+Database integration tests are skipped unless a local test database URL is set, e.g.
+`AUTH_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_api npm test -w @cinema/api`
+(they run in a throwaway schema inside a rolled-back transaction).
+
 ## Workflow
 
 - Never push directly to `main`; create a branch (`feature/...`, `fix/...`) and open a Pull Request.
