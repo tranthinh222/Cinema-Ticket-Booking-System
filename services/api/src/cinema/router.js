@@ -106,6 +106,7 @@ export function registerCinemaOperations(operations, { protectedWrites = false }
       registry.registerPath({
         method, summary, request, responses, tags: ['Cinema setup'],
         path: `/api${path.replace(/:(\w+)/g, '{$1}')}`,
+        ...(protectedWrites && method !== 'get' && { security: [{ bearerAuth: [] }] }),
       });
     }
   };

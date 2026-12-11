@@ -1,0 +1,103 @@
+# Auth API: sign-in and route protection
+
+Sign-in for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
+
+Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`, `services/api/src/middlewares/authorize.js`.
+
+## Configuration
+
+| Variable | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `JWT_ACCESS_SECRET` | yes | none | HS256 signing key, at least 32 bytes. The API refuses to start without it. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
+| `JWT_ISSUER` | no | `cinema-api` | `iss` claim |
+| `JWT_AUDIENCE` | no | `cinema-client` | `aud` claim |
+
+With Docker Compose, add `JWT_ACCESS_SECRET` to the root `.env` (see `.env.example`).
+
+## Endpoints
+
+### `POST /api/auth/login`
+
+```json
+{ "email": "admin@cinema.local", "password": "Cinema@123" }
+```
+
+Returns `200`:
+
+```json
+{
+  "access_token": "<JWT>",
+  "token_type": "Bearer",
+  "expires_in": 900,
+  "user": {
+    "id": 1, "email": "admin@cinema.local", "full_name": "Quản trị viên mẫu", "phone": null,
+    "role": "admin", "cinema_id": null, "email_verified": true
+  }
+}
+```
+
+The access token is valid for 15 minutes. The client keeps it in memory only (not in `localStorage`) and sends it as `Authorization: Bearer <token>`. Refresh tokens come in week 3.
+
+### `GET /api/auth/me`
+
+Requires a bearer token. Returns the `user` object above, read fresh from the database. The client uses it to restore the session.
+
+Every auth response has `Cache-Control: no-store`.
+
+## Errors
+
+Errors are `{ "error": "<message>", "code": "<CODE>" }`. The client should branch on `code`, not on the message.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `VALIDATION_ERROR`, `INVALID_JSON` | Invalid body (bad email, empty password, unknown fields) |
+| 401 | `INVALID_CREDENTIALS` | Wrong email or password. The same answer for both, so emails cannot be enumerated. |
+| 401 | `AUTH_REQUIRED` | No `Authorization` header |
+| 401 | `INVALID_TOKEN` | Malformed, tampered or forged token, wrong `iss`/`aud`, `alg: none`, or the user no longer exists |
+| 401 | `TOKEN_EXPIRED` | Token older than 15 minutes: refresh, or sign in again |
+| 403 | `EMAIL_NOT_VERIFIED` | Right password, but the email is not verified yet |
+| 403 | `ACCOUNT_DISABLED` | Right password, but an admin disabled the account |
+| 403 | `FORBIDDEN` | Signed in, but the role is not allowed |
+| 423 | `ACCOUNT_LOCKED` | 5 wrong passwords in a row lock the account for 15 minutes. `Retry-After` gives the seconds left. |
+
+401 responses carry `WWW-Authenticate: Bearer`.
+
+## Protecting a route
+
+```js
+import { authenticate } from '../middlewares/authenticate.js';
+import { authorize } from '../middlewares/authorize.js';
+
+router.post('/showtimes', authenticate, authorize('manager', 'admin'), validate({ body }), handler);
+router.get('/bookings/mine', authenticate, authorize('customer'), handler);
+```
+
+- `authenticate` verifies the token and sets `req.user = { id, role, cinema_id }`. `cinema_id` is set for `staff` and `manager` and `null` otherwise.
+- `authorize(...roles)` must come after `authenticate`. An unknown role name throws when the route is built, so typos fail fast.
+- Put both before `validate`, so an anonymous caller gets 401/403 rather than validation details.
+- Checking the role is not enough for staff and managers: also check that the resource belongs to `req.user.cinema_id` (`scopeToCinema`, week 3). For customers, check ownership and answer 404 for other people's resources (IDOR, spec 3.1).
+- Mark protected operations in OpenAPI with `security: [{ bearerAuth: [] }]` so Swagger UI sends the token.
+
+Cinema, room, seat, ticket price and combo writes already use `authenticate` + `authorize('admin')`. See `adminWriteAccess` in `services/api/src/app.js`.
+
+## Demo accounts
+
+Created by `npm run seed:run -w @cinema/api`. Password: `Cinema@123` (or `SEED_USER_PASSWORD`).
+
+| Email | Role | Sign-in |
+| --- | --- | --- |
+| `admin@cinema.local` | admin | works |
+| `manager.saomai@cinema.local` | manager (demo cinema) | works |
+| `staff.saomai@cinema.local` | staff (demo cinema) | works |
+| `customer@cinema.local` | customer | works |
+| `customer.unverified@cinema.local` | customer | `403 EMAIL_NOT_VERIFIED` |
+
+## Tests
+
+```bash
+npm test -w @cinema/api
+# Against a local PostgreSQL (a throwaway schema, rolled back afterwards):
+AUTH_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_test npm test -w @cinema/api
+```
+
+The tests cover the spec 3.1 JWT checks: a tampered payload, an expired token and `alg: none` all get 401.

@@ -1,0 +1,65 @@
+import { HttpError } from '../errors/httpError.js';
+import { verifyPassword } from './password.js';
+import { toPublicUser } from './store.js';
+import { signAccessToken } from './tokens.js';
+
+// Same answer for an unknown email and a wrong password (no user enumeration).
+const invalidCredentials = () => new HttpError(401, 'Invalid email or password', { code: 'INVALID_CREDENTIALS' });
+
+function accountLocked(lockedUntil, now) {
+  const retryAfter = Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - now) / 1000));
+  return new HttpError(423, 'Too many failed sign-in attempts. Try again later', {
+    code: 'ACCOUNT_LOCKED',
+    headers: { 'Retry-After': String(retryAfter) },
+  });
+}
+
+export function createAuthService({ store, tokenOptions = {}, clock = Date.now }) {
+  return {
+    async login({ email, password }) {
+      const user = await store.findUserByEmail(email);
+      const now = clock();
+      // A locked account is refused before the password is even checked,
+      // so guessing cannot continue during the lock.
+      if (user?.locked_until && new Date(user.locked_until).getTime() > now) {
+        throw accountLocked(user.locked_until, now);
+      }
+
+      // Always run bcrypt, even for unknown emails, so timing reveals nothing.
+      const valid = await verifyPassword(password, user?.password_hash ?? null);
+      if (!user) throw invalidCredentials();
+      if (!valid) {
+        // An earlier, expired lock may still be stored, so compare with now.
+        const lockedUntil = await store.recordFailedLogin(user.id);
+        const afterUpdate = clock();
+        if (lockedUntil && new Date(lockedUntil).getTime() > afterUpdate) throw accountLocked(lockedUntil, afterUpdate);
+        throw invalidCredentials();
+      }
+
+      // Only told after the right password, so these do not leak account state.
+      if (user.disabled_at) {
+        throw new HttpError(403, 'This account has been disabled', { code: 'ACCOUNT_DISABLED' });
+      }
+      if (!user.email_verified_at) {
+        throw new HttpError(403, 'Please verify your email before signing in', { code: 'EMAIL_NOT_VERIFIED' });
+      }
+
+      await store.resetFailedLogins(user.id);
+      const { accessToken, expiresIn } = await signAccessToken(user, tokenOptions);
+      return { access_token: accessToken, token_type: 'Bearer', expires_in: expiresIn, user: toPublicUser(user) };
+    },
+
+    // The signed-in user, read fresh from the database: a token stays valid for
+    // up to 15 minutes, but a deleted or disabled account is refused right away.
+    async currentUser(id) {
+      const user = await store.findUserById(id);
+      if (!user) {
+        throw new HttpError(401, 'Invalid access token', { code: 'INVALID_TOKEN', headers: { 'WWW-Authenticate': 'Bearer' } });
+      }
+      if (user.disabled_at) {
+        throw new HttpError(403, 'This account has been disabled', { code: 'ACCOUNT_DISABLED' });
+      }
+      return toPublicUser(user);
+    },
+  };
+}

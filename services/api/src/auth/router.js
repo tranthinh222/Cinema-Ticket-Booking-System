@@ -1,0 +1,68 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { createAuthenticate } from '../middlewares/authenticate.js';
+import { validate } from '../middlewares/validate.js';
+import { jsonResponse } from '../openapi/schemas.js';
+import { loginBody, loginResponseSchema, publicUserSchema } from './schemas.js';
+import { createAuthService } from './service.js';
+import { createAuthStore } from './store.js';
+
+const authErrorSchema = z.object({ error: z.string(), code: z.string() });
+
+// Responses carry tokens and personal data: never cache them (spec 3.1).
+function noStore(req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  next();
+}
+
+export function createAuthModule(database, { store = createAuthStore(database), tokenOptions } = {}) {
+  const service = createAuthService({ store, tokenOptions });
+  const router = Router();
+  router.use(noStore);
+
+  router.post('/login', validate({ body: loginBody }), async (req, res) => {
+    res.json(await service.login(res.locals.validated.body));
+  });
+
+  router.get('/me', createAuthenticate(tokenOptions), async (req, res) => {
+    res.json(await service.currentUser(req.user.id));
+  });
+
+  const documentation = [(registry, shared) => {
+    const authError = authErrorSchema.meta({ id: 'AuthError' });
+    registry.registerComponent('securitySchemes', 'bearerAuth', {
+      type: 'http', scheme: 'bearer', bearerFormat: 'JWT',
+      description: 'Access token from POST /api/auth/login, valid for 15 minutes',
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/login',
+      tags: ['Auth'],
+      summary: 'Sign in with email and password',
+      description: 'Returns a 15-minute access token to send as `Authorization: Bearer <token>`. '
+        + 'Five wrong passwords in a row lock the account for 15 minutes.',
+      request: { body: { required: true, content: { 'application/json': { schema: loginBody } } } },
+      responses: {
+        200: jsonResponse('Signed in', loginResponseSchema.meta({ id: 'LoginResponse' })),
+        400: jsonResponse('Invalid request', z.union([shared.validationError, shared.invalidJson])),
+        401: jsonResponse('Wrong email or password (INVALID_CREDENTIALS)', authError),
+        403: jsonResponse('Account disabled (ACCOUNT_DISABLED) or email not verified (EMAIL_NOT_VERIFIED)', authError),
+        423: jsonResponse('Account temporarily locked (ACCOUNT_LOCKED), see Retry-After', authError),
+      },
+    });
+    registry.registerPath({
+      method: 'get',
+      path: '/api/auth/me',
+      tags: ['Auth'],
+      summary: 'Get the signed-in user',
+      security: [{ bearerAuth: [] }],
+      responses: {
+        200: jsonResponse('Signed-in user', publicUserSchema.meta({ id: 'PublicUser' })),
+        401: jsonResponse('Missing, invalid or expired token (AUTH_REQUIRED, INVALID_TOKEN, TOKEN_EXPIRED)', authError),
+        403: jsonResponse('Account disabled (ACCOUNT_DISABLED)', authError),
+      },
+    });
+  }];
+
+  return { router, documentation };
+}
