@@ -51,12 +51,22 @@ services:
 
   api:
     <<: *node-service
+    # The api service mounts its health route under /api, unlike payment and notification.
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:' + process.env.PORT + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     build:
       context: .
       dockerfile: docker/node-service.Dockerfile
       args:
         SERVICE_DIR: services/api
         WORKSPACE: "@cinema/api"
+    # Create the cinema_api tables and load the demo data before starting the server.
+    # Every seed skips rows that already exist, so restarting the container is safe.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/api && npm run seed:run --workspace=@cinema/api && npm start --workspace=@cinema/api"]
     environment:
       PORT: 3000
       DB_HOST: postgres
