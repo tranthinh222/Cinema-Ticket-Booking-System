@@ -2,16 +2,20 @@ import express from 'express';
 import cors from 'cors';
 import routes from './routes/index.js';
 import db from './db/knex.js';
+import { createAuthModule } from './auth/router.js';
 import { createCatalogModule } from './catalog/router.js';
 import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations } from './cinema/router.js';
+import { authenticate } from './middlewares/authenticate.js';
+import { authorize } from './middlewares/authorize.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
 
 export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess } = {}) {
   const app = express();
+  const auth = createAuthModule(database);
   const catalog = createCatalogModule(database, catalogWriteAccess);
-  const documentation = [registerCinemaOperations(cinemaReads), ...catalog.documentation];
+  const documentation = [...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
   if (cinemaWriteAccess !== undefined) {
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
   }
@@ -21,6 +25,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   app.get('/', (req, res) => {
     res.json({ message: 'Cinema API is running' });
   });
+  app.use('/api/auth', auth.router);
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
   app.use('/api', catalog.router);
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
@@ -29,4 +34,8 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   return app;
 }
 
-export default createApp();
+// Setting up cinemas, rooms, seats, prices and combos is an admin task (spec 2.1).
+// Managers will get access to their own cinema through scopeToCinema.
+export const adminWriteAccess = Object.freeze({ authenticate, authorize: authorize('admin') });
+
+export default createApp({ cinemaWriteAccess: adminWriteAccess, catalogWriteAccess: adminWriteAccess, movieWriteAccess: adminWriteAccess });

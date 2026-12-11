@@ -1,3 +1,4 @@
+import { adminRequest } from "@/lib/session";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { ArrowLeft, ArrowRight, Plus, RotateCcw, Save } from "lucide-react";
@@ -220,7 +221,7 @@ function SeatBoard({ room, layout, draft, selected, start, setStart, onSeat, onC
 	);
 }
 
-function DraftForm({ seat, apply, discard, writeNoticeId, onDirty, returnToGrid }) {
+function DraftForm({ seat, apply, discard, remove, onDirty, returnToGrid }) {
 	const [error, setError] = useState("");
 	const [type, setType] = useState(seat.seat_type);
 	const heading = useRef(null);
@@ -269,7 +270,7 @@ function DraftForm({ seat, apply, discard, writeNoticeId, onDirty, returnToGrid 
 			<Button type="submit" className="w-full">Áp dụng vào bản nháp</Button>
 			<Button type="button" onClick={returnToGrid} variant="outline" className="w-full">Quay lại lưới ghế</Button>
 			{seat.id !== undefined && (
-				<Button type="button" disabled aria-describedby={writeNoticeId} variant="outline" className="w-full">Xóa ghế</Button>
+				<Button type="button" onClick={remove} variant="outline" className="w-full">Xóa ghế</Button>
 			)}
 			{seat.key && seat.id === undefined && (
 				<Button type="button" onClick={discard} variant="outline" className="w-full">Bỏ ghế nháp</Button>
@@ -278,7 +279,7 @@ function DraftForm({ seat, apply, discard, writeNoticeId, onDirty, returnToGrid 
 	);
 }
 
-export function SeatEditor({ room, seats, writeNoticeId }) {
+export function SeatEditor({ room, seats, path, reload }) {
 	const [draft, setDraft] = useState({});
 	const [selection, setSelection] = useState(null);
 	const [start, setStart] = useState({ row: 1, column: 1 });
@@ -304,6 +305,28 @@ export function SeatEditor({ room, seats, writeNoticeId }) {
 		return () => window.removeEventListener("beforeunload", warn);
 	}, [dirty]);
 
+	const [busy, setBusy] = useState(false);
+	async function persist(deleting) {
+		if (busy || (deleting && !window.confirm("Xóa ghế " + seatCode(edited) + "?"))) return;
+		setBusy(true);
+		try {
+			if (deleting) {
+				await adminRequest(path + "/" + edited.id, { method: "DELETE" });
+				discard(edited.key);
+			} else {
+				const payload = changes.map(({id,row_label,column_number,seat_type,is_active,span}) =>
+					({id,row_label,column_number,seat_type,is_active,span}));
+				await adminRequest(path, { method: "PATCH", body: { seats: payload } });
+				setDraft({});
+				setSelection(null);
+				setFormDirty(false);
+			}
+			await reload();
+			setMessage(deleting ? "Đã xóa ghế." : "Đã lưu sơ đồ.");
+		} catch (error) {
+			setMessage(({403:"Bạn không có quyền.",409:"Ghế bị chồng lấn hoặc đang được sử dụng.",422:"Vị trí ghế vượt giới hạn phòng."})[error.status] ?? "Không thể cập nhật ghế. Vui lòng thử lại.");
+		} finally { setBusy(false); }
+	}
 	function choose(next) {
 		if (formDirty && !window.confirm("Bỏ các chỉnh sửa chưa áp dụng của ghế này?")) return;
 		setFormDirty(false);
@@ -353,10 +376,10 @@ export function SeatEditor({ room, seats, writeNoticeId }) {
 	}
 
 	return (
-		<div className="space-y-2">
+		<fieldset disabled={busy} className="min-w-0 space-y-2">
 			{blocker.state === "blocked" && <LeaveDialog blocker={blocker} />}
 			<div className="flex flex-wrap items-center justify-between gap-3">
-				<p className="text-sm text-muted-foreground" role="status">{layout.length} ghế · {changes.length} thay đổi nháp{formDirty && " · Đang chỉnh"}<span className="sr-only"> {message}</span></p>
+				<p className="text-sm text-muted-foreground" role="status">{layout.length} ghế · {changes.length} thay đổi nháp{formDirty && " · Đang chỉnh"}<span> {message}</span></p>
 				<div className="flex flex-wrap gap-2">
 					<Button type="button" variant="outline" onClick={() => addAt(rowLabel(start.row), start.column)}>
 						<Plus aria-hidden="true" /> Thêm ghế nháp
@@ -367,7 +390,7 @@ export function SeatEditor({ room, seats, writeNoticeId }) {
 						setSelection(null);
 						setMessage("Đã hủy bản nháp.");
 					}}><RotateCcw aria-hidden="true" /> Hủy bản nháp</Button>
-					<Button type="button" disabled variant="outline" aria-describedby={writeNoticeId}><Save aria-hidden="true" /> Lưu sơ đồ</Button>
+					<Button type="button" disabled={busy || !changes.length || formDirty} onClick={() => persist(false)} variant="outline"><Save aria-hidden="true" /> Lưu sơ đồ</Button>
 				</div>
 			</div>
 			<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
@@ -379,13 +402,13 @@ export function SeatEditor({ room, seats, writeNoticeId }) {
 						? <DraftForm key={edited.key ?? seatCode(edited)} seat={edited} onDirty={setFormDirty} returnToGrid={() => {
 							const target = boardRef.current.querySelector(`[data-position="${CSS.escape(seatCode(edited))}"]`);
 							(target ?? boardRef.current.querySelector('[tabindex="0"]'))?.focus();
-						}} apply={apply} discard={() => discard(edited.key)} writeNoticeId={writeNoticeId} />
+						}} apply={apply} discard={() => discard(edited.key)} remove={() => persist(true)} />
 						: <p className="text-sm text-muted-foreground">Chọn một ghế để chỉnh hoặc chọn ô trống để thêm ghế.</p>}
 					<p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">
 						Bản nháp chỉ nằm trên trang này và sẽ mất khi đổi phòng hoặc rời trang.
 					</p>
 				</section>
 			</div>
-		</div>
+		</fieldset>
 	);
 }

@@ -54,7 +54,8 @@ export function createCatalogModule(database, access) {
           responses[409] = jsonResponse('Duplicate or reference conflict', shared.apiError);
         }
         registry.registerPath({ method, path: '/api' + path.replace(':id', '{id}'), tags: [catalog.tag],
-          summary: action + ' ' + catalog.tag.toLowerCase(), request, responses });
+          summary: action + ' ' + catalog.tag.toLowerCase(), request, responses,
+          ...(write && { security: [{ bearerAuth: [] }] }) });
       });
     }
   }

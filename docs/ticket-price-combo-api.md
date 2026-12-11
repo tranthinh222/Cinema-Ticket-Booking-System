@@ -2,7 +2,7 @@
 
 Module cung cấp dữ liệu danh mục cho quản trị và cho luồng đặt vé của Hòa. Giá là số nguyên VND từ 0 đến 2.147.483.647. Mỗi bản ghi có `id`, `created_at`, `updated_at`. Ngày giờ trả về theo ISO 8601.
 
-| Tài nguyên | Đọc | Ghi khi tích hợp quyền admin |
+| Tài nguyên | Đọc | Ghi với quyền admin |
 | --- | --- | --- |
 | `/api/ticket-prices`, `/api/combos` | GET danh sách | POST tạo, trả bản ghi với 201 |
 | `/api/ticket-prices/{id}`, `/api/combos/{id}` | GET chi tiết | PATCH sửa, trả bản ghi với 200. DELETE xóa, trả 204 |
@@ -38,9 +38,7 @@ Danh sách quản trị gồm cả combo ngừng bán. Dùng `GET /api/combos?is
 
 PATCH cần ít nhất một trường hợp lệ. Các trường ngoài hợp đồng, kể cả ID và timestamp trong body, trả 400. ID sai định dạng, giá sai kiểu, bộ lọc hoặc phân trang không hợp lệ cũng trả 400. ID hợp lệ nhưng thiếu bản ghi trả 404. Xung đột khóa duy nhất hoặc khóa ngoại trả 409. Phản hồi lỗi có trường `error`. Lỗi validation có thêm `code` và `details`.
 
-App hiện chỉ mount bốn GET. Sáu route ghi trả 404 và không xuất hiện tại `/openapi.json`. Khi có auth, truyền `catalogWriteAccess: { authenticate, authorize }` vào `createApp`, với `authorize` đã cấu hình cho admin. Router dùng cùng danh sách thao tác cho Express và OpenAPI.
-
-Hai trang `/admin/ticket-prices` và `/admin/combos` dùng API client chung. Khi tích hợp phiên đăng nhập, trang có thể nhận prop `adminRequest(path, options)` bọc API client với thông tin xác thực của phiên admin. Đến lúc đó, trang mới cho mở biểu mẫu và gửi thao tác ghi. Backend kiểm tra quyền cho từng yêu cầu.
+App mở bốn GET công khai và sáu thao tác ghi được bảo vệ bởi authenticate và authorize('admin'). Đăng nhập qua `POST /api/auth/login`, gửi token bằng `Authorization: Bearer <token>`. Thiếu hoặc hết hạn token trả 401, sai vai trò trả 403. Trang admin giữ token trong bộ nhớ và yêu cầu đăng nhập lại khi tải lại trang hoặc hết phiên.
 
 ## Nghiệm thu local
 
@@ -55,6 +53,7 @@ $env:DB_USER = Read-Host 'Tai khoan PostgreSQL test'
 $pgSecret = Read-Host 'Mat khau PostgreSQL test' -AsSecureString
 $env:DB_PASSWORD = [System.Net.NetworkCredential]::new('', $pgSecret).Password
 Remove-Variable pgSecret
+$env:JWT_ACCESS_SECRET = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
 $env:PORT = '3000'
 npm.cmd run start -w @cinema/api
 ```
@@ -69,7 +68,7 @@ npm.cmd run dev -w client -- --host 127.0.0.1 --port 5173 --strictPort
 1. Mở [Swagger UI](http://127.0.0.1:3000/docs/), tìm Ticket prices và Combos. Chạy GET danh sách với `limit=1`, rồi GET chi tiết bằng ID vừa nhận.
 2. Mở [Bảng giá vé](http://127.0.0.1:5173/admin/ticket-prices). Với seed gốc có 28 mức giá. So sánh cùng định dạng 2D, ghế thường, ngày thường giữa Toàn chuỗi và Rạp mẫu Sao Mai.
 3. Mở [Combo bắp nước](http://127.0.0.1:5173/admin/combos). Kiểm tra hai combo giá 65.000 và 99.000 đồng. Lọc Ngừng bán sẽ thấy trạng thái trống trên seed gốc.
-4. Trên cả hai trang, kiểm tra thông báo chỉ đọc và các nút Thêm, Sửa, Xóa bị khóa. Trong PowerShell thứ ba, chạy hai lệnh sau. Mỗi lệnh phải trả HTTP 404.
+4. Đăng nhập tài khoản admin đã seed để thêm, sửa và xóa bản ghi test. Chạy hai lệnh sau ở cửa sổ thứ ba để kiểm tra yêu cầu thiếu token trả 401.
 
 ```powershell
 curl.exe -i -X POST http://127.0.0.1:3000/api/ticket-prices

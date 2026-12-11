@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+import { ZodError } from 'zod';
+import { escapeHtml } from '../src/templates/layout.js';
+import { notificationTypes, renderTemplate } from '../src/templates/index.js';
+import { createMailer } from '../src/mail/transport.js';
+
+const samples = {
+  verify_email: { fullName: 'Nguyễn Văn A', verifyUrl: 'http://localhost:5173/verify-email?token=abc' },
+  reset_password: { fullName: 'Nguyễn Văn A', resetUrl: 'http://localhost:5173/reset-password?token=abc' },
+  e_ticket: {
+    customerName: 'Nguyễn Văn A',
+    bookingCode: 'BK7Q2M',
+    movieTitle: 'Phim mẫu',
+    cinemaName: 'Rạp mẫu Sao Mai',
+    roomName: 'Phòng 01',
+    startsAt: '2026-12-20T19:30:00+07:00',
+    seats: ['A1', 'A2'],
+    totalAmount: 130000,
+  },
+  booking_cancelled: {
+    customerName: 'Nguyễn Văn A',
+    bookingCode: 'BK7Q2M',
+    movieTitle: 'Phim mẫu',
+    startsAt: '2026-12-20T19:30:00+07:00',
+    refundAmount: 130000,
+  },
+};
+
+describe('email templates', () => {
+  test('there is a sample for every notification type', () => {
+    assert.deepEqual(Object.keys(samples).sort(), [...notificationTypes].sort());
+  });
+
+  for (const type of Object.keys(samples)) {
+    test(`${type} renders subject, html and text`, () => {
+      const email = renderTemplate(type, samples[type]);
+      assert.ok(email.subject.length > 0);
+      assert.match(email.html, /^<!DOCTYPE html>/);
+      assert.ok(email.text.includes('Nguyễn Văn A'));
+    });
+  }
+
+  test('e_ticket formats time in Vietnam time zone and amount in VND', () => {
+    const { text } = renderTemplate('e_ticket', samples.e_ticket);
+    assert.match(text, /19:30/);
+    assert.match(text, /130\.000\s?₫/);
+  });
+
+  test('user-supplied values are HTML-escaped', () => {
+    const { html } = renderTemplate('verify_email', {
+      ...samples.verify_email,
+      fullName: '<script>alert(1)</script>',
+    });
+    assert.ok(!html.includes('<script>'));
+    assert.ok(html.includes('&lt;script&gt;'));
+  });
+
+  test('rejects invalid data and non-http links', () => {
+    assert.throws(() => renderTemplate('verify_email', { fullName: 'A' }), ZodError);
+    assert.throws(
+      () => renderTemplate('verify_email', { fullName: 'A', verifyUrl: 'javascript:alert(1)' }),
+      ZodError,
+    );
+  });
+
+  test('escapeHtml escapes all special characters', () => {
+    assert.equal(escapeHtml(`<a href="x">'&'</a>`), '&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;');
+  });
+});
+
+describe('mailer', () => {
+  test('sends with the configured sender', async () => {
+    const sent = [];
+    const transport = { sendMail: async (message) => { sent.push(message); return { messageId: '<id@test>' }; } };
+    const mailer = createMailer({ transport, from: 'Cinema <no-reply@cinema.local>' });
+
+    const result = await mailer.send({ to: 'a@example.com', subject: 'S', html: '<p>H</p>', text: 'T' });
+
+    assert.equal(result.messageId, '<id@test>');
+    assert.equal(sent[0].from, 'Cinema <no-reply@cinema.local>');
+    assert.equal(sent[0].to, 'a@example.com');
+  });
+});

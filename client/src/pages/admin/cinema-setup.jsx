@@ -1,12 +1,14 @@
+import { useState } from "react";
+import { CinemaForm } from "./cinema-form";
 import { useQuery } from "@tanstack/react-query";
-import { Armchair, ArrowRight, Building2, LockKeyhole, MapPin, Monitor, Plus } from "lucide-react";
+import { Armchair, ArrowRight, Building2, MapPin, Monitor } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api-client";
 import { SeatEditor } from "./seat-editor";
 
 const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring";
-const lockNote = "cinema-write-access";
+
 
 async function readList(path, signal) {
 	const records = [];
@@ -41,21 +43,8 @@ function PageHeading({ title, description, action }) {
 				<h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
 				{description && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{description}</p>}
 			</div>
-			{action && (
-				<Button type="button" disabled aria-describedby={lockNote} variant="outline">
-					<Plus aria-hidden="true" /> {action}
-				</Button>
-			)}
+			{action}
 		</header>
-	);
-}
-
-function WriteNotice() {
-	return (
-		<div id={lockNote} className="flex items-start gap-3 rounded-xl border bg-muted/70 px-4 py-3 text-sm">
-			<LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-primary" />
-			<p><strong>Chỉ đọc.</strong> Lưu và xóa đang chờ tích hợp quyền quản trị.</p>
-		</div>
 	);
 }
 
@@ -82,25 +71,24 @@ function ActiveStatus({ active }) {
 	);
 }
 
-function CardActions({ href, label, name }) {
+function CardActions({ href, label, name, editor }) {
 	return (
 		<div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t pt-3">
 			<Button asChild variant="link" className="-ml-2 px-2">
 				<Link to={href} aria-label={`${label} – ${name}`}>{label} <ArrowRight aria-hidden="true" /></Link>
 			</Button>
-			<Button type="button" disabled variant="ghost" aria-label={`Xóa ${name}`} aria-describedby={lockNote}>
-				Xóa
-			</Button>
+			{editor}
 		</div>
 	);
 }
 
 export function CinemasPage() {
+	const [notice, setNotice] = useState("");
 	const cinemas = useCinemaList("/cinemas");
 	return (
 		<div className="mt-3 space-y-3">
-			<PageHeading title="Cụm rạp" description="Chọn cụm rạp để xem các phòng chiếu trực thuộc." action="Thêm cụm rạp" />
-			<WriteNotice />
+			<PageHeading title="Cụm rạp" description="Chọn cụm rạp để xem các phòng chiếu trực thuộc." action={<CinemaForm onSaved={setNotice} path="/cinemas" />} />
+			<p role="status">{notice}</p>
 			<LoadState query={cinemas} resource="cụm rạp" empty={!cinemas.data?.length && "Chưa có cụm rạp."} />
 			{cinemas.isSuccess && (
 				<div className="grid gap-4 lg:grid-cols-2">
@@ -117,7 +105,7 @@ export function CinemasPage() {
 								<div className="flex items-start gap-2"><dt className="sr-only">Địa chỉ</dt><MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><dd>{cinema.address}, {cinema.city}</dd></div>
 								{cinema.phone && <div><dt className="inline">Điện thoại </dt><dd className="inline">{cinema.phone}</dd></div>}
 							</dl>
-							<CardActions href={adminLink("rooms", cinema.id)} label="Xem phòng chiếu" name={cinema.name} />
+							<CardActions href={adminLink("rooms", cinema.id)} label="Xem phòng chiếu" name={cinema.name} editor={<CinemaForm onSaved={setNotice} path="/cinemas" row={cinema} />} />
 						</article>
 					))}
 				</div>
@@ -143,6 +131,7 @@ function selectedRecord(records, id) {
 }
 
 function RoomsWorkspace({ seats = false }) {
+	const [notice, setNotice] = useState("");
 	const [params, setParams] = useSearchParams();
 	const cinemas = useCinemaList("/cinemas");
 	const cinema = selectedRecord(cinemas.data ?? [], params.get("cinemaId"));
@@ -165,8 +154,10 @@ function RoomsWorkspace({ seats = false }) {
 						onChange={(id) => setParams({ cinemaId: cinema.id, roomId: id })} />
 				)}
 			</div>
+			<p role="status">{notice}</p>
 			{!cinema && <p role="status">Không tìm thấy cụm rạp trong đường dẫn. Hãy chọn một cụm rạp.</p>}
 			{cinema && <LoadState query={rooms} resource="phòng chiếu" empty={!rooms.data?.length && "Cụm rạp này chưa có phòng chiếu."} />}
+			{!seats && cinema && <CinemaForm onSaved={setNotice} key={roomPath} room path={roomPath} />}
 			{!seats && rooms.isSuccess && (
 				<div className="grid gap-4 lg:grid-cols-2">
 					{rooms.data.map((item) => (
@@ -183,7 +174,7 @@ function RoomsWorkspace({ seats = false }) {
 								<span>{item.supports_3d ? "Có hỗ trợ 3D" : "Không hỗ trợ 3D"}</span>
 								<span className="inline-flex items-center gap-1"><Armchair aria-hidden="true" className="size-4" />{item.total_rows} hàng × {item.total_columns} cột</span>
 							</p>
-							<CardActions href={adminLink("seat-maps", cinema.id, item.id)} label="Xem sơ đồ ghế" name={item.name} />
+							<CardActions href={adminLink("seat-maps", cinema.id, item.id)} label="Xem sơ đồ ghế" name={item.name} editor={<CinemaForm onSaved={setNotice} room path={roomPath} row={item} />} />
 						</article>
 					))}
 				</div>
@@ -193,7 +184,7 @@ function RoomsWorkspace({ seats = false }) {
 			)}
 			{seats && room && <LoadState query={layout} resource="sơ đồ ghế" />}
 			{seats && room && layout.isSuccess && (
-				<SeatEditor key={room.id} room={room} seats={layout.data} writeNoticeId={lockNote} />
+				<SeatEditor key={room.id} room={room} seats={layout.data} path={roomPath + "/" + room.id + "/seats"} reload={() => layout.refetch()} />
 			)}
 		</>
 	);
@@ -202,8 +193,7 @@ function RoomsWorkspace({ seats = false }) {
 export function RoomsPage() {
 	return (
 		<div className="mt-3 space-y-3">
-			<PageHeading title="Phòng chiếu" description="Xem phòng chiếu và sơ đồ ghế theo từng cụm rạp." action="Thêm phòng chiếu" />
-			<WriteNotice />
+			<PageHeading title="Phòng chiếu" description="Xem phòng chiếu và sơ đồ ghế theo từng cụm rạp." />
 			<RoomsWorkspace />
 		</div>
 	);
@@ -213,7 +203,6 @@ export function SeatMapsPage() {
 	return (
 		<div className="mt-3 space-y-3">
 			<PageHeading title="Sơ đồ ghế" />
-			<WriteNotice />
 			<RoomsWorkspace seats />
 		</div>
 	);

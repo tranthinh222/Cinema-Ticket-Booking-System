@@ -147,6 +147,8 @@ test('OpenAPI documents existing routes and accepts module registrations', {
   assert.equal(openapi, '3.1.0');
   assert.deepEqual(Object.keys(paths).sort(), [
     '/',
+    '/api/auth/login',
+    '/api/auth/me',
     '/api/cinemas',
     '/api/cinemas/{cinemaId}',
     '/api/cinemas/{cinemaId}/rooms',
@@ -159,8 +161,12 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/ticket-prices',
     '/api/ticket-prices/{id}',
   ]);
+  // The default app mounts cinema writes behind admin sign-in.
   for (const [path, operations] of Object.entries(paths)) {
-    if (path.startsWith('/api/cinemas')) assert.deepEqual(Object.keys(operations), ['get']);
+    if (!path.startsWith('/api/cinemas')) continue;
+    for (const [method, operation] of Object.entries(operations)) {
+      assert.equal(Boolean(operation.security), method !== 'get', `${method} ${path}`);
+    }
   }
   for (const schema of ['RootResponse', 'HealthResponse', 'ApiError', 'ValidationError', 'InvalidJsonError', 'PaginationMetadata']) {
     assert.ok(components.schemas[schema], schema);

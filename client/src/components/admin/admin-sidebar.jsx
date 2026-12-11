@@ -1,5 +1,6 @@
+import { useSession } from "@/lib/session";
 import { NavLink } from "react-router";
-import { adminGroups, adminOverview } from "@/app/admin-navigation";
+import { groupsForRole, adminOverview } from "@/app/admin-navigation";
 import { cn } from "@/lib/utils";
 
 function AdminNavLink({ entry, collapsed, end }) {
@@ -27,6 +28,7 @@ function AdminNavLink({ entry, collapsed, end }) {
 }
 
 export function AdminSidebar({ collapsed, mobileOpen }) {
+	const groups = groupsForRole(useSession()?.user.role);
 	return (
 		<aside
 			id="admin-sidebar"
@@ -38,7 +40,7 @@ export function AdminSidebar({ collapsed, mobileOpen }) {
 		>
 			<nav aria-label="Điều hướng quản trị" className="space-y-4 p-3">
 				<AdminNavLink entry={adminOverview} collapsed={collapsed} end />
-				{adminGroups.map(({ label, entries }) => (
+				{groups.map(({ label, entries }) => (
 					<div key={label} className="border-t pt-2">
 						<p
 							className={cn(
