@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { loadAuthConfig } from '../src/config/env.js';
 import { loginResponseSchema } from '../src/auth/schemas.js';
 import { createAuthService } from '../src/auth/service.js';
+import { LOCK_MINUTES, MAX_FAILED_LOGINS } from '../src/auth/store.js';
 import { verifyAccessToken } from '../src/auth/tokens.js';
 
 const config = loadAuthConfig({ JWT_ACCESS_SECRET: 'test-secret-'.padEnd(40, 'x') });
@@ -18,9 +19,29 @@ function userRow(overrides = {}) {
   };
 }
 
-function serviceWith(user) {
-  const store = { findUserByEmail: async (email) => (user && email === user.email ? user : undefined) };
-  return createAuthService({ store, tokenOptions: { config } });
+// In-memory stand-in for the users table, with the same lock rules as the SQL.
+function fakeStore(user, calls = []) {
+  return {
+    findUserByEmail: async (email) => (user && email === user.email ? { ...user } : undefined),
+    async recordFailedLogin(id) {
+      calls.push(['fail', id]);
+      user.failed_login_count += 1;
+      if (user.failed_login_count >= MAX_FAILED_LOGINS) {
+        user.failed_login_count = 0;
+        user.locked_until = new Date(Date.now() + LOCK_MINUTES * 60_000);
+      }
+      return user.locked_until;
+    },
+    async resetFailedLogins(id) {
+      calls.push(['reset', id]);
+      user.failed_login_count = 0;
+      user.locked_until = null;
+    },
+  };
+}
+
+function serviceWith(user, options = {}) {
+  return createAuthService({ store: fakeStore(user, options.calls), tokenOptions: { config }, ...options });
 }
 
 const rejectsWith = (promise, status, code) => assert.rejects(promise, (error) => {
@@ -69,4 +90,45 @@ test('unverified emails cannot sign in', async () => {
 test('account state is hidden behind a wrong password', async () => {
   const service = serviceWith(userRow({ disabled_at: new Date(), email_verified_at: null }));
   await rejectsWith(service.login({ email: 'manager.saomai@cinema.local', password: 'nope' }), 401, 'INVALID_CREDENTIALS');
+});
+
+test('five wrong passwords lock the account for 15 minutes', async () => {
+  const user = userRow();
+  const service = serviceWith(user);
+  const attempt = (password = 'wrong') => service.login({ email: user.email, password });
+  for (let i = 1; i < MAX_FAILED_LOGINS; i += 1) {
+    await rejectsWith(attempt(), 401, 'INVALID_CREDENTIALS');
+  }
+  await assert.rejects(attempt(), (error) => {
+    assert.equal(error.status, 423);
+    assert.equal(error.code, 'ACCOUNT_LOCKED');
+    const retryAfter = Number(error.headers['Retry-After']);
+    assert.ok(retryAfter > 14 * 60 && retryAfter <= 15 * 60, String(retryAfter));
+    return true;
+  });
+  // Even the right password is refused while locked.
+  await rejectsWith(attempt('Cinema@123'), 423, 'ACCOUNT_LOCKED');
+});
+
+test('the lock expires and a successful sign-in resets the counter', async () => {
+  const calls = [];
+  const user = userRow({ failed_login_count: 3, locked_until: new Date('2026-12-11T08:00:00Z') });
+  const service = serviceWith(user, { calls, clock: () => Date.parse('2026-12-11T08:00:01Z') });
+  await service.login({ email: user.email, password: 'Cinema@123' });
+  assert.deepEqual(calls, [['reset', 2]]);
+  assert.equal(user.failed_login_count, 0);
+  assert.equal(user.locked_until, null);
+});
+
+test('unknown emails do not touch any counter', async () => {
+  const calls = [];
+  const service = serviceWith(userRow(), { calls });
+  await rejectsWith(service.login({ email: 'nobody@cinema.local', password: 'x' }), 401, 'INVALID_CREDENTIALS');
+  assert.deepEqual(calls, []);
+});
+
+test('a wrong password after an expired lock is a plain 401', async () => {
+  const user = userRow({ locked_until: new Date(Date.now() - 60_000) });
+  await rejectsWith(serviceWith(user).login({ email: user.email, password: 'wrong' }), 401, 'INVALID_CREDENTIALS');
+  assert.equal(user.failed_login_count, 1);
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import knex from 'knex';
-import { createAuthStore, toPublicUser } from '../src/auth/store.js';
+import { createAuthStore, LOCK_MINUTES, MAX_FAILED_LOGINS, toPublicUser } from '../src/auth/store.js';
 import { publicUserSchema } from '../src/auth/schemas.js';
 
 const row = {
@@ -65,4 +65,24 @@ test('store queries use bound parameters and select sign-in columns', () => {
   assert.doesNotMatch(byEmail.sql, /failed_login_count/);
   assert.match(byId.sql, /where "id" = \?/);
   assert.deepEqual(byId.bindings, [9, 1]);
+});
+
+test('failed logins are counted and locked in one atomic update', async () => {
+  const builder = knex({ client: 'pg' });
+  let sql;
+  const database = Object.assign((table) => {
+    const query = builder(table);
+    query.update = (...args) => {
+      sql = builder.queryBuilder().from(table).where(query._statements[0].column, query._statements[0].value)
+        .update(...args).toSQL();
+      return Promise.resolve([{ locked_until: null }]);
+    };
+    return query;
+  }, { raw: builder.raw.bind(builder), fn: builder.fn });
+
+  assert.equal(await createAuthStore(database).recordFailedLogin(4), null);
+  assert.match(sql.sql, /^update "users" set "failed_login_count" = CASE WHEN failed_login_count \+ 1 >= \? THEN 0/);
+  assert.match(sql.sql, /"locked_until" = CASE WHEN failed_login_count \+ 1 >= \? THEN now\(\) \+ make_interval\(mins => \?\)/);
+  assert.match(sql.sql, /where "id" = \? returning "locked_until"$/);
+  assert.deepEqual(sql.bindings, [MAX_FAILED_LOGINS, MAX_FAILED_LOGINS, LOCK_MINUTES, 4]);
 });

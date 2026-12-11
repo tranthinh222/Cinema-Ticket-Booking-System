@@ -6,13 +6,35 @@ import { signAccessToken } from './tokens.js';
 // Same answer for an unknown email and a wrong password (no user enumeration).
 const invalidCredentials = () => new HttpError(401, 'Invalid email or password', { code: 'INVALID_CREDENTIALS' });
 
-export function createAuthService({ store, tokenOptions = {} }) {
+function accountLocked(lockedUntil, now) {
+  const retryAfter = Math.max(1, Math.ceil((new Date(lockedUntil).getTime() - now) / 1000));
+  return new HttpError(423, 'Too many failed sign-in attempts. Try again later', {
+    code: 'ACCOUNT_LOCKED',
+    headers: { 'Retry-After': String(retryAfter) },
+  });
+}
+
+export function createAuthService({ store, tokenOptions = {}, clock = Date.now }) {
   return {
     async login({ email, password }) {
       const user = await store.findUserByEmail(email);
+      const now = clock();
+      // A locked account is refused before the password is even checked,
+      // so guessing cannot continue during the lock.
+      if (user?.locked_until && new Date(user.locked_until).getTime() > now) {
+        throw accountLocked(user.locked_until, now);
+      }
+
       // Always run bcrypt, even for unknown emails, so timing reveals nothing.
       const valid = await verifyPassword(password, user?.password_hash ?? null);
-      if (!user || !valid) throw invalidCredentials();
+      if (!user) throw invalidCredentials();
+      if (!valid) {
+        // An earlier, expired lock may still be stored, so compare with now.
+        const lockedUntil = await store.recordFailedLogin(user.id);
+        const afterUpdate = clock();
+        if (lockedUntil && new Date(lockedUntil).getTime() > afterUpdate) throw accountLocked(lockedUntil, afterUpdate);
+        throw invalidCredentials();
+      }
 
       // Only told after the right password, so these do not leak account state.
       if (user.disabled_at) {
@@ -22,6 +44,7 @@ export function createAuthService({ store, tokenOptions = {} }) {
         throw new HttpError(403, 'Please verify your email before signing in', { code: 'EMAIL_NOT_VERIFIED' });
       }
 
+      await store.resetFailedLogins(user.id);
       const { accessToken, expiresIn } = await signAccessToken(user, tokenOptions);
       return { access_token: accessToken, token_type: 'Bearer', expires_in: expiresIn, user: toPublicUser(user) };
     },
