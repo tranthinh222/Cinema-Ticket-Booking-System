@@ -64,6 +64,9 @@ services:
       args:
         SERVICE_DIR: services/api
         WORKSPACE: "@cinema/api"
+    # Create the cinema_api tables and load the demo data before starting the server.
+    # Every seed skips rows that already exist, so restarting the container is safe.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/api && npm run seed:run --workspace=@cinema/api && npm start --workspace=@cinema/api"]
     environment:
       PORT: 3000
       DB_HOST: postgres
