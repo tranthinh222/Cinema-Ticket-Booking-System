@@ -20,5 +20,7 @@ const baseConfig = {
 
 export default {
   development: { ...baseConfig, pool: { min: 0, max: 10 } },
+  // CI runs the tests with NODE_ENV=test.
+  test: { ...baseConfig, pool: { min: 0, max: 5 } },
   production: { ...baseConfig, pool: { min: 2, max: 20 } },
 };
