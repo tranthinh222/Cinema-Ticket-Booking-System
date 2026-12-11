@@ -5,7 +5,7 @@ import bcrypt from 'bcryptjs';
 import express from 'express';
 import { createApp } from '../src/app.js';
 import { createAuthModule } from '../src/auth/router.js';
-import { verifyAccessToken } from '../src/auth/tokens.js';
+import { signAccessToken, verifyAccessToken } from '../src/auth/tokens.js';
 import { loadAuthConfig } from '../src/config/env.js';
 import { errorHandler } from '../src/middlewares/errorHandler.js';
 
@@ -83,4 +83,44 @@ test('the app documents the login endpoint', async (t) => {
   const login = document.paths['/api/auth/login'].post;
   assert.deepEqual(Object.keys(login.responses).sort(), ['200', '400', '401', '403', '423']);
   assert.ok(document.components.schemas.LoginResponse);
+});
+
+test('GET /api/auth/me returns the signed-in user from the database', async (t) => {
+  const rows = new Map([[1, admin], [2, { ...admin, id: 2, email: 'gone@cinema.local', disabled_at: new Date() }]]);
+  const store = { findUserById: async (id) => rows.get(id) };
+  const fixture = express();
+  fixture.use('/api/auth', createAuthModule(null, { store, tokenOptions: { config } }).router);
+  fixture.use(errorHandler);
+  const request = await serve(fixture, t);
+  const me = async (id) => {
+    const { accessToken } = await signAccessToken({ id, role: 'admin' }, { config });
+    return request('/api/auth/me', { headers: { authorization: `Bearer ${accessToken}` } });
+  };
+
+  const response = await me(1);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), {
+    id: 1, email: 'admin@cinema.local', full_name: 'Quản trị viên mẫu', phone: null,
+    role: 'admin', cinema_id: null, email_verified: true,
+  });
+
+  const disabled = await me(2);
+  assert.equal(disabled.status, 403);
+  assert.equal((await disabled.json()).code, 'ACCOUNT_DISABLED');
+
+  const deleted = await me(3);
+  assert.equal(deleted.status, 401);
+  assert.equal((await deleted.json()).code, 'INVALID_TOKEN');
+
+  const anonymous = await request('/api/auth/me');
+  assert.equal(anonymous.status, 401);
+  assert.equal((await anonymous.json()).code, 'AUTH_REQUIRED');
+});
+
+test('the app documents /api/auth/me with the bearer scheme', async (t) => {
+  const request = await serve(createApp(), t);
+  const document = await (await request('/openapi.json')).json();
+  assert.deepEqual(document.paths['/api/auth/me'].get.security, [{ bearerAuth: [] }]);
+  assert.deepEqual(document.components.securitySchemes.bearerAuth.scheme, 'bearer');
 });

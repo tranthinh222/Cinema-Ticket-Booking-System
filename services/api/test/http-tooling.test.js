@@ -148,6 +148,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
   assert.deepEqual(Object.keys(paths).sort(), [
     '/',
     '/api/auth/login',
+    '/api/auth/me',
     '/api/cinemas',
     '/api/cinemas/{cinemaId}',
     '/api/cinemas/{cinemaId}/rooms',

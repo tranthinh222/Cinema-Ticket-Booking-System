@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
-import { loginBody, loginResponseSchema } from './schemas.js';
+import { loginBody, loginResponseSchema, publicUserSchema } from './schemas.js';
 import { createAuthService } from './service.js';
 import { createAuthStore } from './store.js';
 
@@ -23,8 +24,16 @@ export function createAuthModule(database, { store = createAuthStore(database), 
     res.json(await service.login(res.locals.validated.body));
   });
 
+  router.get('/me', createAuthenticate(tokenOptions), async (req, res) => {
+    res.json(await service.currentUser(req.user.id));
+  });
+
   const documentation = [(registry, shared) => {
     const authError = authErrorSchema.meta({ id: 'AuthError' });
+    registry.registerComponent('securitySchemes', 'bearerAuth', {
+      type: 'http', scheme: 'bearer', bearerFormat: 'JWT',
+      description: 'Access token from POST /api/auth/login, valid for 15 minutes',
+    });
     registry.registerPath({
       method: 'post',
       path: '/api/auth/login',
@@ -39,6 +48,18 @@ export function createAuthModule(database, { store = createAuthStore(database), 
         401: jsonResponse('Wrong email or password (INVALID_CREDENTIALS)', authError),
         403: jsonResponse('Account disabled (ACCOUNT_DISABLED) or email not verified (EMAIL_NOT_VERIFIED)', authError),
         423: jsonResponse('Account temporarily locked (ACCOUNT_LOCKED), see Retry-After', authError),
+      },
+    });
+    registry.registerPath({
+      method: 'get',
+      path: '/api/auth/me',
+      tags: ['Auth'],
+      summary: 'Get the signed-in user',
+      security: [{ bearerAuth: [] }],
+      responses: {
+        200: jsonResponse('Signed-in user', publicUserSchema.meta({ id: 'PublicUser' })),
+        401: jsonResponse('Missing, invalid or expired token (AUTH_REQUIRED, INVALID_TOKEN, TOKEN_EXPIRED)', authError),
+        403: jsonResponse('Account disabled (ACCOUNT_DISABLED)', authError),
       },
     });
   }];

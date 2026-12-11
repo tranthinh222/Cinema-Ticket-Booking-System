@@ -48,5 +48,18 @@ export function createAuthService({ store, tokenOptions = {}, clock = Date.now }
       const { accessToken, expiresIn } = await signAccessToken(user, tokenOptions);
       return { access_token: accessToken, token_type: 'Bearer', expires_in: expiresIn, user: toPublicUser(user) };
     },
+
+    // The signed-in user, read fresh from the database: a token stays valid for
+    // up to 15 minutes, but a deleted or disabled account is refused right away.
+    async currentUser(id) {
+      const user = await store.findUserById(id);
+      if (!user) {
+        throw new HttpError(401, 'Invalid access token', { code: 'INVALID_TOKEN', headers: { 'WWW-Authenticate': 'Bearer' } });
+      }
+      if (user.disabled_at) {
+        throw new HttpError(403, 'This account has been disabled', { code: 'ACCOUNT_DISABLED' });
+      }
+      return toPublicUser(user);
+    },
   };
 }
