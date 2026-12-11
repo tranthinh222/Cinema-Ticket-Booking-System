@@ -16,6 +16,7 @@ const cinemaPages = {
 const catalogRoutes = {
 	"ticket-prices": async () => ({ Component: (await import("@/pages/admin/catalog")).TicketPricesPage }),
 	combos: async () => ({ Component: (await import("@/pages/admin/catalog")).CombosPage }),
+	movies: () => import("@/pages/admin/movies"),
 };
 
 export const adminRoute = {
