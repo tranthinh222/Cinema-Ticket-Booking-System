@@ -5,6 +5,8 @@ import db from './db/knex.js';
 import { createAuthModule } from './auth/router.js';
 import { createCatalogModule } from './catalog/router.js';
 import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations } from './cinema/router.js';
+import { authenticate } from './middlewares/authenticate.js';
+import { authorize } from './middlewares/authorize.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { createDocumentationRouter } from './openapi/router.js';
 
@@ -30,4 +32,8 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   return app;
 }
 
-export default createApp();
+// Setting up cinemas, rooms, seats, prices and combos is an admin task (spec 2.1).
+// Managers will get access to their own cinema through scopeToCinema.
+export const adminWriteAccess = Object.freeze({ authenticate, authorize: authorize('admin') });
+
+export default createApp({ cinemaWriteAccess: adminWriteAccess, catalogWriteAccess: adminWriteAccess });

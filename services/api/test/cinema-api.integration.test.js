@@ -34,11 +34,18 @@ async function serve(application, t) {
   };
 }
 
-test('public app leaves all cinema mutations unmounted', async (t) => {
+test('app without write access leaves all cinema mutations unmounted', async (t) => {
   assert.throws(() => createApp({ cinemaWriteAccess: {} }), /require authenticate and authorize/);
-  const request = await serve(app, t);
+  const request = await serve(createApp(), t);
   for (const { method, path } of cinemaWrites) {
     await request(method.toUpperCase(), `/api${path.replace(/:\w+/g, '1')}`, 404);
+  }
+});
+
+test('default app requires sign-in for cinema mutations', async (t) => {
+  const request = await serve(app, t);
+  for (const { method, path } of cinemaWrites) {
+    await request(method.toUpperCase(), `/api${path.replace(/:\w+/g, '1')}`, 401);
   }
 });
 

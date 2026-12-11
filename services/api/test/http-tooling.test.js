@@ -161,8 +161,12 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/ticket-prices',
     '/api/ticket-prices/{id}',
   ]);
+  // The default app mounts cinema writes behind admin sign-in.
   for (const [path, operations] of Object.entries(paths)) {
-    if (path.startsWith('/api/cinemas')) assert.deepEqual(Object.keys(operations), ['get']);
+    if (!path.startsWith('/api/cinemas')) continue;
+    for (const [method, operation] of Object.entries(operations)) {
+      assert.equal(Boolean(operation.security), method !== 'get', `${method} ${path}`);
+    }
   }
   for (const schema of ['RootResponse', 'HealthResponse', 'ApiError', 'ValidationError', 'InvalidJsonError', 'PaginationMetadata']) {
     assert.ok(components.schemas[schema], schema);
