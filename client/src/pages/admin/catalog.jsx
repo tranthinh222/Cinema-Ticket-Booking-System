@@ -1,6 +1,7 @@
+import { adminRequest } from "@/lib/session";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { LockKeyhole, Popcorn, Plus } from "lucide-react";
+import { Popcorn, Plus } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -79,6 +80,7 @@ function Combos({ rows, onAction }) {
 function CatalogPage({ prices, adminRequest }) {
 	const title = prices ? "Bảng giá vé" : "Combo bắp nước";
 	const path = prices ? "/ticket-prices" : "/combos";
+	const [notice, setNotice] = useState("");
 	const [page, setPage] = useState(1);
 	const [filters, setFilters] = useState({});
 	const [selection, setSelection] = useState(null);
@@ -100,14 +102,13 @@ function CatalogPage({ prices, adminRequest }) {
 		<title>{title + " | Quản trị Cinema"}</title>
 		<header className="flex flex-wrap items-center justify-between gap-3">
 			<h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-			<Button disabled={!onAction} variant="outline" aria-describedby={adminRequest ? undefined : "catalog-access"}
+			<Button disabled={!onAction} variant="outline"
 				onClick={() => onAction({ action: "create" })}><Plus aria-hidden="true" />{prices ? "Thêm mức giá" : "Thêm combo"}</Button>
 		</header>
-		{!adminRequest && <p id="catalog-access" className="flex items-center gap-2 rounded-lg bg-muted p-3 text-sm">
-			<LockKeyhole aria-hidden="true" className="size-4 shrink-0" />Chỉ đọc. Thêm, sửa và xóa đang chờ tích hợp quyền quản trị.
-		</p>}
+
+		{notice && <p role="status">{notice}</p>}
 		{adminRequest && selection && <CatalogEditor selection={selection} path={path} adminRequest={adminRequest}
-			options={{ cinemas: names.data, formats, seatTypes, dayTypes }} onClose={() => setSelection(null)}
+			onSaved={() => setNotice("Đã cập nhật danh mục.")} options={{ cinemas: names.data, formats, seatTypes, dayTypes }} onClose={() => setSelection(null)}
 			onDeleted={() => setPage(1)} />}
 		<div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
 			{prices ? <>
@@ -132,5 +133,5 @@ function CatalogPage({ prices, adminRequest }) {
 	</section>;
 }
 
-export function TicketPricesPage({ adminRequest }) { return <CatalogPage prices adminRequest={adminRequest} />; }
-export function CombosPage({ adminRequest }) { return <CatalogPage prices={false} adminRequest={adminRequest} />; }
+export function TicketPricesPage() { return <CatalogPage prices adminRequest={adminRequest} />; }
+export function CombosPage() { return <CatalogPage prices={false} adminRequest={adminRequest} />; }

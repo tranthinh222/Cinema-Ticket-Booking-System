@@ -41,7 +41,7 @@ function message(error) {
 	}
 }
 
-export function CatalogEditor({ selection, path, adminRequest, options, onClose, onDeleted }) {
+export function CatalogEditor({ selection, path, adminRequest, options, onClose, onDeleted, onSaved }) {
 	const { action, row } = selection;
 	const prices = path === "/ticket-prices";
 	const remove = action === "delete";
@@ -63,6 +63,7 @@ export function CatalogEditor({ selection, path, adminRequest, options, onClose,
 		},
 		onSuccess: async () => {
 			if (remove) onDeleted();
+			onSaved?.();
 			await queryClient.invalidateQueries({ queryKey: ["catalog", path] });
 			onClose();
 		},

@@ -1,3 +1,4 @@
+import { openAdmin } from "./admin-login";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -16,22 +17,22 @@ test("price filters use API dimensions and reset the current page", async ({ pag
 			pagination: { totalPages: filtered ? 1 : 2 },
 		} });
 	});
-	await page.goto("/admin/ticket-prices");
+	await openAdmin(page, "/admin/ticket-prices");
 	await expect(page.getByText(/65\.000\s*₫/)).toBeVisible();
-	await expect(page.getByRole("button", { name: "Thêm mức giá" })).toBeDisabled();
+	await expect(page.getByRole("button", { name: "Thêm mức giá" })).toBeEnabled();
 	await page.getByRole("button", { name: "Sau", exact: true }).click();
 	await expect(page.getByText("Trang 2 / 2")).toBeVisible();
 	await page.getByLabel("Phạm vi").selectOption("7");
 	await expect(page.getByRole("heading", { name: "Rạp Sao Mai" })).toBeVisible();
 	await page.getByLabel("Loại ghế").selectOption("vip");
 	await expect.poll(() => queries.at(-1)).toMatchObject({ page: "1", cinema_id: "7", seat_type: "vip" });
-	await expect(page.getByRole("button", { name: /^Xóa mức giá/ })).toBeDisabled();
+	await expect(page.getByRole("button", { name: /^Xóa mức giá/ })).toBeEnabled();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 	const report = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
 	expect(report.violations).toEqual([]);
 });
 
-test("combos show loading, retry, status, read-only actions and filtered empty state", async ({ page }) => {
+test("combos show loading, retry, status, admin actions and filtered empty state", async ({ page }) => {
 	let release;
 	const waiting = new Promise(resolve => { release = resolve; });
 	let fail = true;
@@ -45,7 +46,7 @@ test("combos show loading, retry, status, read-only actions and filtered empty s
 			pagination: { totalPages: inactive ? 0 : 1 },
 		} });
 	});
-	await page.goto("/admin/combos");
+	await openAdmin(page, "/admin/combos");
 	await expect(page.getByText("Đang tải combo bắp nước")).toBeAttached();
 	release();
 	await expect(page.getByRole("alert")).toContainText("Không tải được dữ liệu");
@@ -54,7 +55,7 @@ test("combos show loading, retry, status, read-only actions and filtered empty s
 	await expect(page.getByRole("heading", { name: "Combo đôi" })).toBeVisible();
 	await expect(page.getByText(/99\.000\s*₫/)).toBeVisible();
 	for (const name of ["Thêm combo", "Sửa Combo đôi", "Xóa Combo đôi"]) {
-		await expect(page.getByRole("button", { name, exact: true })).toBeDisabled();
+		await expect(page.getByRole("button", { name, exact: true })).toBeEnabled();
 	}
 	await page.getByLabel("Trạng thái").selectOption("false");
 	await expect(page.getByText("Chưa có combo phù hợp")).toBeVisible();

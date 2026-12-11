@@ -1,3 +1,6 @@
+import { AdminAccess } from "@/pages/admin/admin-access";
+import { signOut } from "@/lib/session";
+import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import {
 	Outlet,
@@ -64,6 +67,7 @@ function AdminLayout() {
 				>
 					<div className="mx-auto max-w-6xl">
 						<AdminBreadcrumb />
+						<Button variant="ghost" onClick={() => signOut()}>Đăng xuất</Button>
 						<Outlet />
 					</div>
 				</main>
@@ -73,4 +77,4 @@ function AdminLayout() {
 	);
 }
 
-export { AdminLayout as Component };
+export function Component() { return <AdminAccess><AdminLayout /></AdminAccess>; }
