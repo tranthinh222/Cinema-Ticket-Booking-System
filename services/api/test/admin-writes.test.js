@@ -13,6 +13,7 @@ const { catalogs } = await import('../src/catalog/schemas.js');
 const writes = [
   ...cinemaWrites.map(({ method, path }) => [method.toUpperCase(), `/api${path.replace(/:\w+/g, '1')}`]),
   ...catalogs.flatMap(({ path }) => [['POST', `/api${path}`], ['PATCH', `/api${path}/1`], ['DELETE', `/api${path}/1`]]),
+  ...['movies', 'genres'].flatMap((resource) => [['POST', `/api/${resource}`], ['PATCH', `/api/${resource}/1`], ['DELETE', `/api/${resource}/1`]]),
 ];
 
 async function serve(t) {
@@ -26,7 +27,7 @@ async function serve(t) {
   });
 }
 
-test('cinema and catalog writes require a signed-in user', async (t) => {
+test('admin writes require a signed-in user', async (t) => {
   const request = await serve(t);
   for (const [method, path] of writes) {
     const response = await request(method, path);
@@ -35,7 +36,7 @@ test('cinema and catalog writes require a signed-in user', async (t) => {
   }
 });
 
-test('cinema and catalog writes are forbidden to every role but admin', async (t) => {
+test('admin writes are forbidden to every role but admin', async (t) => {
   const request = await serve(t);
   for (const role of ['customer', 'staff', 'manager']) {
     const { accessToken } = await signAccessToken({ id: 9, role, cinema_id: role === 'customer' ? null : 1 });

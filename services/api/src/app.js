@@ -8,9 +8,10 @@ import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations
 import { authenticate } from './middlewares/authenticate.js';
 import { authorize } from './middlewares/authorize.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
 
-export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess } = {}) {
+export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess } = {}) {
   const app = express();
   const auth = createAuthModule(database);
   const catalog = createCatalogModule(database, catalogWriteAccess);
@@ -27,6 +28,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   app.use('/api/auth', auth.router);
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
   app.use('/api', catalog.router);
+  app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
   app.use(createDocumentationRouter(documentation));
   app.use(errorHandler);
   return app;
@@ -36,4 +38,4 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
 // Managers will get access to their own cinema through scopeToCinema.
 export const adminWriteAccess = Object.freeze({ authenticate, authorize: authorize('admin') });
 
-export default createApp({ cinemaWriteAccess: adminWriteAccess, catalogWriteAccess: adminWriteAccess });
+export default createApp({ cinemaWriteAccess: adminWriteAccess, catalogWriteAccess: adminWriteAccess, movieWriteAccess: adminWriteAccess });
