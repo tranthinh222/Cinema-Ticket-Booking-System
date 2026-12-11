@@ -1,3 +1,4 @@
+import { openAdmin } from "./admin-login";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
@@ -11,7 +12,7 @@ for (const width of [360, 768, 1280]) {
 		await page.route("**/api/cinemas?*", (route) =>
 			route.fulfill({ json: { data: [], pagination: { totalPages: 0 } } }),
 		);
-		await page.goto("/admin");
+		await openAdmin(page, "/admin");
 
 		const main = page.getByRole("main");
 		const sidebar = page.getByRole("navigation", { name: sidebarName });
@@ -78,12 +79,12 @@ async function checkAccessibilityAndReflow(page) {
 }
 
 test("opens admin routes directly and keeps the admin shell for unknown pages", async ({ page }) => {
-	await page.goto("/admin/bookings");
+	await openAdmin(page, "/admin/bookings");
 	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Quản lý đặt chỗ");
 	const sidebar = page.getByRole("navigation", { name: sidebarName });
 	await expect(sidebar.getByRole("link", { name: "Quản lý đặt chỗ" })).toHaveAttribute("aria-current", "page");
 
-	await page.goto("/admin/unknown");
+	await openAdmin(page, "/admin/unknown");
 	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Không tìm thấy trang quản trị");
 	await expect(sidebar).toBeVisible();
 	await page.getByRole("link", { name: "Về tổng quan" }).click();
@@ -117,7 +118,7 @@ test("loads cinema, room and paginated seats and edits a draft without sending w
 		return route.fulfill({ json: { data, pagination: { totalPages: url.pathname === layoutPath ? 2 : 1 } } });
 	});
 
-	await page.goto("/admin/cinemas");
+	await openAdmin(page, "/admin/cinemas");
 	await page.getByRole("link", { name: "Xem phòng chiếu – Rạp Bình Minh" }).click();
 	await expect(page).toHaveURL(/\/admin\/rooms\?cinemaId=21$/);
 	await page.getByRole("link", { name: "Xem sơ đồ ghế – Phòng IMAX" }).click();
@@ -152,7 +153,7 @@ test("loads cinema, room and paginated seats and edits a draft without sending w
 	await expect(page.getByRole("button", { name: "Thêm ghế tại A4" })).toBeVisible();
 
 	await page.getByRole("button", { name: "A1 · Ghế thường" }).click();
-	await expect(page.getByRole("button", { name: "Xóa ghế" })).toBeDisabled();
+	await expect(page.getByRole("button", { name: "Xóa ghế" })).toBeEnabled();
 	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("vip");
 	await apply.click();
 	await expect(page.getByRole("button", { name: "A1 · Ghế VIP · Bản nháp" })).toBeVisible();

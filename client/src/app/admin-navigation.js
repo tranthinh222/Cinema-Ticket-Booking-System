@@ -79,3 +79,9 @@ export const adminGroups = [
 		to: `${adminPath}/${entry.path}`,
 	})),
 }));
+
+export function groupsForRole(role) {
+	return adminGroups.map(group => ({
+		...group, entries: group.entries.filter(entry => entry.roles.includes(role)),
+	})).filter(group => group.entries.length);
+}

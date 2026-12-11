@@ -2,7 +2,7 @@
 
 Thái Thuận phụ trách API thiết lập. Phú dùng dữ liệu phòng và ghế để gán phòng cho suất chiếu và tạo bản chụp sơ đồ khi mở bán.
 
-| Đường dẫn | Đọc | Ghi khi đã nối quyền admin |
+| Đường dẫn | Đọc | Ghi với quyền admin |
 | --- | --- | --- |
 | `/api/cinemas` | `GET` danh sách cụm rạp | `POST` tạo cụm rạp |
 | `/api/cinemas/{cinemaId}` | `GET` chi tiết cụm rạp | `PATCH` sửa, `DELETE` xóa |
@@ -50,7 +50,7 @@ Lỗi có trường `error`. Lỗi JSON và Zod có thêm `code` theo error hand
 
 - Dùng cặp `room_id` và `cinema_id` từ chi tiết phòng. Kiểm tra `is_active`, `screen_type` và `supports_3d` khi chọn phòng và định dạng suất.
 - Khi mở bán, lấy các ghế có `is_active: true` của phòng và sao chép `id` sang `seat_id`, cùng `room_id`, `row_label`, `column_number`, `seat_type`, `span` vào `showtime_seats`. Trong cùng service, có thể khóa dòng phòng và đọc sơ đồ bằng Knex trong transaction mở bán để có một bản chụp nhất quán. Các yêu cầu `GET` phân trang phù hợp để hiển thị sơ đồ.
-- App mặc định cung cấp sáu thao tác đọc và đăng ký chúng tại `/openapi.json`. Khi middleware nhóm sẵn sàng, truyền `cinemaWriteAccess: { authenticate, authorize }` vào `createApp`, với `authorize` là middleware đã cấu hình quyền admin. App sẽ gắn cả hai middleware vào mỗi thao tác ghi và bổ sung các thao tác này vào OpenAPI.
+- App mặc định mở sáu GET công khai và mười thao tác ghi cho admin. Gửi access token từ `POST /api/auth/login` trong header `Authorization: Bearer <token>`. Thiếu token hoặc token hết hạn trả 401, sai vai trò trả 403. Swagger công bố các thao tác ghi với bearerAuth.
 
 ## Kiểm thử local
 

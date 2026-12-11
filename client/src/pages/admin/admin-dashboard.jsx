@@ -1,8 +1,10 @@
+import { useSession } from "@/lib/session";
 import { ArrowRight } from "lucide-react";
 import { Link } from "react-router";
-import { adminGroups } from "@/app/admin-navigation";
+import { groupsForRole } from "@/app/admin-navigation";
 
 export function Component() {
+	const groups = groupsForRole(useSession()?.user.role);
 	return (
 		<>
 			<title>Tổng quan quản trị | Cinema</title>
@@ -15,7 +17,7 @@ export function Component() {
 			<section aria-labelledby="admin-modules" className="mt-7">
 				<h2 id="admin-modules" className="mb-3 text-xl font-semibold">Khu vực quản trị</h2>
 				<div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
-					{adminGroups.map(({ label, description, entries }) => (
+					{groups.map(({ label, description, entries }) => (
 						<article key={label} className="rounded-xl border bg-card p-4 sm:p-5">
 							<h3 className="text-base font-semibold">{label}</h3>
 							<p className="mt-1 mb-3 text-sm leading-relaxed text-muted-foreground">
