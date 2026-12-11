@@ -17,8 +17,9 @@ npm run build -w client
 npm run preview -w client
 ```
 
-The customer shell and placeholder pages work without a backend. They do not
-request or fabricate movie data. The movie catalog and booking features are later tasks.
+The customer shell and movie-detail placeholder work without a backend. Home,
+movie list and admin movie management read data from the movie catalog REST API.
+Start the API and PostgreSQL with migrations/seed applied to see real movies.
 
 `VITE_API_BASE_URL` includes the API prefix, for example
 `http://localhost:3000/api`. Without it, requests use `/api` on the SPA origin;
@@ -41,9 +42,10 @@ The API must allow the configured client origin through CORS.
 
 | URL             | Purpose                                                         |
 | --------------- | --------------------------------------------------------------- |
-| `/`             | Home placeholder                                                |
-| `/movies`       | Movie list placeholder                                          |
+| `/`             | Home with now-showing and coming-soon movies from API           |
+| `/movies`       | Search, filters and paginated movie list from API               |
 | `/movies/:slug` | Movie detail placeholder; does not validate movie existence yet |
+| `/admin/movies` | Admin movie table and add/edit form (admin login required)      |
 | `*`             | Not-found page inside the customer layout                       |
 
 Add a page module exporting `Component` and a child route with
@@ -71,8 +73,7 @@ const query = useQuery({
 });
 ```
 
-This example is for integration when the movie API exists. Use `URLSearchParams`
-for user-entered filters and `encodeURIComponent` for path values.
+Use `URLSearchParams` for user-entered filters and `encodeURIComponent` for path values.
 
 ```js
 await api("/bookings", {
@@ -111,10 +112,11 @@ timezone.
 
 ## Scope and validation
 
-Week 1 client foundation and Intl utilities only: no admin layout, auth flows,
-checkout, catalog API, database tables or migrations. These remain separate tasks.
-Tests cover HTTP response/error/cancellation behavior, cache retry defaults,
-Intl formatting, lazy nested routing, not-found navigation and route error recovery.
+Week 1 established the client foundation and Intl utilities. Week 2 adds API-backed
+home/movie list, autocomplete and admin movie table/add/edit form. Movie detail
+and booking remain later tasks. Client tests cover the original foundation plus
+movie form payloads; Playwright covers customer search and admin creation with
+mocked API responses. The browser suite does not verify a live database.
 
 ```bash
 # From the repository root, after building:
@@ -139,15 +141,14 @@ Vietnamese glyphs. Headlines scale from 36px on phones to 60px on wide screens;
 body copy is 16–18px with constrained line lengths.
 
 Layout: a compact logo/navigation row, a left-aligned headline and primary action,
-and one decorative auditorium on the home page. On phones, these stack naturally.
-The auditorium is hidden from assistive technology and is not a seat map or live
-availability display. No fictional movies, prices, showtimes or booking actions
-are added. Empty pages explain availability and provide a working return link.
+and API-backed movie shelves. On phones, these stack naturally. No fictional
+movies, prices, showtimes or booking actions are added. Empty pages explain
+availability and provide a working return link.
 
 Shared shadcn Button, Empty and Skeleton primitives keep states consistent.
 Primary controls are at least 44px high, active navigation has an underline as
 well as color, focus stays visible, and reduced-motion preferences disable effects.
-Success feedback will be added with real mutations; this foundation has none.
+Admin movie mutations announce successful saves.
 
 ### Browser checks
 

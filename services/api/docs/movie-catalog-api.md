@@ -1,6 +1,6 @@
 # API phim và thể loại
 
-Các đường dẫn bên dưới có tiền tố `/api`. GET công khai; các thao tác ghi chỉ được đăng ký khi `createApp` nhận `movieWriteAccess: { authenticate, authorize }`. Chưa có middleware quyền admin trên `dev`, nên mặc định POST/PATCH/DELETE trả 404. Khi tích hợp auth, `authorize` phải kiểm tra vai trò admin ở phía server.
+Các đường dẫn bên dưới có tiền tố `/api`. GET công khai; các thao tác ghi trên server mặc định yêu cầu access token của tài khoản admin. Khi tạo app riêng cho test, cần truyền `movieWriteAccess: { authenticate, authorize }` để đăng ký các route ghi; không truyền thì các route đó trả 404.
 
 | Phương thức    | Đường dẫn                    | Kết quả                                           |
 | -------------- | ---------------------------- | ------------------------------------------------- |
@@ -28,4 +28,4 @@ Test tích hợp dùng transaction rồi rollback nên không lưu dữ liệu t
 node --env-file=.env --test test/movie-catalog.integration.test.js
 ```
 
-`npm test` chạy các test hợp đồng không cần PostgreSQL. Test tích hợp chỉ chạy khi gọi lệnh riêng ở trên; nếu không truyền `DB_NAME` và `DB_USER`, test này được đánh dấu skipped.
+`npm test -w @cinema/api` chạy toàn bộ test của API; test phim tích hợp được đánh dấu skipped nếu không có `DB_NAME` và `DB_USER`. Có thể chạy riêng bằng `npm run test:integration -w @cinema/api` sau khi migrate database.
