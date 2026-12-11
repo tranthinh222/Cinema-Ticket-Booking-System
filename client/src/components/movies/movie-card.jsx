@@ -1,0 +1,24 @@
+import { Film } from "lucide-react";
+import { Link } from "react-router";
+import { movieStatuses } from "@/lib/movie-catalog";
+
+export function MovieCard({ movie }) {
+  return (
+    <article className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md">
+      <Link to={`/movies/${movie.slug}`} className="flex h-full flex-col focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
+        <div className="aspect-[2/3] overflow-hidden bg-muted">
+          {movie.poster_url ? (
+            <img src={movie.poster_url} alt="" loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+          ) : (
+            <div className="flex size-full items-center justify-center text-muted-foreground"><Film aria-hidden="true" className="size-12" /></div>
+          )}
+        </div>
+        <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4">
+          <span className="w-fit rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{movieStatuses[movie.status] ?? movie.status}</span>
+          <h3 className="line-clamp-2 text-base font-semibold leading-snug group-hover:text-primary">{movie.title}</h3>
+          <p className="mt-auto text-sm text-muted-foreground">{movie.age_rating} · {movie.duration_minutes} phút</p>
+        </div>
+      </Link>
+    </article>
+  );
+}
