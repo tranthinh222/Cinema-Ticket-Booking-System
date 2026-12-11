@@ -1,0 +1,119 @@
+import { z } from 'zod';
+import { button, escapeHtml, formatCurrency, formatDateTime, layout } from './layout.js';
+
+const url = z.url({ protocol: /^https?$/ });
+
+/**
+ * One entry per notification_type. `schema` validates the `data` sent by the caller;
+ * `render` returns the subject plus HTML and plain-text bodies.
+ */
+export const templates = {
+  verify_email: {
+    schema: z.object({
+      fullName: z.string().min(1).max(100),
+      verifyUrl: url,
+      expiresInHours: z.number().int().positive().default(24),
+    }),
+    render: ({ fullName, verifyUrl, expiresInHours }) => {
+      const subject = 'Xác thực địa chỉ email của bạn';
+      const html = layout({
+        title: subject,
+        body: `<p>Xin chào ${escapeHtml(fullName)},</p>
+    <p>Cảm ơn bạn đã đăng ký tài khoản. Vui lòng bấm nút bên dưới để xác thực email.</p>
+    ${button(verifyUrl, 'Xác thực email')}
+    <p>Liên kết có hiệu lực trong ${expiresInHours} giờ. Nếu bạn không đăng ký, hãy bỏ qua email này.</p>`,
+      });
+      const text = `Xin chào ${fullName},\n\nVui lòng mở liên kết sau để xác thực email (hiệu lực ${expiresInHours} giờ):\n${verifyUrl}\n\nNếu bạn không đăng ký, hãy bỏ qua email này.`;
+      return { subject, html, text };
+    },
+  },
+
+  reset_password: {
+    schema: z.object({
+      fullName: z.string().min(1).max(100),
+      resetUrl: url,
+      expiresInMinutes: z.number().int().positive().default(30),
+    }),
+    render: ({ fullName, resetUrl, expiresInMinutes }) => {
+      const subject = 'Đặt lại mật khẩu';
+      const html = layout({
+        title: subject,
+        body: `<p>Xin chào ${escapeHtml(fullName)},</p>
+    <p>Chúng tôi nhận được yêu cầu đặt lại mật khẩu cho tài khoản của bạn.</p>
+    ${button(resetUrl, 'Đặt lại mật khẩu')}
+    <p>Liên kết có hiệu lực trong ${expiresInMinutes} phút và chỉ dùng được một lần. Nếu bạn không yêu cầu, hãy bỏ qua email này; mật khẩu của bạn không thay đổi.</p>`,
+      });
+      const text = `Xin chào ${fullName},\n\nMở liên kết sau để đặt lại mật khẩu (hiệu lực ${expiresInMinutes} phút):\n${resetUrl}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.`;
+      return { subject, html, text };
+    },
+  },
+
+  e_ticket: {
+    schema: z.object({
+      customerName: z.string().min(1).max(100),
+      bookingCode: z.string().min(1).max(32),
+      movieTitle: z.string().min(1).max(200),
+      cinemaName: z.string().min(1).max(200),
+      roomName: z.string().min(1).max(100),
+      startsAt: z.iso.datetime({ offset: true }),
+      seats: z.array(z.string().min(1).max(10)).min(1).max(20),
+      totalAmount: z.number().int().nonnegative(),
+      manageUrl: url.optional(),
+    }),
+    render: (data) => {
+      const subject = `Vé xem phim ${data.movieTitle} – Mã đặt chỗ ${data.bookingCode}`;
+      const rows = [
+        ['Mã đặt chỗ', data.bookingCode],
+        ['Phim', data.movieTitle],
+        ['Rạp', `${data.cinemaName} – ${data.roomName}`],
+        ['Suất chiếu', formatDateTime(data.startsAt)],
+        ['Ghế', data.seats.join(', ')],
+        ['Tổng tiền', formatCurrency(data.totalAmount)],
+      ];
+      const table = rows
+        .map(([label, value]) => `<tr><td style="padding:6px 12px 6px 0;color:#71717a">${label}</td><td style="padding:6px 0;font-weight:600">${escapeHtml(value)}</td></tr>`)
+        .join('');
+      const html = layout({
+        title: 'Đặt vé thành công',
+        body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
+    <p>Cảm ơn bạn đã đặt vé. Thông tin vé của bạn:</p>
+    <table style="border-collapse:collapse">${table}</table>
+    <p>Vui lòng xuất trình mã đặt chỗ tại quầy soát vé.</p>
+    ${data.manageUrl ? button(data.manageUrl, 'Xem chi tiết đặt chỗ') : ''}`,
+      });
+      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
+      return { subject, html, text };
+    },
+  },
+
+  booking_cancelled: {
+    schema: z.object({
+      customerName: z.string().min(1).max(100),
+      bookingCode: z.string().min(1).max(32),
+      movieTitle: z.string().min(1).max(200),
+      startsAt: z.iso.datetime({ offset: true }),
+      refundAmount: z.number().int().nonnegative(),
+    }),
+    render: (data) => {
+      const subject = `Đã hủy đặt chỗ ${data.bookingCode}`;
+      const html = layout({
+        title: 'Đặt chỗ đã được hủy',
+        body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
+    <p>Đặt chỗ <strong>${escapeHtml(data.bookingCode)}</strong> cho phim <strong>${escapeHtml(data.movieTitle)}</strong>
+    (suất ${escapeHtml(formatDateTime(data.startsAt))}) đã được hủy.</p>
+    <p>Số tiền hoàn lại: <strong>${escapeHtml(formatCurrency(data.refundAmount))}</strong>.</p>`,
+      });
+      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.\nSố tiền hoàn lại: ${formatCurrency(data.refundAmount)}.`;
+      return { subject, html, text };
+    },
+  },
+};
+
+export const notificationTypes = Object.keys(templates);
+
+/** Validates `data` for the given type and renders the email. Throws a ZodError on invalid data. */
+export function renderTemplate(type, data) {
+  const template = templates[type];
+  if (!template) throw new Error(`Unknown notification type: ${type}`);
+  return template.render(template.schema.parse(data));
+}
