@@ -51,6 +51,7 @@ Lỗi có trường `error`. Lỗi JSON và Zod có thêm `code` theo error hand
 - Dùng cặp `room_id` và `cinema_id` từ chi tiết phòng. Kiểm tra `is_active`, `screen_type` và `supports_3d` khi chọn phòng và định dạng suất.
 - Khi mở bán, lấy các ghế có `is_active: true` của phòng và sao chép `id` sang `seat_id`, cùng `room_id`, `row_label`, `column_number`, `seat_type`, `span` vào `showtime_seats`. Trong cùng service, có thể khóa dòng phòng và đọc sơ đồ bằng Knex trong transaction mở bán để có một bản chụp nhất quán. Các yêu cầu `GET` phân trang phù hợp để hiển thị sơ đồ.
 - App mặc định mở sáu GET công khai và mười thao tác ghi cho admin. Gửi access token từ `POST /api/auth/login` trong header `Authorization: Bearer <token>`. Thiếu token hoặc token hết hạn trả 401, sai vai trò trả 403. Swagger công bố các thao tác ghi với bearerAuth.
+- Các router vận hành có quyền manager hoặc staff dùng hướng dẫn [giới hạn theo cụm rạp](cinema-scope-authorization.md).
 
 ## Kiểm thử local
 
