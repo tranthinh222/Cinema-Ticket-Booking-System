@@ -1,0 +1,11 @@
+import { z } from 'zod';
+
+const idParam = z.strictObject({ id: z.coerce.number().int().positive() });
+
+export const showtimeParams = idParam;
+export const holdParams = idParam;
+
+export const holdBody = z.strictObject({
+  seat_ids: z.array(z.number().int().positive()).min(1)
+    .refine((ids) => new Set(ids).size === ids.length, 'seat_ids must not contain duplicates'),
+});
