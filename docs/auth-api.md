@@ -53,7 +53,7 @@ Errors are `{ "error": "<message>", "code": "<CODE>" }`. The client should branc
 | 400 | `VALIDATION_ERROR`, `INVALID_JSON` | Invalid body (bad email, empty password, unknown fields) |
 | 401 | `INVALID_CREDENTIALS` | Wrong email or password. The same answer for both, so emails cannot be enumerated. |
 | 401 | `AUTH_REQUIRED` | No `Authorization` header |
-| 401 | `INVALID_TOKEN` | Malformed, tampered or forged token, wrong `iss`/`aud`, `alg: none`, or the user no longer exists |
+| 401 | `INVALID_TOKEN` | Malformed, tampered or forged token, wrong `iss`/`aud`, `alg: none`, or a missing user when `/api/auth/me` checks the database |
 | 401 | `TOKEN_EXPIRED` | Token older than 15 minutes: refresh, or sign in again |
 | 403 | `EMAIL_NOT_VERIFIED` | Right password, but the email is not verified yet |
 | 403 | `ACCOUNT_DISABLED` | Right password, but an admin disabled the account |
@@ -68,14 +68,14 @@ Errors are `{ "error": "<message>", "code": "<CODE>" }`. The client should branc
 import { authenticate } from '../middlewares/authenticate.js';
 import { authorize } from '../middlewares/authorize.js';
 
-router.post('/showtimes', authenticate, authorize('manager', 'admin'), validate({ body }), handler);
+router.post('/cinemas', authenticate, authorize('admin'), validate({ body }), handler);
 router.get('/bookings/mine', authenticate, authorize('customer'), handler);
 ```
 
 - `authenticate` verifies the token and sets `req.user = { id, role, cinema_id }`. `cinema_id` is set for `staff` and `manager` and `null` otherwise.
 - `authorize(...roles)` must come after `authenticate`. An unknown role name throws when the route is built, so typos fail fast.
 - Put both before `validate`, so an anonymous caller gets 401/403 rather than validation details.
-- Checking the role is not enough for staff and managers: also check that the resource belongs to `req.user.cinema_id` (`scopeToCinema`, week 3). For customers, check ownership and answer 404 for other people's resources (IDOR, spec 3.1).
+- Use `scopeToCinema` after role and input checks for cinema-scoped staff and manager routes. Resolve the resource's cinema in the database, and apply the scope to list counts and resource queries. Customer routes must enforce ownership and return 404 for other people's resources. See the [endpoint audit and scope integration guide](cinema-scope-authorization.md).
 - Mark protected operations in OpenAPI with `security: [{ bearerAuth: [] }]` so Swagger UI sends the token.
 
 Cinema, room, seat, ticket price and combo writes already use `authenticate` + `authorize('admin')`. See `adminWriteAccess` in `services/api/src/app.js`.
