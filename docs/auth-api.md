@@ -1,6 +1,6 @@
-# Auth API: sign-in and route protection
+# Auth API: registration, sign-in and route protection
 
-Sign-in for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
+Customer registration with email verification, sign-in for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
 
 Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`, `services/api/src/middlewares/authorize.js`.
 
@@ -9,12 +9,33 @@ Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |
 | `JWT_ACCESS_SECRET` | yes | none | HS256 signing key, at least 32 bytes. The API refuses to start without it. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
+| `NOTIFICATION_API_KEY` | yes | none | Shared key sent to the notification service, at least 16 characters. The API refuses to start without it. |
+| `NOTIFICATION_SERVICE_URL` | no | `http://localhost:3002` | Set by Docker Compose |
+| `CLIENT_ORIGIN` | no | `http://localhost:5173` | Public client URL used in the verification link |
 | `JWT_ISSUER` | no | `cinema-api` | `iss` claim |
 | `JWT_AUDIENCE` | no | `cinema-client` | `aud` claim |
 
 With Docker Compose, add `JWT_ACCESS_SECRET` to the root `.env` (see `.env.example`).
 
 ## Endpoints
+
+### `POST /api/auth/register`
+
+```json
+{ "email": "customer@example.com", "password": "Cinema@123", "full_name": "Nguyễn Văn A", "phone": "0900000001" }
+```
+
+`password` is 8 characters to 72 bytes, `full_name` 1 to 100 characters, `phone` is optional (10 digits starting with 0). The account is always a `customer`; a `role` field is refused.
+
+Returns `201` with `{ "user": { ... }, "verification_email_sent": true }`. The flag is `false` when the notification service could not send the email: the account exists, so offer a resend.
+
+### `POST /api/auth/verify-email`
+
+Body `{ "token": "<token from the link>" }`. Returns `200`, also when the link of an already verified account is opened again. The link is `<CLIENT_ORIGIN>/verify-email?token=...` and is valid for 24 hours. Only the SHA-256 hash of the token is stored, in `user_tokens`.
+
+### `POST /api/auth/resend-verification`
+
+Body `{ "email": "..." }`. Always returns `202`, so it does not reveal which emails are registered. A new link replaces the previous one, with at most one email per account per minute.
 
 ### `POST /api/auth/login`
 
@@ -51,6 +72,8 @@ Errors are `{ "error": "<message>", "code": "<CODE>" }`. The client should branc
 | Status | Code | When |
 | --- | --- | --- |
 | 400 | `VALIDATION_ERROR`, `INVALID_JSON` | Invalid body (bad email, empty password, unknown fields) |
+| 400 | `INVALID_VERIFICATION_TOKEN` | Unknown, replaced or expired verification link |
+| 409 | `EMAIL_TAKEN` | The email is already registered |
 | 401 | `INVALID_CREDENTIALS` | Wrong email or password. The same answer for both, so emails cannot be enumerated. |
 | 401 | `AUTH_REQUIRED` | No `Authorization` header |
 | 401 | `INVALID_TOKEN` | Malformed, tampered or forged token, wrong `iss`/`aud`, `alg: none`, or a missing user when `/api/auth/me` checks the database |
