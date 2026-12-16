@@ -6,6 +6,21 @@ export const movieStatuses = {
 
 export const ageRatings = ["P", "K", "T13", "T16", "T18"];
 
+export function movieSharePath(slug) {
+  const base = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
+  return `${base}/movies/${encodeURIComponent(slug)}/share`;
+}
+
+export function safeMovieImageUrl(value) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function movieListPath(filters = {}) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
