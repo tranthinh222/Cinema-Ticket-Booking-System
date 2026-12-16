@@ -1,4 +1,4 @@
-import { VERIFICATION_TTL_HOURS } from './verification.js';
+import { RESEND_COOLDOWN_SECONDS, VERIFICATION_TTL_HOURS } from './verification.js';
 
 // Columns needed to sign a user in. password_hash never leaves the auth module:
 // responses go through toPublicUser.
@@ -25,6 +25,24 @@ export function createAuthStore(database) {
           .onConflict('email').ignore()
           .returning(SIGN_IN_COLUMNS);
         if (user) await insertVerificationToken(trx, user.id, tokenHash);
+        return user;
+      });
+    },
+
+    // Replaces the pending verification token. Returns undefined when no email
+    // should be sent: unknown, verified or disabled account, or cooldown.
+    renewVerificationToken(email, tokenHash) {
+      return database.transaction(async (trx) => {
+        // The row lock makes parallel requests respect the cooldown.
+        const user = await trx('users').where({ email }).forUpdate().first(SIGN_IN_COLUMNS);
+        if (!user || user.email_verified_at || user.disabled_at) return undefined;
+        const tokens = () => trx('user_tokens').where({ user_id: user.id, type: 'verify_email' });
+        const recent = await tokens()
+          .where('created_at', '>', trx.raw('now() - make_interval(secs => ?)', [RESEND_COOLDOWN_SECONDS]))
+          .first('id');
+        if (recent) return undefined;
+        await tokens().whereNull('used_at').update({ used_at: trx.fn.now() });
+        await insertVerificationToken(trx, user.id, tokenHash);
         return user;
       });
     },
