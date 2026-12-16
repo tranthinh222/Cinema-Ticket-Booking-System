@@ -26,7 +26,7 @@ npm run seed:run -w @cinema/api
 npm run dev -w @cinema/api
 ```
 
-Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
+Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes and `NOTIFICATION_API_KEY` to the key used by the notification service. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
 
 `npm run dev -w @cinema/api` watches source files. For a non-watching process, use `npm start -w @cinema/api`. Database creation is handled by the Compose PostgreSQL initialization script on a new volume; the migration command creates tables in an existing database, not the database itself.
 
