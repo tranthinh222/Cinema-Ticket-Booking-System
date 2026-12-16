@@ -10,15 +10,19 @@ const authEnvSchema = z.object({
   JWT_AUDIENCE: z.string().trim().min(1).default('cinema-client'),
 });
 
-export function loadAuthConfig(source = process.env) {
-  const result = authEnvSchema.safeParse(source);
+function parseEnv(schema, source) {
+  const result = schema.safeParse(source);
   if (!result.success) {
     const details = result.error.issues
       .map((issue) => `  ${issue.path.join('.')}: ${issue.message}`)
       .join('\n');
     throw new Error(`Invalid API environment:\n${details}`);
   }
-  const { JWT_ACCESS_SECRET, JWT_ISSUER, JWT_AUDIENCE } = result.data;
+  return result.data;
+}
+
+export function loadAuthConfig(source = process.env) {
+  const { JWT_ACCESS_SECRET, JWT_ISSUER, JWT_AUDIENCE } = parseEnv(authEnvSchema, source);
   return Object.freeze({
     accessSecret: new TextEncoder().encode(JWT_ACCESS_SECRET),
     issuer: JWT_ISSUER,
