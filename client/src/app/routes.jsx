@@ -18,6 +18,7 @@ export const routes = [
       },
       { path: "login", lazy: () => import("@/pages/auth/login") },
       { path: "register", lazy: () => import("@/pages/auth/register") },
+      { path: "verify-email", lazy: () => import("@/pages/auth/verify-email") },
       { path: "*", lazy: () => import("@/pages/not-found") },
     ],
   },
