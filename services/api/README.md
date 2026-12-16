@@ -36,9 +36,12 @@ Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` 
 curl http://localhost:3000/api/health
 curl 'http://localhost:3000/api/movies?limit=5'
 curl 'http://localhost:3000/api/movies/autocomplete?q=phim'
+curl 'http://localhost:3000/api/movies/hanh-trinh-bat-hao/share'
 ```
 
 `GET /api/health` returns `{"status":"ok"}` to confirm the server responds; it does not query PostgreSQL. The movie list responds with `data` and `pagination`. Movie and genre reads are public; POST/PATCH/DELETE require an admin access token. See [movie catalog API](docs/movie-catalog-api.md) for query parameters, payloads and error codes.
+
+The movie share endpoint returns HTML with Open Graph metadata. Set `CLIENT_ORIGIN` in `services/api/.env` to the public client URL so links from that page open the correct site.
 
 The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It currently covers the registered auth, cinema setup and sales catalog operations; movie/genre endpoints are documented in the separate movie catalog guide above.
 
