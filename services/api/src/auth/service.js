@@ -2,7 +2,7 @@ import { HttpError } from '../errors/httpError.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { toPublicUser } from './store.js';
 import { signAccessToken } from './tokens.js';
-import { createVerificationMailer, createVerificationToken } from './verification.js';
+import { createVerificationMailer, createVerificationToken, hashToken } from './verification.js';
 
 // Same answer for an unknown email and a wrong password (no user enumeration).
 const invalidCredentials = () => new HttpError(401, 'Invalid email or password', { code: 'INVALID_CREDENTIALS' });
@@ -36,6 +36,13 @@ export function createAuthService({
       const user = await store.createCustomer({ email, passwordHash, fullName, phone }, tokenHash);
       if (!user) throw new HttpError(409, 'This email is already registered', { code: 'EMAIL_TAKEN' });
       return { user: toPublicUser(user), verification_email_sent: await trySendVerification(user, token) };
+    },
+
+    async verifyEmail({ token }) {
+      if (!await store.verifyEmail(hashToken(token))) {
+        throw new HttpError(400, 'This verification link is invalid or has expired', { code: 'INVALID_VERIFICATION_TOKEN' });
+      }
+      return { message: 'Email verified' };
     },
 
     async login({ email, password }) {

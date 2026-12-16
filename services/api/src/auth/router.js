@@ -4,7 +4,7 @@ import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
 import {
-  loginBody, loginResponseSchema, publicUserSchema, registerBody,
+  loginBody, loginResponseSchema, publicUserSchema, registerBody, verifyEmailBody,
 } from './schemas.js';
 import { createAuthService } from './service.js';
 import { createAuthStore } from './store.js';
@@ -24,6 +24,10 @@ export function createAuthModule(database, { store = createAuthStore(database), 
 
   router.post('/register', validate({ body: registerBody }), async (req, res) => {
     res.status(201).json(await service.register(res.locals.validated.body));
+  });
+
+  router.post('/verify-email', validate({ body: verifyEmailBody }), async (req, res) => {
+    res.json(await service.verifyEmail(res.locals.validated.body));
   });
 
   router.post('/login', validate({ body: loginBody }), async (req, res) => {
