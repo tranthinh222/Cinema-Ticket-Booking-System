@@ -4,7 +4,8 @@ import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
 import {
-  loginBody, loginResponseSchema, publicUserSchema, registerBody, resendVerificationBody, verifyEmailBody,
+  loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
+  registerBody, registerResponseSchema, resendVerificationBody, verifyEmailBody,
 } from './schemas.js';
 import { createAuthService } from './service.js';
 import { createAuthStore } from './store.js';
@@ -47,6 +48,45 @@ export function createAuthModule(database, { store = createAuthStore(database), 
     registry.registerComponent('securitySchemes', 'bearerAuth', {
       type: 'http', scheme: 'bearer', bearerFormat: 'JWT',
       description: 'Access token from POST /api/auth/login, valid for 15 minutes',
+    });
+    const message = messageResponseSchema.meta({ id: 'MessageResponse' });
+    const jsonBody = (schema) => ({ body: { required: true, content: { 'application/json': { schema } } } });
+    const invalidRequest = jsonResponse('Invalid request', z.union([shared.validationError, shared.invalidJson]));
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/register',
+      tags: ['Auth'],
+      summary: 'Register a customer account',
+      description: 'Creates an unverified customer and emails a verification link valid for 24 hours. '
+        + 'Signing in is refused until the email is verified.',
+      request: jsonBody(registerBody),
+      responses: {
+        201: jsonResponse('Account created', registerResponseSchema.meta({ id: 'RegisterResponse' })),
+        400: invalidRequest,
+        409: jsonResponse('Email already registered (EMAIL_TAKEN)', authError),
+      },
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/verify-email',
+      tags: ['Auth'],
+      summary: 'Verify an email address with the token from the link',
+      request: jsonBody(verifyEmailBody),
+      responses: {
+        200: jsonResponse('Email verified', message),
+        400: jsonResponse('Invalid request, or unknown, replaced or expired token (INVALID_VERIFICATION_TOKEN)',
+          z.union([shared.validationError, shared.invalidJson, authError])),
+      },
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/resend-verification',
+      tags: ['Auth'],
+      summary: 'Request a new verification email',
+      description: 'Always answers 202, so it does not reveal which emails are registered. '
+        + 'At most one email per account per minute; a new link replaces the previous one.',
+      request: jsonBody(resendVerificationBody),
+      responses: { 202: jsonResponse('Request accepted', message), 400: invalidRequest },
     });
     registry.registerPath({
       method: 'post',
