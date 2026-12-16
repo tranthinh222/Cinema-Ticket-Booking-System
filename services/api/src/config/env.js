@@ -10,6 +10,15 @@ const authEnvSchema = z.object({
   JWT_AUDIENCE: z.string().trim().min(1).default('cinema-client'),
 });
 
+// Calls to the notification service, and the public client URL used in email links.
+const notificationEnvSchema = z.object({
+  NOTIFICATION_SERVICE_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3002'),
+  NOTIFICATION_API_KEY: z
+    .string({ error: 'NOTIFICATION_API_KEY is required' })
+    .min(16, 'NOTIFICATION_API_KEY must be at least 16 characters'),
+  CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+});
+
 function parseEnv(schema, source) {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -30,11 +39,26 @@ export function loadAuthConfig(source = process.env) {
   });
 }
 
+export function loadNotificationConfig(source = process.env) {
+  const env = parseEnv(notificationEnvSchema, source);
+  return Object.freeze({
+    url: env.NOTIFICATION_SERVICE_URL.replace(/\/+$/, ''),
+    apiKey: env.NOTIFICATION_API_KEY,
+    clientOrigin: env.CLIENT_ORIGIN.replace(/\/+$/, ''),
+  });
+}
+
 let cached;
+let cachedNotification;
 
 // Read lazily so that importing the app (tests, OpenAPI generation) does not
 // require secrets; server.js calls it at startup to fail fast instead.
 export function getAuthConfig() {
   cached ??= loadAuthConfig();
   return cached;
+}
+
+export function getNotificationConfig() {
+  cachedNotification ??= loadNotificationConfig();
+  return cachedNotification;
 }
