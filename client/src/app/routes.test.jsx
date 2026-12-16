@@ -11,6 +11,7 @@ import {
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AuthProvider } from "@/auth/auth-provider";
 import { routes } from "./routes";
 
 let router;
@@ -34,7 +35,7 @@ afterEach(() => {
 function open(path, routeObjects = routes) {
   router = createMemoryRouter(routeObjects, { initialEntries: [path] });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  render(<QueryClientProvider client={queryClient}><AuthProvider><RouterProvider router={router} /></AuthProvider></QueryClientProvider>);
 }
 
 describe("customer routes", () => {
