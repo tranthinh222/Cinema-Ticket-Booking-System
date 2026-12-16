@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { api, ApiError } from "./api-client";
 import { queryClient } from "./query-client";
 
@@ -40,4 +40,23 @@ export async function adminRequest(path, options) {
 		if (error.status === 401 && session === current) signOut(true);
 		throw error;
 	}
+}
+
+export const AuthContext = createContext(null);
+
+/** `{ session, expired, signIn, signOut }` from the nearest AuthProvider. */
+export function useAuth() {
+  const auth = useContext(AuthContext);
+  if (!auth) throw new Error("useAuth must be used inside AuthProvider");
+  return auth;
+}
+
+// Lets request helpers outside React read the token. AuthProvider is the only
+// writer; the token stays in memory and is never put in browser storage.
+let current = null;
+let expireSession = () => {};
+
+export function bindSession(session, onExpired = () => {}) {
+  current = session;
+  expireSession = onExpired;
 }
