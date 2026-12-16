@@ -20,4 +20,34 @@ export const loginSchema = z.object({
     .refine(fitsBcrypt, "Mật khẩu quá dài."),
 });
 
+export const registerSchema = z
+  .object({
+    full_name: z
+      .string()
+      .trim()
+      .min(1, "Vui lòng nhập họ tên.")
+      .max(100, "Họ tên tối đa 100 ký tự."),
+    email,
+    phone: z
+      .string()
+      .trim()
+      .regex(/^(0\d{9})?$/, "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0."),
+    password: z
+      .string()
+      .min(8, "Mật khẩu cần ít nhất 8 ký tự.")
+      .refine(fitsBcrypt, "Mật khẩu quá dài."),
+    confirm_password: z.string().min(1, "Vui lòng nhập lại mật khẩu."),
+  })
+  .refine((value) => value.password === value.confirm_password, {
+    path: ["confirm_password"],
+    message: "Mật khẩu nhập lại chưa khớp.",
+    // Also compare while other fields are still invalid.
+    when: ({ value }) => Boolean(value?.password && value?.confirm_password),
+  });
+
 export const emailSchema = z.object({ email });
+
+/** Request body for POST /auth/register: no confirmation, no empty phone. */
+export function toRegisterBody({ full_name, email, phone, password }) {
+  return { full_name, email, password, ...(phone && { phone }) };
+}
