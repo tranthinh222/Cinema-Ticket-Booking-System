@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-const routes = ["/", "/movies", "/movies/example", "/missing"];
+const routes = ["/", "/movies", "/movies/example", "/login", "/register", "/verify-email", "/missing"];
 for (const width of [360, 768, 1280]) {
   for (const path of routes) {
     test(`${path} is accessible and fits ${width}px`, async ({
