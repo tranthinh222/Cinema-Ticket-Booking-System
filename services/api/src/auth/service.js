@@ -1,7 +1,8 @@
 import { HttpError } from '../errors/httpError.js';
-import { verifyPassword } from './password.js';
+import { hashPassword, verifyPassword } from './password.js';
 import { toPublicUser } from './store.js';
 import { signAccessToken } from './tokens.js';
+import { createVerificationMailer, createVerificationToken } from './verification.js';
 
 // Same answer for an unknown email and a wrong password (no user enumeration).
 const invalidCredentials = () => new HttpError(401, 'Invalid email or password', { code: 'INVALID_CREDENTIALS' });
@@ -14,8 +15,29 @@ function accountLocked(lockedUntil, now) {
   });
 }
 
-export function createAuthService({ store, tokenOptions = {}, clock = Date.now }) {
+export function createAuthService({
+  store, tokenOptions = {}, clock = Date.now, sendVerificationEmail = createVerificationMailer(),
+}) {
+  // A mail failure must not undo a sign-up: the customer can ask for a new link.
+  async function trySendVerification(user, token) {
+    try {
+      await sendVerificationEmail(user, token);
+      return true;
+    } catch (error) {
+      console.error('Verification email not sent', { userId: user.id, reason: error.message });
+      return false;
+    }
+  }
+
   return {
+    async register({ email, password, full_name: fullName, phone }) {
+      const { token, tokenHash } = createVerificationToken();
+      const passwordHash = await hashPassword(password);
+      const user = await store.createCustomer({ email, passwordHash, fullName, phone }, tokenHash);
+      if (!user) throw new HttpError(409, 'This email is already registered', { code: 'EMAIL_TAKEN' });
+      return { user: toPublicUser(user), verification_email_sent: await trySendVerification(user, token) };
+    },
+
     async login({ email, password }) {
       const user = await store.findUserByEmail(email);
       const now = clock();

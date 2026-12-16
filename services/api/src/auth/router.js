@@ -3,7 +3,9 @@ import { z } from 'zod';
 import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
-import { loginBody, loginResponseSchema, publicUserSchema } from './schemas.js';
+import {
+  loginBody, loginResponseSchema, publicUserSchema, registerBody,
+} from './schemas.js';
 import { createAuthService } from './service.js';
 import { createAuthStore } from './store.js';
 
@@ -15,10 +17,14 @@ function noStore(req, res, next) {
   next();
 }
 
-export function createAuthModule(database, { store = createAuthStore(database), tokenOptions } = {}) {
-  const service = createAuthService({ store, tokenOptions });
+export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail } = {}) {
+  const service = createAuthService({ store, tokenOptions, sendVerificationEmail });
   const router = Router();
   router.use(noStore);
+
+  router.post('/register', validate({ body: registerBody }), async (req, res) => {
+    res.status(201).json(await service.register(res.locals.validated.body));
+  });
 
   router.post('/login', validate({ body: loginBody }), async (req, res) => {
     res.json(await service.login(res.locals.validated.body));
