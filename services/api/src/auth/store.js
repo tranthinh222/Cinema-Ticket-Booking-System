@@ -29,6 +29,26 @@ export function createAuthStore(database) {
       });
     },
 
+    // Returns whether the account is verified. Opening the same link twice is
+    // fine: a token of an already verified account still answers true.
+    verifyEmail(tokenHash) {
+      return database.transaction(async (trx) => {
+        const row = await trx('user_tokens as t')
+          .join('users as u', 'u.id', 't.user_id')
+          .where({ 't.token_hash': tokenHash, 't.type': 'verify_email' })
+          .forUpdate()
+          .first('t.user_id', 'u.email_verified_at', trx.raw('(t.used_at IS NULL AND t.expires_at > now()) AS usable'));
+        if (!row) return false;
+        if (row.email_verified_at) return true;
+        if (!row.usable) return false;
+        await trx('users').where({ id: row.user_id })
+          .update({ email_verified_at: trx.fn.now(), updated_at: trx.fn.now() });
+        await trx('user_tokens').where({ user_id: row.user_id, type: 'verify_email' }).whereNull('used_at')
+          .update({ used_at: trx.fn.now() });
+        return true;
+      });
+    },
+
     // users.email is citext, so the lookup is case-insensitive in PostgreSQL too.
     findUserByEmail(email) {
       return database('users').where({ email }).first(SIGN_IN_COLUMNS);
