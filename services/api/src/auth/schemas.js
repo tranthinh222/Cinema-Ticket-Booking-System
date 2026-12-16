@@ -24,6 +24,12 @@ export const registerBody = z.strictObject({
   phone: z.string().trim().regex(/^0\d{9}$/, 'Phone must be 10 digits starting with 0').optional(),
 });
 
+export const verifyEmailBody = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid verification token'),
+});
+
+export const resendVerificationBody = z.strictObject({ email: emailSchema });
+
 // The only user fields the API ever returns (no password_hash, lock or token data).
 export const publicUserSchema = z.object({
   id: z.number().int().positive(),
@@ -47,3 +53,5 @@ export const registerResponseSchema = z.object({
   // False when the account exists but the email could not be sent: offer a resend.
   verification_email_sent: z.boolean(),
 });
+
+export const messageResponseSchema = z.object({ message: z.string() });
