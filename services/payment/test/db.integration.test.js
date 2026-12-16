@@ -1,0 +1,145 @@
+import { randomUUID } from 'node:crypto';
+import knex from 'knex';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import * as migration from '../src/db/migrations/20261206000000_create_payment_transactions_and_webhook_deliveries.js';
+import { seed } from '../src/db/seeds/20261206000000_payment_transactions_and_webhook_deliveries.js';
+
+const connection = process.env.PAYMENT_TEST_DATABASE_URL;
+
+describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
+  let db;
+  let trx;
+  let schema;
+
+  beforeAll(async () => {
+    const target = new URL(connection);
+    expect(target.hostname).toMatch(/^(localhost|127\.0\.0\.1|\[::1\])$/);
+
+    db = knex({ client: 'pg', connection, pool: { min: 0, max: 1 } });
+    trx = await db.transaction();
+
+    schema = `payment_test_${randomUUID().replaceAll('-', '')}`;
+    await trx.raw('CREATE SCHEMA ??', [schema]);
+    await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
+  });
+
+  afterAll(async () => {
+    try {
+      await trx?.rollback();
+    } finally {
+      await db?.destroy();
+    }
+  });
+
+  async function expectPgError(fn, code) {
+    let caught;
+    try {
+      await trx.transaction((sp) => fn(sp));
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught?.code).toBe(code);
+  }
+
+  it('applies migration, seeds idempotently, enforces constraints, and rolls back cleanly', async () => {
+    await migration.up(trx);
+
+    await seed(trx);
+    await seed(trx);
+
+    const transactions = await trx('payment_transactions').orderBy('id');
+    const deliveries = await trx('webhook_deliveries').orderBy('id');
+    expect(transactions).toHaveLength(3);
+    expect(deliveries).toHaveLength(3);
+
+    const succeeded = transactions.find((row) => row.status === 'succeeded');
+    expect(succeeded).toBeTruthy();
+
+    // payment_transactions CHECK and UNIQUE constraints
+    await expectPgError(
+      (sp) =>
+        sp('payment_transactions').insert({
+          booking_id: 99,
+          amount: 0,
+          idempotency_key: 'bad-amount',
+          return_url: 'http://localhost:5173/return',
+        }),
+      '23514',
+    );
+    await expectPgError(
+      (sp) =>
+        sp('payment_transactions').insert({
+          booking_id: 99,
+          amount: 50000,
+          status: 'succeeded',
+          idempotency_key: 'missing-paid-at',
+          return_url: 'http://localhost:5173/return',
+        }),
+      '23514',
+    );
+    await expectPgError(
+      (sp) =>
+        sp('payment_transactions').insert({
+          booking_id: 99,
+          amount: 50000,
+          status: 'refunded',
+          idempotency_key: 'missing-refunded-at',
+          return_url: 'http://localhost:5173/return',
+        }),
+      '23514',
+    );
+    await expectPgError(
+      (sp) =>
+        sp('payment_transactions').insert({
+          booking_id: 99,
+          amount: 50000,
+          idempotency_key: succeeded.idempotency_key,
+          return_url: 'http://localhost:5173/return',
+        }),
+      '23505',
+    );
+
+    // webhook_deliveries CHECK, UNIQUE, and FK constraints
+    await expectPgError(
+      (sp) =>
+        sp('webhook_deliveries').insert({
+          transaction_id: succeeded.id,
+          event_id: 'bad-attempts',
+          event_type: 'payment.succeeded',
+          payload: {},
+          attempts: -1,
+        }),
+      '23514',
+    );
+    await expectPgError(
+      (sp) =>
+        sp('webhook_deliveries').insert({
+          transaction_id: succeeded.id,
+          event_id: 'demo-evt-payment-001',
+          event_type: 'payment.succeeded',
+          payload: {},
+        }),
+      '23505',
+    );
+    await expectPgError(
+      (sp) =>
+        sp('webhook_deliveries').insert({
+          transaction_id: 999999,
+          event_id: 'missing-txn',
+          event_type: 'payment.succeeded',
+          payload: {},
+        }),
+      '23503',
+    );
+
+    // Rollback and re-apply cleanly
+    await migration.down(trx);
+    for (const relation of ['webhook_deliveries', 'payment_transactions']) {
+      const {
+        rows: [row],
+      } = await trx.raw('SELECT to_regclass(?) AS relation', [`${schema}.${relation}`]);
+      expect(row.relation).toBeNull();
+    }
+    await migration.up(trx);
+  });
+});
