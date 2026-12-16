@@ -1,5 +1,7 @@
 import { Router } from "express";
+import helmet from "helmet";
 import { createMovieCatalogStore } from "./store.js";
+import { renderMovieSharePage, sharePageCsp } from "./share-page.js";
 import {
 	autocompleteQuery,
 	genreCreate,
@@ -68,6 +70,11 @@ export function createMovieCatalogRouter({
 	}
 
 	const router = Router();
+	router.use(helmet({ contentSecurityPolicy: false }));
+	router.use((req, res, next) => {
+		if (req.method !== "GET") res.set("Cache-Control", "no-store");
+		next();
+	});
 	router.get(
 		"/movies",
 		respond(async (req, res) => {
@@ -80,6 +87,22 @@ export function createMovieCatalogRouter({
 		respond(async (req, res) => {
 			const query = parse(autocompleteQuery, req.query, res);
 			if (query) res.json({ data: await store.autocomplete(query) });
+		}),
+	);
+	router.get(
+		"/movies/:slug/share",
+		respond(async (req, res) => {
+			const slug = parse(slugParam, req.params.slug, res);
+			if (!slug) return;
+			const movie = await store.getMovie(slug);
+			if (!movie) return missing(res);
+			res
+				.set("Cache-Control", "public, max-age=300")
+				.set("Content-Security-Policy", sharePageCsp)
+				.set("X-Content-Type-Options", "nosniff")
+				.set("Referrer-Policy", "no-referrer")
+				.type("html")
+				.send(renderMovieSharePage(movie, process.env.CLIENT_ORIGIN || "http://localhost:5173"));
 		}),
 	);
 	router.get(
