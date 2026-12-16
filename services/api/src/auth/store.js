@@ -1,3 +1,5 @@
+import { VERIFICATION_TTL_HOURS } from './verification.js';
+
 // Columns needed to sign a user in. password_hash never leaves the auth module:
 // responses go through toPublicUser.
 const SIGN_IN_COLUMNS = [
@@ -6,7 +8,27 @@ const SIGN_IN_COLUMNS = [
 ];
 
 export function createAuthStore(database) {
+  const insertVerificationToken = (trx, userId, tokenHash) => trx('user_tokens').insert({
+    user_id: userId,
+    type: 'verify_email',
+    token_hash: tokenHash,
+    expires_at: trx.raw('now() + make_interval(hours => ?)', [VERIFICATION_TTL_HOURS]),
+  });
+
   return {
+    // Creates the customer and its first verification token together.
+    // Returns undefined when the email is already registered.
+    createCustomer({ email, passwordHash, fullName, phone }, tokenHash) {
+      return database.transaction(async (trx) => {
+        const [user] = await trx('users')
+          .insert({ email, password_hash: passwordHash, full_name: fullName, phone: phone ?? null, role: 'customer' })
+          .onConflict('email').ignore()
+          .returning(SIGN_IN_COLUMNS);
+        if (user) await insertVerificationToken(trx, user.id, tokenHash);
+        return user;
+      });
+    },
+
     // users.email is citext, so the lookup is case-insensitive in PostgreSQL too.
     findUserByEmail(email) {
       return database('users').where({ email }).first(SIGN_IN_COLUMNS);
