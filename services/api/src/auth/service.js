@@ -45,6 +45,15 @@ export function createAuthService({
       return { message: 'Email verified' };
     },
 
+    // Same answer whether or not the account exists. The email is sent in the
+    // background so that response time does not reveal it either.
+    async resendVerification({ email }) {
+      const { token, tokenHash } = createVerificationToken();
+      const user = await store.renewVerificationToken(email, tokenHash);
+      if (user) void trySendVerification(user, token);
+      return { message: 'If this account still needs verification, a new email is on its way' };
+    },
+
     async login({ email, password }) {
       const user = await store.findUserByEmail(email);
       const now = clock();
