@@ -13,6 +13,17 @@ export const loginBody = z.strictObject({
   password: loginPasswordSchema,
 });
 
+export const MIN_PASSWORD_LENGTH = 8;
+
+// Public sign-up always creates a customer: `role` is an unknown field here and
+// is rejected, so nobody can register as staff or admin.
+export const registerBody = z.strictObject({
+  email: emailSchema,
+  password: loginPasswordSchema.min(MIN_PASSWORD_LENGTH),
+  full_name: z.string().trim().min(1).max(100),
+  phone: z.string().trim().regex(/^0\d{9}$/, 'Phone must be 10 digits starting with 0').optional(),
+});
+
 // The only user fields the API ever returns (no password_hash, lock or token data).
 export const publicUserSchema = z.object({
   id: z.number().int().positive(),
@@ -29,4 +40,10 @@ export const loginResponseSchema = z.object({
   token_type: z.literal('Bearer'),
   expires_in: z.number().int().positive(),
   user: publicUserSchema,
+});
+
+export const registerResponseSchema = z.object({
+  user: publicUserSchema,
+  // False when the account exists but the email could not be sent: offer a resend.
+  verification_email_sent: z.boolean(),
 });
