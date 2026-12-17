@@ -90,30 +90,50 @@ function buildReturnUrlWithStatus(transaction) {
   return redirectTarget.toString();
 }
 
+const STATUS_STYLES = {
+  pending: { bg: '#fef3c7', fg: '#92400e', border: '#fcd34d' },
+  succeeded: { bg: '#dcfce7', fg: '#166534', border: '#86efac' },
+  failed: { bg: '#fee2e2', fg: '#991b1b', border: '#fca5a5' },
+  refunded: { bg: '#e0e7ff', fg: '#3730a3', border: '#a5b4fc' },
+  expired: { bg: '#eceef6', fg: '#475569', border: '#cbd5e1' },
+};
+
 function renderMockCheckoutHtml(transaction, { token = null } = {}) {
   const safeId = escapeHtml(transaction.id);
   const safeBookingId = escapeHtml(transaction.booking_id);
   const safeAmount = escapeHtml(formatVnd(transaction.amount));
   const safeStatusLabel = escapeHtml(STATUS_LABELS[transaction.status] ?? transaction.status);
+  const statusStyle = STATUS_STYLES[transaction.status] ?? STATUS_STYLES.expired;
   const tokenInput = token ? `<input type="hidden" name="token" value="${escapeHtml(token)}" />` : '';
 
   let actions;
   if (transaction.status === 'pending') {
     actions = `
-      <form method="POST" action="/payments/${safeId}/complete">
+      <form class="actions" method="POST" action="/payments/${safeId}/complete">
         ${tokenInput}
-        <button type="submit" name="outcome" value="succeeded">Xác nhận thanh toán thành công</button>
-        <button type="submit" name="outcome" value="failed">Mô phỏng thanh toán thất bại</button>
-      </form>`;
+        <button class="btn btn-primary" type="submit" name="outcome" value="succeeded">
+          Xác nhận thanh toán thành công
+        </button>
+        <button class="btn btn-danger" type="submit" name="outcome" value="failed">
+          Mô phỏng thanh toán thất bại
+        </button>
+      </form>
+      <p class="hint">Chọn một kết quả để hoàn tất giao dịch giả lập và quay về trang đặt vé.</p>`;
   } else {
+    const isSuccess = transaction.status === 'succeeded';
+    const resultClass = isSuccess ? 'result-box result-success' : 'result-box result-neutral';
     let returnLink = '';
     try {
       const safeReturnHref = escapeHtml(buildReturnUrlWithStatus(transaction));
-      returnLink = `<p><a href="${safeReturnHref}">Quay lại trang đặt vé</a></p>`;
+      returnLink = `<a class="btn btn-primary" href="${safeReturnHref}">Quay lại trang đặt vé</a>`;
     } catch {
       returnLink = '';
     }
-    actions = `<p>Giao dịch đã hoàn tất với trạng thái: <strong>${safeStatusLabel}</strong>.</p>${returnLink}`;
+    actions = `
+      <div class="${resultClass}">
+        <p class="result-text">Giao dịch đã hoàn tất với trạng thái: <strong>${safeStatusLabel}</strong>.</p>
+        ${returnLink ? `<div class="actions">${returnLink}</div>` : ''}
+      </div>`;
   }
 
   return `<!DOCTYPE html>
@@ -122,15 +142,214 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Cổng thanh toán giả lập - #${safeId}</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #20243d;
+      background:
+        radial-gradient(900px 420px at 50% -10%, rgba(89, 64, 181, 0.14), transparent 70%),
+        #f6f7fc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      border: 1px solid #d7dbe8;
+      border-radius: 16px;
+      box-shadow: 0 16px 40px -18px rgba(32, 36, 61, 0.18);
+      overflow: hidden;
+    }
+    .card-header {
+      padding: 22px 24px 18px;
+      border-bottom: 1px solid #eceef6;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      background: #eae5fa;
+      color: #5940b5;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .title {
+      margin: 0;
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      margin: 2px 0 0;
+      font-size: 0.8rem;
+      color: #596078;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+      background: ${statusStyle.bg};
+      color: ${statusStyle.fg};
+      border: 1px solid ${statusStyle.border};
+    }
+    .card-body {
+      padding: 22px 24px 24px;
+    }
+    .amount-box {
+      background: #f6f7fc;
+      border: 1px solid #e4e7f2;
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      margin-bottom: 18px;
+    }
+    .amount-label {
+      font-size: 0.78rem;
+      color: #596078;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      font-weight: 600;
+    }
+    .amount-value {
+      margin-top: 4px;
+      font-size: 1.85rem;
+      font-weight: 800;
+      color: #5940b5;
+      letter-spacing: -0.02em;
+    }
+    .details {
+      margin: 0 0 20px;
+      padding: 0;
+      list-style: none;
+    }
+    .details li {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 0;
+      border-bottom: 1px dashed #e5e8f2;
+      font-size: 0.92rem;
+    }
+    .details li:last-child { border-bottom: 0; }
+    .details .label { color: #596078; }
+    .details .value { font-weight: 600; color: #20243d; }
+    .actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 0.94rem;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+    }
+    .btn:active { transform: translateY(1px); }
+    .btn:focus-visible { outline: 2px solid #5940b5; outline-offset: 2px; }
+    .btn-primary {
+      background: #5940b5;
+      color: #ffffff;
+    }
+    .btn-primary:hover { background: #4a349c; }
+    .btn-danger {
+      background: #ffffff;
+      color: #b91c1c;
+      border-color: #fecaca;
+    }
+    .btn-danger:hover {
+      background: #fef2f2;
+      border-color: #fca5a5;
+    }
+    .hint {
+      margin: 12px 0 0;
+      font-size: 0.8rem;
+      color: #596078;
+      text-align: center;
+    }
+    .result-box {
+      border-radius: 12px;
+      padding: 14px 16px;
+      border: 1px solid #e4e7f2;
+      background: #f8f9fc;
+    }
+    .result-success {
+      background: #f0fdf4;
+      border-color: #bbf7d0;
+    }
+    .result-text {
+      margin: 0 0 12px;
+      font-size: 0.92rem;
+      text-align: center;
+    }
+  </style>
 </head>
 <body>
-  <main>
-    <h1>Cổng thanh toán giả lập</h1>
-    <p>Mã giao dịch: <strong>#${safeId}</strong></p>
-    <p>Mã đơn đặt vé: <strong>#${safeBookingId}</strong></p>
-    <p>Số tiền: <strong>${safeAmount}</strong></p>
-    <p>Trạng thái hiện tại: <strong>${safeStatusLabel}</strong></p>
-    ${actions}
+  <main class="card">
+    <header class="card-header">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+            <line x1="2" y1="10" x2="22" y2="10"></line>
+          </svg>
+        </div>
+        <div>
+          <h1 class="title">Cổng thanh toán giả lập</h1>
+          <p class="subtitle">Cinema Ticket Booking System</p>
+        </div>
+      </div>
+      <span class="badge">${safeStatusLabel}</span>
+    </header>
+    <section class="card-body">
+      <div class="amount-box">
+        <div class="amount-label">Số tiền thanh toán</div>
+        <div class="amount-value">${safeAmount}</div>
+      </div>
+      <ul class="details">
+        <li>
+          <span class="label">Mã giao dịch</span>
+          <span class="value">#${safeId}</span>
+        </li>
+        <li>
+          <span class="label">Mã đơn đặt vé</span>
+          <span class="value">#${safeBookingId}</span>
+        </li>
+        <li>
+          <span class="label">Trạng thái hiện tại</span>
+          <span class="value">${safeStatusLabel}</span>
+        </li>
+      </ul>
+      ${actions}
+    </section>
   </main>
 </body>
 </html>`;
