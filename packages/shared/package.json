@@ -5,6 +5,7 @@
   "main": "src/index.js",
   "exports": {
     ".": "./src/index.js",
+    "./pricing": "./src/pricing/index.js",
     "./security": "./src/security/index.js"
   },
   "scripts": {
