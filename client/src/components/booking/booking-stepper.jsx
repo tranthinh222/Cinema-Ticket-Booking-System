@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 export function BookingStepper() {
   const { state, setStep } = useBooking();
   const currentIndex = BOOKING_STEP_META[state.step]?.index ?? 0;
+  const isSubmitting = state.submission.status === "submitting";
 
   return (
     <nav aria-label="Các bước đặt vé" className="rounded-2xl border bg-card p-3 sm:p-4">
@@ -19,6 +20,7 @@ export function BookingStepper() {
             <li key={stepKey}>
               <button
                 type="button"
+                disabled={isSubmitting}
                 aria-current={isActive ? "step" : undefined}
                 onClick={() => setStep(stepKey)}
                 className={cn(

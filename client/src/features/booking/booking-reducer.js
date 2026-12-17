@@ -40,7 +40,7 @@ export const BOOKING_ACTIONS = Object.freeze({
 });
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const VIETNAM_PHONE_PATTERN = /^(?:\+84|0)\d{8,10}$/;
+const VIETNAM_PHONE_PATTERN = /^(?:\+84[1-9]\d{7,9}|0[1-9]\d{8,9})$/;
 
 const DEFAULT_SHOWTIME = Object.freeze({
   id: null,
@@ -49,8 +49,46 @@ const DEFAULT_SHOWTIME = Object.freeze({
   cinemaName: "Cụm rạp Cinema",
   roomName: null,
   format: "2D",
-  startsAt: "2026-12-16T19:00:00+07:00",
+  startsAt: null,
 });
+
+function createIdleSubmission() {
+  return {
+    status: "idle",
+    error: null,
+    booking: null,
+  };
+}
+
+function normalizeShowtime(input, base = DEFAULT_SHOWTIME) {
+  const raw = input && typeof input === "object" ? input : {};
+  return {
+    ...base,
+    ...raw,
+    id: raw.id !== undefined ? raw.id : base.id,
+    movieTitle: raw.movieTitle ?? raw.movie_title ?? base.movieTitle,
+    cinemaId:
+      raw.cinemaId !== undefined
+        ? raw.cinemaId
+        : raw.cinema_id !== undefined
+          ? raw.cinema_id
+          : base.cinemaId,
+    cinemaName: raw.cinemaName ?? raw.cinema_name ?? base.cinemaName,
+    roomName:
+      raw.roomName !== undefined
+        ? raw.roomName
+        : raw.room_name !== undefined
+          ? raw.room_name
+          : base.roomName,
+    format: raw.format ?? base.format,
+    startsAt:
+      raw.startsAt !== undefined
+        ? raw.startsAt
+        : raw.starts_at !== undefined
+          ? raw.starts_at
+          : base.startsAt,
+  };
+}
 
 export function validateCustomerInfo(customer = {}) {
   const errors = {};
@@ -92,30 +130,28 @@ function normalizeInitialSelections(selections) {
 
 export function createInitialBookingState(overrides = {}) {
   const safeOverrides = overrides && typeof overrides === "object" ? overrides : {};
-  const step = BOOKING_STEPS.includes(safeOverrides.step) ? safeOverrides.step : "combos";
+  const customer = {
+    fullName: "",
+    email: "",
+    phone: "",
+    ...(safeOverrides.customer && typeof safeOverrides.customer === "object" ? safeOverrides.customer : {}),
+  };
+  let step = BOOKING_STEPS.includes(safeOverrides.step) ? safeOverrides.step : "combos";
+  if (step === "summary" && !validateCustomerInfo(customer).valid) {
+    step = "customer";
+  }
 
   return {
     step,
-    showtime: {
-      ...DEFAULT_SHOWTIME,
-      ...(safeOverrides.showtime && typeof safeOverrides.showtime === "object" ? safeOverrides.showtime : {}),
-    },
+    showtime: normalizeShowtime(safeOverrides.showtime, DEFAULT_SHOWTIME),
     seats: Array.isArray(safeOverrides.seats) ? [...safeOverrides.seats] : [],
     holdId: safeOverrides.holdId ?? null,
-    holdExpiresAt: safeOverrides.holdExpiresAt ?? null,
+    holdToken: safeOverrides.holdToken ?? safeOverrides.hold_token ?? null,
+    holdExpiresAt: safeOverrides.holdExpiresAt ?? safeOverrides.hold_expires_at ?? null,
     comboSelections: normalizeInitialSelections(safeOverrides.comboSelections),
-    customer: {
-      fullName: "",
-      email: "",
-      phone: "",
-      ...(safeOverrides.customer && typeof safeOverrides.customer === "object" ? safeOverrides.customer : {}),
-    },
+    customer,
     customerErrors: {},
-    submission: {
-      status: "idle",
-      error: null,
-      booking: null,
-    },
+    submission: createIdleSubmission(),
   };
 }
 
@@ -212,10 +248,8 @@ export function bookingReducer(state, action) {
       }
       return {
         ...state,
-        showtime: {
-          ...state.showtime,
-          ...action.payload,
-        },
+        showtime: normalizeShowtime(action.payload, state.showtime),
+        submission: createIdleSubmission(),
       };
     }
 
@@ -225,7 +259,19 @@ export function bookingReducer(state, action) {
         ...state,
         seats: Array.isArray(payload.seats) ? [...payload.seats] : state.seats,
         holdId: payload.holdId !== undefined ? payload.holdId : state.holdId,
-        holdExpiresAt: payload.holdExpiresAt !== undefined ? payload.holdExpiresAt : state.holdExpiresAt,
+        holdToken:
+          payload.holdToken !== undefined
+            ? payload.holdToken
+            : payload.hold_token !== undefined
+              ? payload.hold_token
+              : state.holdToken,
+        holdExpiresAt:
+          payload.holdExpiresAt !== undefined
+            ? payload.holdExpiresAt
+            : payload.hold_expires_at !== undefined
+              ? payload.hold_expires_at
+              : state.holdExpiresAt,
+        submission: createIdleSubmission(),
       };
     }
 
@@ -235,6 +281,7 @@ export function bookingReducer(state, action) {
       return {
         ...state,
         comboSelections: setComboQuantity(state.comboSelections, comboId, current + 1),
+        submission: createIdleSubmission(),
       };
     }
 
@@ -244,6 +291,7 @@ export function bookingReducer(state, action) {
       return {
         ...state,
         comboSelections: setComboQuantity(state.comboSelections, comboId, current - 1),
+        submission: createIdleSubmission(),
       };
     }
 
@@ -252,6 +300,7 @@ export function bookingReducer(state, action) {
       return {
         ...state,
         comboSelections: setComboQuantity(state.comboSelections, comboId, quantity),
+        submission: createIdleSubmission(),
       };
     }
 
@@ -262,6 +311,7 @@ export function bookingReducer(state, action) {
       return {
         ...state,
         comboSelections: [],
+        submission: createIdleSubmission(),
       };
     }
 
@@ -279,20 +329,23 @@ export function bookingReducer(state, action) {
           [field]: value,
         },
         customerErrors: nextErrors,
+        submission: createIdleSubmission(),
       };
     }
 
     case BOOKING_ACTIONS.PREFILL_CUSTOMER: {
       const profile = action.payload ?? {};
       const nextCustomer = { ...state.customer };
+      const nextErrors = { ...state.customerErrors };
       let changed = false;
       for (const field of ["fullName", "email", "phone"]) {
         if (!String(nextCustomer[field] ?? "").trim() && profile[field]) {
           nextCustomer[field] = String(profile[field]);
+          delete nextErrors[field];
           changed = true;
         }
       }
-      return changed ? { ...state, customer: nextCustomer } : state;
+      return changed ? { ...state, customer: nextCustomer, customerErrors: nextErrors } : state;
     }
 
     case BOOKING_ACTIONS.VALIDATE_CUSTOMER: {

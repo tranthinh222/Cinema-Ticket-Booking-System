@@ -39,6 +39,28 @@ function BookingWorkspace({ combosQuery }) {
   );
 }
 
+async function fetchAllPaginatedData(basePath, { signal }) {
+  const firstPage = await api(basePath, { signal });
+  const items = Array.isArray(firstPage?.data) ? [...firstPage.data] : [];
+  const totalPages = Math.max(1, Number(firstPage?.pagination?.totalPages) || 1);
+
+  if (totalPages > 1) {
+    const separator = basePath.includes("?") ? "&" : "?";
+    const restPages = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, index) =>
+        api(`${basePath}${separator}page=${index + 2}`, { signal }),
+      ),
+    );
+    for (const page of restPages) {
+      if (Array.isArray(page?.data)) {
+        items.push(...page.data);
+      }
+    }
+  }
+
+  return items;
+}
+
 function parseShowtimeId(rawId) {
   if (!rawId) return null;
   const parsed = Number(rawId);
@@ -52,12 +74,12 @@ export function Component() {
 
   const combosQuery = useQuery({
     queryKey: ["booking", "combos"],
-    queryFn: ({ signal }) => api("/combos?is_active=true&limit=50", { signal }),
+    queryFn: ({ signal }) => fetchAllPaginatedData("/combos?is_active=true&limit=50", { signal }),
   });
 
   const pricesQuery = useQuery({
     queryKey: ["booking", "ticket-prices"],
-    queryFn: ({ signal }) => api("/ticket-prices?limit=100", { signal }),
+    queryFn: ({ signal }) => fetchAllPaginatedData("/ticket-prices?limit=100", { signal }),
   });
 
   const initialState = useMemo(() => {
@@ -73,14 +95,15 @@ export function Component() {
       },
       seats: routeState?.seats,
       holdId: routeState?.holdId,
-      holdExpiresAt: routeState?.holdExpiresAt,
+      holdToken: routeState?.holdToken ?? routeState?.hold_token,
+      holdExpiresAt: routeState?.holdExpiresAt ?? routeState?.hold_expires_at,
       comboSelections: routeState?.comboSelections,
       customer: routeState?.customer,
     };
   }, [routeState, showtimeId]);
 
-  const combos = combosQuery.data?.data ?? [];
-  const ticketPrices = pricesQuery.data?.data ?? [];
+  const combos = combosQuery.data ?? [];
+  const ticketPrices = pricesQuery.data ?? [];
   const holidays = Array.isArray(routeState?.holidays) ? routeState.holidays : [];
 
   return (
@@ -94,10 +117,16 @@ export function Component() {
       </div>
 
       <BookingProvider
+        key={`${showtimeId ?? "default"}:${location.key ?? "initial"}`}
         initialState={initialState}
         combos={combos}
         ticketPrices={ticketPrices}
         holidays={holidays}
+        pricesLoading={pricesQuery.isPending}
+        pricesError={pricesQuery.isError ? pricesQuery.error : null}
+        onRetryPrices={() => {
+          void pricesQuery.refetch();
+        }}
       >
         <BookingWorkspace combosQuery={combosQuery} />
       </BookingProvider>

@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { routes } from "@/app/routes";
+import { BookingProvider } from "@/features/booking/booking-provider";
+import { OrderSummary } from "@/components/booking/order-summary";
 
 const SAMPLE_COMBOS = [
   {
@@ -192,5 +194,125 @@ describe("booking flow UI (CTBS-98)", () => {
 
     await screen.findByRole("heading", { name: "Bước 2: Thông tin khách hàng" });
     expect(screen.getByRole("complementary", { name: "Tóm tắt đơn hàng" }).textContent).toContain("Chưa chọn bắp nước");
+  });
+
+  it("uses snake_case cinema_id & starts_at accurately, handles ticket-price errors + retry, and survives inactive combos", async () => {
+    let priceRequests = 0;
+    const weekdayAndWeekendPrices = [
+      ...SAMPLE_PRICES,
+      { id: 4, cinema_id: 1, format: "2D", seat_type: "standard", day_type: "weekend", price: 75000 },
+      { id: 5, cinema_id: null, format: "2D", seat_type: "standard", day_type: "weekend", price: 80000 },
+    ];
+    const combosWithInactive = [
+      ...SAMPLE_COMBOS,
+      { id: 3, name: "Combo ngừng bán", price: 50000, is_active: false },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/combos") {
+          return new Response(
+            JSON.stringify({ data: combosWithInactive, pagination: { page: 1, total: 3, totalPages: 1 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (path === "/api/ticket-prices") {
+          priceRequests += 1;
+          if (priceRequests === 1) {
+            return new Response(JSON.stringify({ message: "price error" }), {
+              status: 500,
+              headers: { "content-type": "application/json" },
+            });
+          }
+          return new Response(
+            JSON.stringify({ data: weekdayAndWeekendPrices, pagination: { page: 1, total: 5, totalPages: 1 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      }),
+    );
+
+    renderBookingRoute({
+      pathname: "/booking/99",
+      state: {
+        step: "summary",
+        showtime: {
+          id: 99,
+          movie_title: "Phim Cuối Tuần",
+          cinema_id: 1,
+          cinema_name: "Rạp 1",
+          room_name: "Phòng 02",
+          format: "2D",
+          starts_at: "2026-12-19T19:00:00+07:00", // Saturday -> weekend, cinema 1 override = 75.000
+        },
+        seats: [{ seatId: 10, rowLabel: "B", columnNumber: 4, seatType: "standard", span: 1 }],
+        comboSelections: [
+          { comboId: 1, quantity: 1 },
+          { comboId: 3, quantity: 1 }, // inactive combo should be ignored cleanly
+        ],
+        customer: {
+          fullName: "Nguyễn Thị Bình",
+          email: "binh@example.com",
+          phone: "0901234567",
+        },
+      },
+    });
+
+    await screen.findByRole("heading", { name: "Bước 3: Tóm tắt đơn đặt vé" });
+    // Ticket prices failed on first attempt -> alert shown, confirm button disabled
+    const alertBox = await screen.findByRole("alert");
+    expect(alertBox.textContent).toContain("Chưa tải được bảng giá vé");
+    const confirmBtn = screen.getByRole("button", { name: "Xác nhận đặt vé" });
+    expect(confirmBtn.disabled).toBe(true);
+
+    // Retry loads weekend price for cinema 1 (75.000) + active combo 1 (65.000) = 140.000
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xác nhận đặt vé" }).disabled).toBe(false);
+    });
+    expect(document.body.textContent).toContain("Cuối tuần");
+    expect(document.body.textContent).toContain("75.000");
+    expect(document.body.textContent).toContain("140.000");
+  });
+
+  it("supports custom onConfirmBooking callback and exposes normalized customer", async () => {
+    const onConfirmBooking = vi.fn(async ({ customer, pricing, state }) => ({
+      id: 777,
+      totalAmount: pricing.totalAmount,
+      holdToken: state.holdToken,
+      customer,
+    }));
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <BookingProvider
+          initialState={{
+            step: "summary",
+            showtime: { id: 12, cinemaId: 1, format: "2D", startsAt: "2026-12-16T19:00:00+07:00" },
+            seats: [{ seatId: 1, seatType: "standard" }],
+            holdId: 5,
+            holdToken: "tok-123",
+            customer: { fullName: "Lê Minh", email: "minh@example.com", phone: "090.123.4567" },
+          }}
+          ticketPrices={SAMPLE_PRICES}
+          combos={SAMPLE_COMBOS}
+          onConfirmBooking={onConfirmBooking}
+        >
+          <OrderSummary mode="final" />
+        </BookingProvider>
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận đặt vé" }));
+    await waitFor(() => expect(onConfirmBooking).toHaveBeenCalledTimes(1));
+    expect(onConfirmBooking.mock.calls[0][0].customer.phone).toBe("0901234567");
+    expect(onConfirmBooking.mock.calls[0][0].state.holdToken).toBe("tok-123");
+    await screen.findByText("Đơn đặt vé đã sẵn sàng xác nhận");
+    const banner = screen.getByRole("status");
+    expect(banner.textContent).toContain("60.000");
   });
 });

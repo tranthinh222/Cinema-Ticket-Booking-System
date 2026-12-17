@@ -54,9 +54,11 @@ export function CustomerInfoStep() {
             name="fullName"
             type="text"
             autoComplete="name"
+            maxLength={100}
             placeholder="Nguyễn Văn A"
             value={customer.fullName}
             onChange={(event) => updateCustomerField("fullName", event.target.value)}
+            aria-required="true"
             aria-invalid={Boolean(customerErrors.fullName)}
             aria-describedby={customerErrors.fullName ? "booking-full-name-error" : undefined}
             className={inputClass}
@@ -78,9 +80,11 @@ export function CustomerInfoStep() {
               name="email"
               type="email"
               autoComplete="email"
+              maxLength={254}
               placeholder="khachhang@example.com"
               value={customer.email}
               onChange={(event) => updateCustomerField("email", event.target.value)}
+              aria-required="true"
               aria-invalid={Boolean(customerErrors.email)}
               aria-describedby={customerErrors.email ? "booking-email-error" : undefined}
               className={inputClass}
@@ -101,9 +105,11 @@ export function CustomerInfoStep() {
               name="phone"
               type="tel"
               autoComplete="tel"
+              maxLength={20}
               placeholder="0901234567"
               value={customer.phone}
               onChange={(event) => updateCustomerField("phone", event.target.value)}
+              aria-required="true"
               aria-invalid={Boolean(customerErrors.phone)}
               aria-describedby={customerErrors.phone ? "booking-phone-error" : undefined}
               className={inputClass}

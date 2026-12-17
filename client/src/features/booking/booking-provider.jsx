@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import {
   calculateBookingPricing,
   calculateCombosPricing,
@@ -19,10 +19,14 @@ export function BookingProvider({
   combos = [],
   ticketPrices = [],
   holidays = [],
+  pricesLoading = false,
+  pricesError = null,
+  onRetryPrices = null,
   onConfirmBooking,
 }) {
   const [state, dispatch] = useReducer(bookingReducer, initialState, createInitialBookingState);
   const session = useSession();
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (!session?.user) return;
@@ -37,8 +41,46 @@ export function BookingProvider({
   }, [session?.user]);
 
   const { pricing, pricingError } = useMemo(() => {
-    const comboIds = new Set(combos.map((combo) => combo.id));
+    const activeCombos = combos.filter((combo) => combo.is_active !== false);
+    const comboIds = new Set(activeCombos.map((combo) => combo.id));
     const matchedSelections = state.comboSelections.filter((item) => comboIds.has(item.comboId));
+    const hasShowtimeDate =
+      Boolean(state.showtime?.startsAt) ||
+      Boolean(state.showtime?.starts_at) ||
+      Boolean(state.showtime?.dayType) ||
+      Boolean(state.showtime?.day_type);
+
+    if (state.seats.length === 0 && !hasShowtimeDate) {
+      try {
+        const comboOnly = calculateCombosPricing({
+          selections: matchedSelections,
+          combos: activeCombos,
+        });
+        return {
+          pricing: {
+            dayType: null,
+            seats: [],
+            combos: comboOnly.items,
+            seatsAmount: 0,
+            combosAmount: comboOnly.combosAmount,
+            totalAmount: comboOnly.combosAmount,
+          },
+          pricingError: null,
+        };
+      } catch (error) {
+        return {
+          pricing: {
+            dayType: null,
+            seats: [],
+            combos: [],
+            seatsAmount: 0,
+            combosAmount: 0,
+            totalAmount: 0,
+          },
+          pricingError: error,
+        };
+      }
+    }
 
     try {
       const result = calculateBookingPricing({
@@ -46,23 +88,23 @@ export function BookingProvider({
         seats: state.seats,
         comboSelections: matchedSelections,
         ticketPrices,
-        combos,
+        combos: activeCombos,
         holidays,
       });
       return { pricing: result, pricingError: null };
     } catch (error) {
-      let fallbackDayType = "weekday";
+      let fallbackDayType = null;
       try {
         fallbackDayType = resolveDayType(state.showtime.startsAt, holidays);
       } catch {
-        fallbackDayType = "weekday";
+        fallbackDayType = null;
       }
 
       let comboFallback = { items: [], combosAmount: 0 };
       try {
         comboFallback = calculateCombosPricing({
           selections: matchedSelections,
-          combos,
+          combos: activeCombos,
         });
       } catch {
         comboFallback = { items: [], combosAmount: 0 };
@@ -114,7 +156,23 @@ export function BookingProvider({
     dispatch({ type: BOOKING_ACTIONS.UPDATE_CUSTOMER_FIELD, payload: { field, value } });
   }, []);
 
+  const setShowtime = useCallback((showtime) => {
+    dispatch({ type: BOOKING_ACTIONS.SET_SHOWTIME, payload: showtime });
+  }, []);
+
+  const setSeats = useCallback((seatPayload) => {
+    dispatch({ type: BOOKING_ACTIONS.SET_SEATS, payload: seatPayload });
+  }, []);
+
+  const resetBooking = useCallback((overrides) => {
+    dispatch({ type: BOOKING_ACTIONS.RESET_BOOKING, payload: overrides });
+  }, []);
+
   const confirmBooking = useCallback(async () => {
+    if (submittingRef.current || state.submission.status === "submitting") {
+      return null;
+    }
+
     const check = validateCustomerInfo(state.customer);
     if (!check.valid) {
       dispatch({ type: BOOKING_ACTIONS.VALIDATE_CUSTOMER });
@@ -122,19 +180,26 @@ export function BookingProvider({
       return null;
     }
 
+    if (pricesLoading || Boolean(pricesError) || Boolean(pricingError)) {
+      return null;
+    }
+
+    submittingRef.current = true;
     dispatch({ type: BOOKING_ACTIONS.SUBMIT_START });
     try {
+      const normalizedCustomer = {
+        fullName: state.customer.fullName.trim(),
+        email: state.customer.email.trim(),
+        phone: state.customer.phone.replace(/[\s.-]/g, ""),
+      };
       const payload = onConfirmBooking
-        ? await onConfirmBooking({ state, pricing })
+        ? await onConfirmBooking({ state, pricing, customer: normalizedCustomer })
         : {
             mode: "preview",
             showtimeId: state.showtime.id,
             holdId: state.holdId,
-            customer: {
-              fullName: state.customer.fullName.trim(),
-              email: state.customer.email.trim(),
-              phone: state.customer.phone.trim(),
-            },
+            holdToken: state.holdToken,
+            customer: normalizedCustomer,
             seatsAmount: pricing.seatsAmount,
             combosAmount: pricing.combosAmount,
             totalAmount: pricing.totalAmount,
@@ -145,8 +210,10 @@ export function BookingProvider({
       const message = error instanceof Error ? error.message : "Chưa thể xác nhận đơn đặt vé. Vui lòng thử lại.";
       dispatch({ type: BOOKING_ACTIONS.SUBMIT_ERROR, payload: message });
       return null;
+    } finally {
+      submittingRef.current = false;
     }
-  }, [onConfirmBooking, pricing, state]);
+  }, [onConfirmBooking, pricesError, pricesLoading, pricing, pricingError, state]);
 
   const value = useMemo(
     () => ({
@@ -157,14 +224,20 @@ export function BookingProvider({
       holidays,
       pricing,
       pricingError,
+      pricesLoading,
+      pricesError,
+      onRetryPrices,
       setStep,
       nextStep,
       prevStep,
+      setShowtime,
+      setSeats,
       incrementCombo,
       decrementCombo,
       setComboQuantity,
       clearCombos,
       updateCustomerField,
+      resetBooking,
       confirmBooking,
     }),
     [
@@ -175,10 +248,16 @@ export function BookingProvider({
       holidays,
       incrementCombo,
       nextStep,
+      onRetryPrices,
       prevStep,
+      pricesError,
+      pricesLoading,
       pricing,
       pricingError,
+      resetBooking,
       setComboQuantity,
+      setSeats,
+      setShowtime,
       setStep,
       state,
       ticketPrices,

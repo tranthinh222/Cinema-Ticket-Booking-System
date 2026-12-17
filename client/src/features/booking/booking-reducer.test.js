@@ -24,6 +24,14 @@ describe("bookingReducer and validateCustomerInfo", () => {
     });
     expect(validLocal).toEqual({ valid: true, errors: {} });
 
+    const invalidPlus84Zero = validateCustomerInfo({
+      fullName: "Nguyễn Văn An",
+      email: "an@example.com",
+      phone: "+840912345678",
+    });
+    expect(invalidPlus84Zero.valid).toBe(false);
+    expect(invalidPlus84Zero.errors.phone).toBeTruthy();
+
     const validPlus84 = validateCustomerInfo({
       fullName: "Nguyễn Văn An",
       email: "an@example.com",
@@ -155,6 +163,54 @@ describe("bookingReducer and validateCustomerInfo", () => {
 
     state = bookingReducer(state, { type: BOOKING_ACTIONS.RESET_BOOKING });
     expect(state.step).toBe("combos");
+    expect(state.submission.status).toBe("idle");
+    expect(state.showtime.startsAt).toBeNull();
+  });
+
+  it("normalizes snake_case showtimes, stores holdToken, gates summary override, and resets submission on edits", () => {
+    let state = createInitialBookingState({
+      step: "summary",
+      showtime: {
+        id: 22,
+        cinema_id: 3,
+        movie_title: "Phim Snake",
+        cinema_name: "Rạp Snake",
+        room_name: "Phòng 03",
+        starts_at: "2026-12-19T19:00:00+07:00",
+      },
+      holdId: 44,
+      holdToken: "secret-hold-token",
+    });
+
+    // Incomplete customer falls back from summary to customer
+    expect(state.step).toBe("customer");
+    expect(state.holdToken).toBe("secret-hold-token");
+    expect(state.showtime).toMatchObject({
+      id: 22,
+      cinemaId: 3,
+      movieTitle: "Phim Snake",
+      cinemaName: "Rạp Snake",
+      roomName: "Phòng 03",
+      startsAt: "2026-12-19T19:00:00+07:00",
+    });
+
+    state = bookingReducer(state, {
+      type: BOOKING_ACTIONS.SUBMIT_SUCCESS,
+      payload: { totalAmount: 200000 },
+    });
+    expect(state.submission.status).toBe("succeeded");
+
+    // Mutating combo or customer resets stale submission state
+    state = bookingReducer(state, { type: BOOKING_ACTIONS.INCREMENT_COMBO, payload: 1 });
+    expect(state.submission).toEqual({ status: "idle", error: null, booking: null });
+
+    state = bookingReducer(state, { type: BOOKING_ACTIONS.SUBMIT_SUCCESS, payload: { totalAmount: 265000 } });
+    state = bookingReducer(state, {
+      type: BOOKING_ACTIONS.SET_SEATS,
+      payload: { seats: [{ seatId: 9 }], holdId: 55, holdToken: "token-2" },
+    });
+    expect(state.holdId).toBe(55);
+    expect(state.holdToken).toBe("token-2");
     expect(state.submission.status).toBe("idle");
   });
 });

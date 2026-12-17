@@ -7,7 +7,15 @@ import { useBooking } from "@/features/booking/use-booking";
 import { formatVnd } from "@/lib/formatters";
 
 function safeComboImageUrl(value) {
-  return typeof value === "string" && /^https?:\/\//i.test(value.trim()) ? value.trim() : null;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : null;
+  } catch {
+    return null;
+  }
 }
 
 export function ComboStep({ isLoading = false, isError = false, onRetry }) {
