@@ -5,7 +5,11 @@ import { createDb } from './db/knex.js';
 
 const env = loadEnv();
 const db = createDb();
-const app = createApp({ db });
+const app = createApp({
+  db,
+  internalApiKeyHash: env.INTERNAL_API_KEY_HASH,
+  publicBaseUrl: env.PUBLIC_PAYMENT_URL,
+});
 
 const server = app.listen(env.PORT, () => {
   console.log(`Payment service running on http://localhost:${env.PORT}`);

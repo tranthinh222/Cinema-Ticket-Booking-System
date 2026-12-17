@@ -3,6 +3,7 @@ import knex from 'knex';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as migration from '../src/db/migrations/20261206000000_create_payment_transactions_and_webhook_deliveries.js';
 import { seed } from '../src/db/seeds/20261206000000_payment_transactions_and_webhook_deliveries.js';
+import { createPaymentStore } from '../src/repositories/paymentStore.js';
 
 const connection = process.env.PAYMENT_TEST_DATABASE_URL;
 
@@ -141,5 +142,24 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
       expect(row.relation).toBeNull();
     }
     await migration.up(trx);
+
+    // Exercise createPaymentStore against real PostgreSQL payment_transactions
+    const store = createPaymentStore(trx);
+    const created = await store.createTransaction({
+      bookingId: 101,
+      amount: 150000,
+      idempotencyKey: 'pg-store-idem-101',
+      returnUrl: 'http://localhost:5173/booking/result',
+    });
+    expect(created.created).toBe(true);
+
+    const outcome = await store.recordPaymentOutcome({
+      transactionId: created.transaction.id,
+      outcome: 'succeeded',
+    });
+    expect(outcome.transaction.status).toBe('succeeded');
+
+    const refunded = await store.recordRefund({ transactionId: created.transaction.id });
+    expect(refunded.transaction.status).toBe('refunded');
   });
 });

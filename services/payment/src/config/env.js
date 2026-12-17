@@ -13,6 +13,7 @@ const envSchema = z.object({
   DB_PASSWORD: z.string().default(''),
 
   API_WEBHOOK_URL: z.string().url().default('http://localhost:3000/api/webhooks/payment'),
+  PUBLIC_PAYMENT_URL: z.string().url().default('http://localhost:3001'),
 
   // Optional at skeleton stage; enforced when internal/webhook endpoints are enabled.
   INTERNAL_API_KEY_HASH: z.string().min(16).optional(),
