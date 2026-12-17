@@ -109,26 +109,31 @@ describe('loadEnv', () => {
   });
 
   it('accepts optional DATABASE_URL and server-to-server security keys', () => {
+    const validSha256Hex = 'a'.repeat(64);
     const env = loadEnv({
       DATABASE_URL: 'postgres://postgres:postgres@localhost:5432/cinema_payment',
-      INTERNAL_API_KEY_HASH: 'sha256-hash-placeholder-1234',
+      INTERNAL_API_KEY_HASH: validSha256Hex,
       WEBHOOK_HMAC_SECRET: 'hmac-secret-placeholder-1234',
       INTERNAL_ED25519_PUBLIC_KEY: 'ed25519-public-key-123456',
+      ALLOWED_RETURN_ORIGINS: 'http://localhost:5173,https://app.example.com',
     });
     expect(env.DATABASE_URL).toBe('postgres://postgres:postgres@localhost:5432/cinema_payment');
-    expect(env.INTERNAL_API_KEY_HASH).toBe('sha256-hash-placeholder-1234');
+    expect(env.INTERNAL_API_KEY_HASH).toBe(validSha256Hex);
     expect(env.WEBHOOK_HMAC_SECRET).toBe('hmac-secret-placeholder-1234');
     expect(env.INTERNAL_ED25519_PUBLIC_KEY).toBe('ed25519-public-key-123456');
+    expect(env.ALLOWED_RETURN_ORIGINS).toBe('http://localhost:5173,https://app.example.com');
   });
 
   it('rejects invalid PORT, DATABASE_URL, or API_WEBHOOK_URL', () => {
     expect(() => loadEnv({ PORT: 'not-a-number' })).toThrow(/PORT/);
     expect(() => loadEnv({ DATABASE_URL: 'not-a-url' })).toThrow(/DATABASE_URL/);
     expect(() => loadEnv({ API_WEBHOOK_URL: 'not-a-url' })).toThrow(/API_WEBHOOK_URL/);
+    expect(() => loadEnv({ PUBLIC_PAYMENT_URL: 'ftp://localhost:3001' })).toThrow(/PUBLIC_PAYMENT_URL/);
   });
 
-  it('rejects short security keys when provided', () => {
+  it('rejects short or non-hex security keys when provided', () => {
     expect(() => loadEnv({ WEBHOOK_HMAC_SECRET: 'short' })).toThrow(/WEBHOOK_HMAC_SECRET/);
     expect(() => loadEnv({ INTERNAL_API_KEY_HASH: 'short' })).toThrow(/INTERNAL_API_KEY_HASH/);
+    expect(() => loadEnv({ INTERNAL_API_KEY_HASH: 'not-hex-digest-at-all' })).toThrow(/INTERNAL_API_KEY_HASH/);
   });
 });

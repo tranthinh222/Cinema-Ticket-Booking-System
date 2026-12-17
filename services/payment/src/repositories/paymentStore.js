@@ -5,17 +5,7 @@ export function createPaymentStore(db) {
   return {
     async createTransaction({ bookingId, amount, idempotencyKey, returnUrl }) {
       return db.transaction(async (trx) => {
-        const existing = await trx('payment_transactions').where({ idempotency_key: idempotencyKey }).first();
-        if (existing) {
-          const matches =
-            existing.booking_id === bookingId && existing.amount === amount && existing.return_url === returnUrl;
-          if (!matches) {
-            return { conflict: true, transaction: existing };
-          }
-          return { transaction: existing, created: false };
-        }
-
-        const [transaction] = await trx('payment_transactions')
+        const [inserted] = await trx('payment_transactions')
           .insert({
             booking_id: bookingId,
             amount,
@@ -23,9 +13,21 @@ export function createPaymentStore(db) {
             idempotency_key: idempotencyKey,
             return_url: returnUrl,
           })
+          .onConflict('idempotency_key')
+          .ignore()
           .returning('*');
 
-        return { transaction, created: true };
+        if (inserted) {
+          return { transaction: inserted, created: true };
+        }
+
+        const existing = await trx('payment_transactions').where({ idempotency_key: idempotencyKey }).first();
+        const matches =
+          existing.booking_id === bookingId && existing.amount === amount && existing.return_url === returnUrl;
+        if (!matches) {
+          return { conflict: true, transaction: existing };
+        }
+        return { transaction: existing, created: false };
       });
     },
 

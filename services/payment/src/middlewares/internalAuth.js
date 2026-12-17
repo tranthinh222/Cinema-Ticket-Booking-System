@@ -6,9 +6,10 @@ import { hashApiKey, verifyApiKey } from '@cinema/shared/security';
  */
 export function requireInternalApiKey(expectedKeyHashes) {
   return (req, res, next) => {
-    const candidates = (Array.isArray(expectedKeyHashes) ? expectedKeyHashes : [expectedKeyHashes]).filter(
-      (value) => typeof value === 'string' && value.length > 0,
-    );
+    const candidates = (Array.isArray(expectedKeyHashes) ? expectedKeyHashes : [expectedKeyHashes])
+      .filter((value) => typeof value === 'string')
+      .map((value) => value.trim().toLowerCase())
+      .filter((value) => value.length > 0);
 
     if (candidates.length === 0) {
       return res.status(503).json({

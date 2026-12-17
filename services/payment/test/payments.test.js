@@ -193,6 +193,44 @@ describe('payment transaction API and mock checkout', () => {
     });
     expect(badUrl.status).toBe(400);
 
+    for (const badReturnUrl of ['not-a-url', '', 'http://evil.example/phish']) {
+      const res = await server.request('/payments', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+        body: JSON.stringify({
+          bookingId: 1,
+          amount: 130000,
+          idempotencyKey: `idem-bad-${badReturnUrl}`,
+          returnUrl: badReturnUrl,
+        }),
+      });
+      expect(res.status).toBe(400);
+    }
+
+    const int4Overflow = await server.request('/payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({
+        bookingId: 3_000_000_000,
+        amount: 3_000_000_000,
+        idempotencyKey: 'idem-overflow',
+        returnUrl: 'http://localhost:5173/booking/result',
+      }),
+    });
+    expect(int4Overflow.status).toBe(400);
+
+    const boolAmount = await server.request('/payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({
+        bookingId: 1,
+        amount: true,
+        idempotencyKey: 'idem-bool-amount',
+        returnUrl: 'http://localhost:5173/booking/result',
+      }),
+    });
+    expect(boolAmount.status).toBe(400);
+
     const payload = {
       bookingId: 42,
       amount: 195000,
@@ -215,7 +253,10 @@ describe('payment transaction API and mock checkout', () => {
       idempotency_key: 'idem-bk-42',
       return_url: 'http://localhost:5173/booking/result?code=BK42',
     });
-    expect(createdBody.checkoutUrl).toBe('http://localhost:3001/payments/1');
+    const checkoutUrl = new URL(createdBody.checkoutUrl);
+    expect(checkoutUrl.origin).toBe('http://localhost:3001');
+    expect(checkoutUrl.pathname).toBe('/payments/1');
+    expect(checkoutUrl.searchParams.get('token')).toBeTruthy();
 
     const replay = await server.request('/payments', {
       method: 'POST',
@@ -234,9 +275,11 @@ describe('payment transaction API and mock checkout', () => {
     expect((await conflict.json()).error.code).toBe('IDEMPOTENCY_KEY_CONFLICT');
   });
 
-  it('renders mock checkout HTML and JSON on GET /payments/:id', async () => {
-    const { server } = await bootPaymentServer();
-    await server.request('/payments', {
+  it('renders mock checkout HTML with checkout token + CSP form-action and protects JSON GET /payments/:id', async () => {
+    const { server } = await bootPaymentServer({
+      internalApiKeyHash: INTERNAL_API_KEY_HASH.toUpperCase(),
+    });
+    const createdRes = await server.request('/payments', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
       body: JSON.stringify({
@@ -246,30 +289,56 @@ describe('payment transaction API and mock checkout', () => {
         returnUrl: 'http://localhost:5173/booking/result',
       }),
     });
+    expect(createdRes.status).toBe(201);
+    const { checkoutUrl } = await createdRes.json();
+    const token = new URL(checkoutUrl).searchParams.get('token');
 
-    const invalidId = await server.request('/payments/abc');
+    const invalidId = await server.request('/payments/abc', {
+      headers: { accept: 'application/json', 'x-api-key': INTERNAL_API_KEY },
+    });
     expect(invalidId.status).toBe(400);
 
-    const missing = await server.request('/payments/999');
+    const overflowId = await server.request('/payments/9999999999', {
+      headers: { accept: 'application/json', 'x-api-key': INTERNAL_API_KEY },
+    });
+    expect(overflowId.status).toBe(400);
+
+    const missing = await server.request('/payments/999', {
+      headers: { accept: 'application/json', 'x-api-key': INTERNAL_API_KEY },
+    });
     expect(missing.status).toBe(404);
 
-    const jsonRes = await server.request('/payments/1', { headers: { accept: 'application/json' } });
+    // Unauthenticated JSON read is rejected
+    const unauthJson = await server.request('/payments/1', { headers: { accept: 'application/json' } });
+    expect(unauthJson.status).toBe(401);
+
+    const jsonRes = await server.request('/payments/1', {
+      headers: { accept: 'application/json', 'x-api-key': INTERNAL_API_KEY },
+    });
     expect(jsonRes.status).toBe(200);
     expect((await jsonRes.json()).transaction.booking_id).toBe(7);
 
-    const htmlRes = await server.request('/payments/1', { headers: { accept: 'text/html' } });
+    // Missing or wrong checkout token for HTML page is rejected
+    const noTokenHtml = await server.request('/payments/1', { headers: { accept: 'text/html' } });
+    expect(noTokenHtml.status).toBe(403);
+
+    const htmlRes = await server.request(`/payments/1?token=${encodeURIComponent(token)}`, {
+      headers: { accept: 'text/html' },
+    });
     expect(htmlRes.status).toBe(200);
     expect(htmlRes.headers.get('content-type')).toMatch(/text\/html/);
+    expect(htmlRes.headers.get('content-security-policy')).toContain("form-action 'self' http://localhost:5173");
     const html = await htmlRes.text();
     expect(html).toContain('Cổng thanh toán giả lập');
     expect(html).toContain('action="/payments/1/complete"');
+    expect(html).toContain('name="token"');
     expect(html).toContain('value="succeeded"');
     expect(html).toContain('value="failed"');
   });
 
-  it('completes payments idempotently, rejects conflicts, and redirects forms', async () => {
+  it('completes payments idempotently, validates checkout token, rejects conflicts, and redirects forms', async () => {
     const { server, store } = await bootPaymentServer();
-    await server.request('/payments', {
+    const firstCreate = await server.request('/payments', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
       body: JSON.stringify({
@@ -279,37 +348,61 @@ describe('payment transaction API and mock checkout', () => {
         returnUrl: 'http://localhost:5173/booking/result?code=BK10',
       }),
     });
+    const firstToken = new URL((await firstCreate.json()).checkoutUrl).searchParams.get('token');
+
+    const badTokenRes = await server.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outcome: 'succeeded', token: 'invalid-token' }),
+    });
+    expect(badTokenRes.status).toBe(403);
+    expect((await badTokenRes.json()).error.code).toBe('INVALID_CHECKOUT_TOKEN');
 
     const completeRes = await server.request('/payments/1/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outcome: 'succeeded' }),
+      body: JSON.stringify({ outcome: 'succeeded', token: firstToken }),
     });
     expect(completeRes.status).toBe(200);
     const completeBody = await completeRes.json();
     expect(completeBody.transaction.status).toBe('succeeded');
     expect(completeBody.transaction.paid_at).toBeTruthy();
 
+    // Completed HTML page renders return link back to return_url
+    const doneHtml = await server.request(`/payments/1?token=${encodeURIComponent(firstToken)}`, {
+      headers: { accept: 'text/html' },
+    });
+    expect(await doneHtml.text()).toContain('Quay lại trang đặt vé');
+
     // Idempotent replay succeeds without modifying state.
     const replayRes = await server.request('/payments/1/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outcome: 'succeeded' }),
+      body: JSON.stringify({ outcome: 'succeeded', token: firstToken }),
     });
     expect(replayRes.status).toBe(200);
     expect((await replayRes.json()).transaction.status).toBe('succeeded');
 
-    // Conflicting outcome returns 409.
+    // Conflicting JSON outcome returns 409; conflicting form redirects 303 back to checkout page.
     const conflictRes = await server.request('/payments/1/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outcome: 'failed' }),
+      body: JSON.stringify({ outcome: 'failed', token: firstToken }),
     });
     expect(conflictRes.status).toBe(409);
     expect((await conflictRes.json()).error.code).toBe('TRANSACTION_ALREADY_FINALIZED');
 
+    const conflictFormRes = await server.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `outcome=failed&token=${encodeURIComponent(firstToken)}`,
+      redirect: 'manual',
+    });
+    expect(conflictFormRes.status).toBe(303);
+    expect(conflictFormRes.headers.get('location')).toBe(`/payments/1?token=${encodeURIComponent(firstToken)}`);
+
     // HTML form submission redirects 303 to return_url with transactionId and status.
-    await server.request('/payments', {
+    const secondCreate = await server.request('/payments', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
       body: JSON.stringify({
@@ -319,10 +412,11 @@ describe('payment transaction API and mock checkout', () => {
         returnUrl: 'http://localhost:5173/booking/result?code=BK11',
       }),
     });
+    const secondToken = new URL((await secondCreate.json()).checkoutUrl).searchParams.get('token');
     const formRes = await server.request('/payments/2/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: 'outcome=failed',
+      body: `outcome=failed&token=${encodeURIComponent(secondToken)}`,
       redirect: 'manual',
     });
     expect(formRes.status).toBe(303);
@@ -335,7 +429,7 @@ describe('payment transaction API and mock checkout', () => {
 
   it('supports internal refund endpoint and rejects non-refundable transactions', async () => {
     const { server } = await bootPaymentServer();
-    await server.request('/payments', {
+    const createdRes = await server.request('/payments', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
       body: JSON.stringify({
@@ -345,6 +439,7 @@ describe('payment transaction API and mock checkout', () => {
         returnUrl: 'http://localhost:5173/booking/result',
       }),
     });
+    const token = new URL((await createdRes.json()).checkoutUrl).searchParams.get('token');
 
     const unauthRefund = await server.request('/payments/1/refund', { method: 'POST' });
     expect(unauthRefund.status).toBe(401);
@@ -359,7 +454,7 @@ describe('payment transaction API and mock checkout', () => {
     await server.request('/payments/1/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outcome: 'succeeded' }),
+      body: JSON.stringify({ outcome: 'succeeded', token }),
     });
 
     const refundRes = await server.request('/payments/1/refund', {

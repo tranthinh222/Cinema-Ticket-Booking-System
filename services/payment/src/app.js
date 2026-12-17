@@ -8,6 +8,19 @@ import { createPaymentStore } from './repositories/paymentStore.js';
 import { createHealthRouter } from './routes/health.js';
 import { createPaymentsRouter } from './routes/payments.js';
 
+function parseAllowedOrigins(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item).trim()).filter(Boolean);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return raw
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean);
+  }
+  return ['http://localhost:5173'];
+}
+
 /**
  * Builds the Express app for the payment service with security headers,
  * structured JSON logging with cross-service requestId propagation, and
@@ -18,9 +31,18 @@ export function createApp({
   store = db ? createPaymentStore(db) : undefined,
   internalApiKeyHash = process.env.INTERNAL_API_KEY_HASH,
   publicBaseUrl = process.env.PUBLIC_PAYMENT_URL || 'http://localhost:3001',
+  allowedReturnOrigins = parseAllowedOrigins(process.env.ALLOWED_RETURN_ORIGINS),
+  checkoutTokenSecret,
+  nodeEnv = process.env.NODE_ENV || 'development',
   logLevel = process.env.NODE_ENV === 'test' ? 'silent' : (process.env.LOG_LEVEL || 'info'),
 } = {}) {
   const app = express();
+  const resolvedAllowedOrigins = parseAllowedOrigins(allowedReturnOrigins);
+  const firstInternalHash = Array.isArray(internalApiKeyHash) ? internalApiKeyHash[0] : internalApiKeyHash;
+  const resolvedCheckoutTokenSecret =
+    checkoutTokenSecret !== undefined
+      ? checkoutTokenSecret
+      : firstInternalHash || process.env.WEBHOOK_HMAC_SECRET || null;
 
   const logger = pino({
     level: logLevel,
@@ -28,7 +50,16 @@ export function createApp({
   });
 
   app.disable('x-powered-by');
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: {
+        directives: {
+          formAction: ["'self'", ...resolvedAllowedOrigins],
+          upgradeInsecureRequests: nodeEnv === 'production' ? [] : null,
+        },
+      },
+    }),
+  );
   app.use(
     pinoHttp({
       logger,
@@ -53,6 +84,8 @@ export function createApp({
       store,
       internalApiKeyHash,
       publicBaseUrl,
+      allowedReturnOrigins: resolvedAllowedOrigins,
+      checkoutTokenSecret: resolvedCheckoutTokenSecret,
     }),
   );
 
