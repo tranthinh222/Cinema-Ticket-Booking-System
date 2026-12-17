@@ -144,12 +144,15 @@ function createMemoryPaymentStore() {
       return { transaction, delivery, alreadyProcessed: false };
     },
 
-    async updateDeliveryAttempt({ deliveryId, attempts, statusCode, delivered, nextRetryAt }) {
+    async updateDeliveryAttempt({ deliveryId, statusCode, delivered, nextRetryAt }) {
       const delivery = deliveries.get(deliveryId);
       if (!delivery) return null;
-      delivery.attempts = attempts;
+      if (delivery.delivered_at) return delivery;
+      delivery.attempts += 1;
       delivery.last_status_code = statusCode;
-      delivery.delivered_at = delivered ? new Date().toISOString() : null;
+      if (delivered) {
+        delivery.delivered_at = new Date().toISOString();
+      }
       delivery.next_retry_at = delivered ? null : nextRetryAt?.toISOString() ?? null;
       return delivery;
     },
@@ -466,15 +469,13 @@ describe('payment routes and HMAC webhook delivery', () => {
       },
       body: JSON.stringify({ outcome: 'succeeded', token: firstToken }),
     });
-    });
     expect(completeRes.status).toBe(200);
     const completeBody = await completeRes.json();
     expect(completeBody.transaction.status).toBe('succeeded');
     expect(completeBody.transaction.paid_at).toBeTruthy();
-    expect(completeBody.webhookDelivery).toMatchObject({
+    expect(completeBody.webhookDelivery).toEqual({
       delivered: true,
-      attempts: 1,
-      statusCode: 200,
+      eventId: 'evt-txn-1-payment.succeeded',
     });
 
     // Completed HTML page renders return link back to return_url
@@ -511,7 +512,11 @@ describe('payment routes and HMAC webhook delivery', () => {
       body: JSON.stringify({ outcome: 'succeeded', token: firstToken }),
     });
     expect(replayRes.status).toBe(200);
-    expect((await replayRes.json()).webhookDelivery.alreadyDelivered).toBe(true);
+    expect((await replayRes.json()).webhookDelivery).toEqual({
+      delivered: true,
+      eventId: 'evt-txn-1-payment.succeeded',
+      alreadyProcessed: true,
+    });
     expect(receivedWebhooks).toHaveLength(1);
 
     // Conflicting JSON outcome returns 409; conflicting form redirects 303 back to checkout page.
@@ -597,15 +602,30 @@ describe('payment routes and HMAC webhook delivery', () => {
     });
     expect(firstRun.status).toBe(200);
     const firstBody = await firstRun.json();
-    expect(firstBody.webhookDelivery).toMatchObject({
+    expect(firstBody.webhookDelivery).toEqual({
       delivered: false,
-      exhausted: false,
-      attempts: 2,
-      statusCode: 500,
+      eventId: 'evt-txn-1-payment.succeeded',
     });
+    expect(firstBody.webhookDelivery.error).toBeUndefined();
     const delivery = store.deliveries.get(1);
     expect(delivery.delivered_at).toBeNull();
+    expect(delivery.attempts).toBe(2);
     expect(delivery.next_retry_at).toBeTruthy();
+
+    // Public replay while undelivered MUST NOT re-trigger inline webhook dispatch or burn retry budget.
+    const replayPendingDelivery = await server.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outcome: 'succeeded', token: retryToken }),
+    });
+    expect(replayPendingDelivery.status).toBe(200);
+    expect((await replayPendingDelivery.json()).webhookDelivery).toEqual({
+      delivered: false,
+      eventId: 'evt-txn-1-payment.succeeded',
+      alreadyProcessed: true,
+    });
+    expect(callCount).toBe(2);
+    expect(delivery.attempts).toBe(2);
 
     // Simulate due retry window elapsed.
     delivery.next_retry_at = new Date(Date.now() - 1000).toISOString();
@@ -625,6 +645,59 @@ describe('payment routes and HMAC webhook delivery', () => {
     });
     expect(store.deliveries.get(1).delivered_at).toBeTruthy();
     expect(store.deliveries.get(1).next_retry_at).toBeNull();
+  });
+
+  it('validates auth, secret configuration, and limit on POST /payments/webhooks/retry and sanitizes public complete errors', async () => {
+    const { server: noSecretServer } = await bootPaymentServer({
+      webhookSecret: null,
+    });
+    const createdNoSecret = await noSecretServer.request('/payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({
+        bookingId: 50,
+        amount: 70000,
+        idempotencyKey: 'idem-bk-50',
+        returnUrl: 'http://localhost:5173/booking/result',
+      }),
+    });
+    const tokenNoSecret = new URL((await createdNoSecret.json()).checkoutUrl).searchParams.get('token');
+
+    const completeNoSecret = await noSecretServer.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outcome: 'succeeded', token: tokenNoSecret }),
+    });
+    expect(completeNoSecret.status).toBe(200);
+    const completeNoSecretBody = await completeNoSecret.json();
+    expect(completeNoSecretBody.webhookDelivery).toEqual({
+      delivered: false,
+      eventId: 'evt-txn-1-payment.succeeded',
+    });
+    expect(completeNoSecretBody.webhookDelivery.reason).toBeUndefined();
+
+    const retry503 = await noSecretServer.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({ limit: 5 }),
+    });
+    expect(retry503.status).toBe(503);
+    expect((await retry503.json()).error.code).toBe('WEBHOOK_SECRET_NOT_CONFIGURED');
+
+    const { server } = await bootPaymentServer();
+    const retryUnauth = await server.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ limit: 5 }),
+    });
+    expect(retryUnauth.status).toBe(401);
+
+    const retryBadLimit = await server.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({ limit: 999 }),
+    });
+    expect(retryBadLimit.status).toBe(400);
   });
 
   it('supports internal refund endpoint and rejects non-refundable transactions', async () => {
@@ -680,7 +753,7 @@ describe('payment routes and HMAC webhook delivery', () => {
       headers: { 'x-api-key': INTERNAL_API_KEY },
     });
     expect(replayRefund.status).toBe(200);
-    expect((await replayRefund.json()).webhookDelivery.alreadyDelivered).toBe(true);
+    expect((await replayRefund.json()).webhookDelivery.alreadyProcessed).toBe(true);
     expect(deliveredTypes).toEqual(['payment.succeeded', 'payment.refunded']);
   });
 });

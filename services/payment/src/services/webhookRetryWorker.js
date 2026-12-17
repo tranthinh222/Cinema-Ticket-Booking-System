@@ -41,6 +41,7 @@ export function createWebhookRetryWorker({
           maxNextRetryDelayMs,
           timeoutMs,
           fetchFn,
+          logger,
         });
       } catch (error) {
         logger.error?.({ err: error }, 'Webhook retry worker run failed');

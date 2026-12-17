@@ -25,6 +25,7 @@ async function createOrGetDelivery(trx, { transaction, eventId, eventType }) {
       event_type: eventType,
       payload,
       attempts: 0,
+      next_retry_at: trx.raw("now() + interval '30 seconds'"),
     })
     .onConflict('event_id')
     .ignore();
@@ -136,29 +137,45 @@ export function createPaymentStore(db) {
       });
     },
 
-    async updateDeliveryAttempt({ deliveryId, attempts, statusCode, delivered, nextRetryAt }) {
+    async updateDeliveryAttempt({ deliveryId, statusCode, delivered, nextRetryAt }) {
+      const patch = {
+        attempts: db.raw('attempts + 1'),
+        last_status_code: statusCode,
+        next_retry_at: delivered ? null : nextRetryAt,
+      };
+      if (delivered) {
+        patch.delivered_at = db.fn.now();
+      }
+
       const [updated] = await db('webhook_deliveries')
         .where({ id: deliveryId })
-        .update({
-          attempts,
-          last_status_code: statusCode,
-          delivered_at: delivered ? db.fn.now() : null,
-          next_retry_at: delivered ? null : nextRetryAt,
-        })
+        .whereNull('delivered_at')
+        .update(patch)
         .returning('*');
 
-      return updated;
+      return updated ?? (await db('webhook_deliveries').where({ id: deliveryId }).first()) ?? null;
     },
 
     async listRetryableDeliveries({ limit = 20, maxTotalAttempts = 8 } = {}) {
-      return db('webhook_deliveries')
-        .whereNull('delivered_at')
-        .andWhere('attempts', '<', maxTotalAttempts)
-        .andWhere((qb) => {
-          qb.whereNull('next_retry_at').orWhere('next_retry_at', '<=', db.fn.now());
-        })
-        .orderBy('created_at', 'asc')
-        .limit(limit);
+      const result = await db.raw(
+        `WITH due AS (
+           SELECT id
+           FROM webhook_deliveries
+           WHERE delivered_at IS NULL
+             AND attempts < ?
+             AND (next_retry_at IS NULL OR next_retry_at <= now())
+           ORDER BY created_at ASC
+           LIMIT ?
+           FOR UPDATE SKIP LOCKED
+         )
+         UPDATE webhook_deliveries wd
+         SET next_retry_at = now() + interval '60 seconds'
+         FROM due
+         WHERE wd.id = due.id
+         RETURNING wd.*`,
+        [maxTotalAttempts, limit],
+      );
+      return result.rows ?? [];
     },
   };
 }

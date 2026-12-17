@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { verifyWebhookSignature } from '@cinema/shared/security';
 import {
   computeNextRetryDelayMs,
@@ -14,12 +14,15 @@ function createWebhookStore(initialDeliveries = []) {
   const deliveries = new Map(initialDeliveries.map((d) => [d.id, { ...d }]));
   return {
     deliveries,
-    async updateDeliveryAttempt({ deliveryId, attempts, statusCode, delivered, nextRetryAt }) {
+    async updateDeliveryAttempt({ deliveryId, statusCode, delivered, nextRetryAt }) {
       const row = deliveries.get(deliveryId);
       if (!row) return null;
-      row.attempts = attempts;
+      if (row.delivered_at) return row;
+      row.attempts += 1;
       row.last_status_code = statusCode;
-      row.delivered_at = delivered ? new Date().toISOString() : null;
+      if (delivered) {
+        row.delivered_at = new Date().toISOString();
+      }
       row.next_retry_at = delivered ? null : nextRetryAt?.toISOString() ?? null;
       return row;
     },
@@ -225,5 +228,81 @@ describe('webhookService and webhookRetryWorker', () => {
     const results = await worker.runOnce();
     expect(results).toEqual([]);
     expect(logged).toHaveLength(1);
+  });
+
+  it('re-signs retries with a fresh timestamp, clears statusCode after network error, and handles timeouts + body cancel', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-17T08:00:00Z'));
+
+      const store = createWebhookStore([
+        {
+          id: 30,
+          event_id: 'evt-txn-30-payment.succeeded',
+          event_type: 'payment.succeeded',
+          payload: { event_id: 'evt-txn-30-payment.succeeded', type: 'payment.succeeded' },
+          attempts: 0,
+          last_status_code: null,
+          next_retry_at: null,
+          delivered_at: null,
+        },
+      ]);
+
+      const observedAttempts = [];
+      let bodyCancelled = false;
+      let attemptIdx = 0;
+
+      const fetchFn = async (_url, init) => {
+        attemptIdx += 1;
+        observedAttempts.push({
+          timestamp: init.headers['x-webhook-timestamp'],
+          signature: init.headers['x-webhook-signature'],
+          eventId: init.headers['x-webhook-id'],
+          hasAbortSignal: Boolean(init.signal),
+        });
+
+        if (attemptIdx === 1) {
+          vi.advanceTimersByTime(5000);
+          return {
+            ok: false,
+            status: 500,
+            body: {
+              cancel: async () => {
+                bodyCancelled = true;
+              },
+            },
+          };
+        }
+
+        const err = new Error('The operation was aborted due to timeout');
+        err.name = 'TimeoutError';
+        throw err;
+      };
+
+      const outcome = await deliverWebhookWithRetry({
+        store,
+        delivery: store.deliveries.get(30),
+        targetUrl: WEBHOOK_URL,
+        webhookSecret: WEBHOOK_SECRET,
+        maxAttempts: 2,
+        maxTotalAttempts: 5,
+        retryDelaysMs: [0],
+        timeoutMs: 1000,
+        fetchFn,
+      });
+
+      expect(bodyCancelled).toBe(true);
+      expect(observedAttempts).toHaveLength(2);
+      expect(observedAttempts[0].hasAbortSignal).toBe(true);
+      expect(Number(observedAttempts[1].timestamp)).toBeGreaterThan(Number(observedAttempts[0].timestamp));
+      expect(observedAttempts[1].signature).not.toBe(observedAttempts[0].signature);
+      expect(observedAttempts[1].eventId).toBe(observedAttempts[0].eventId);
+
+      // statusCode is cleared to null consistently when final attempt fails via network/timeout error
+      expect(outcome.statusCode).toBeNull();
+      expect(store.deliveries.get(30).last_status_code).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

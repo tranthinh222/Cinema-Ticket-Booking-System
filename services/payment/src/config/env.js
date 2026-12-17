@@ -37,6 +37,9 @@ const envSchema = z.object({
     .optional(),
   WEBHOOK_HMAC_SECRET: z.string().min(16).optional(),
   INTERNAL_ED25519_PUBLIC_KEY: z.string().min(16).optional(),
+}).refine((data) => data.WEBHOOK_MAX_TOTAL_ATTEMPTS >= data.WEBHOOK_MAX_ATTEMPTS, {
+  path: ['WEBHOOK_MAX_TOTAL_ATTEMPTS'],
+  message: 'WEBHOOK_MAX_TOTAL_ATTEMPTS must be >= WEBHOOK_MAX_ATTEMPTS',
 });
 
 /**

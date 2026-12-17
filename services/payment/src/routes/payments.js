@@ -376,6 +376,7 @@ function sendValidationError(res, zodError) {
 async function dispatchOutcomeWebhook({
   store,
   delivery,
+  alreadyProcessed = false,
   webhookUrl,
   webhookSecret,
   requestId,
@@ -384,15 +385,16 @@ async function dispatchOutcomeWebhook({
   retryDelaysMs,
   baseNextRetryDelayMs,
   fetchFn,
+  logger,
 }) {
   if (!delivery) {
     return null;
   }
 
-  if (delivery.delivered_at) {
+  if (alreadyProcessed || delivery.delivered_at) {
     return {
-      delivered: true,
-      alreadyDelivered: true,
+      alreadyProcessed: true,
+      delivered: Boolean(delivery.delivered_at),
       deliveryId: delivery.id,
       eventId: delivery.event_id,
       attempts: delivery.attempts,
@@ -410,7 +412,19 @@ async function dispatchOutcomeWebhook({
     retryDelaysMs,
     baseNextRetryDelayMs,
     fetchFn,
+    logger,
   });
+}
+
+function sanitizePublicWebhookDelivery(webhookDelivery, fallbackEventId = null) {
+  if (!webhookDelivery) {
+    return null;
+  }
+  return {
+    delivered: Boolean(webhookDelivery.delivered),
+    eventId: webhookDelivery.eventId ?? fallbackEventId,
+    ...(webhookDelivery.alreadyProcessed ? { alreadyProcessed: true } : {}),
+  };
 }
 
 /**
@@ -521,6 +535,14 @@ export function createPaymentsRouter({
 
   router.post('/webhooks/retry', internalAuth, async (req, res, next) => {
     if (!requireStore(res)) return;
+    if (!webhookSecret) {
+      return res.status(503).json({
+        error: {
+          code: 'WEBHOOK_SECRET_NOT_CONFIGURED',
+          message: 'Webhook HMAC secret is not configured',
+        },
+      });
+    }
     try {
       const parsed = retryWebhooksSchema.safeParse(req.body || {});
       if (!parsed.success) {
@@ -538,6 +560,7 @@ export function createPaymentsRouter({
         retryDelaysMs: webhookRetryDelaysMs,
         baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
         fetchFn,
+        logger: req.log,
       });
 
       return res.status(200).json({
@@ -666,18 +689,29 @@ export function createPaymentsRouter({
         });
       }
 
-      const webhookDelivery = await dispatchOutcomeWebhook({
-        store,
-        delivery: result.delivery,
-        webhookUrl,
-        webhookSecret,
-        requestId: req.id,
-        maxAttempts: webhookMaxAttempts,
-        maxTotalAttempts: webhookMaxTotalAttempts,
-        retryDelaysMs: webhookRetryDelaysMs,
-        baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
-        fetchFn,
-      });
+      let webhookDelivery = null;
+      try {
+        webhookDelivery = await dispatchOutcomeWebhook({
+          store,
+          delivery: result.delivery,
+          alreadyProcessed: result.alreadyProcessed,
+          webhookUrl,
+          webhookSecret,
+          requestId: req.id,
+          maxAttempts: webhookMaxAttempts,
+          maxTotalAttempts: webhookMaxTotalAttempts,
+          retryDelaysMs: webhookRetryDelaysMs,
+          baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
+          fetchFn,
+          logger: req.log,
+        });
+      } catch (webhookError) {
+        req.log?.error?.({ err: webhookError, transactionId }, 'Failed to dispatch outcome webhook');
+        webhookDelivery = {
+          delivered: false,
+          eventId: result.delivery?.event_id ?? null,
+        };
+      }
 
       if (isFormRequest) {
         return res.redirect(303, buildReturnUrlWithStatus(result.transaction));
@@ -685,7 +719,7 @@ export function createPaymentsRouter({
 
       return res.status(200).json({
         transaction: result.transaction,
-        webhookDelivery,
+        webhookDelivery: sanitizePublicWebhookDelivery(webhookDelivery, result.delivery?.event_id ?? null),
       });
     } catch (error) {
       return next(error);
@@ -720,6 +754,7 @@ export function createPaymentsRouter({
       const webhookDelivery = await dispatchOutcomeWebhook({
         store,
         delivery: result.delivery,
+        alreadyProcessed: result.alreadyProcessed,
         webhookUrl,
         webhookSecret,
         requestId: req.id,
@@ -728,6 +763,7 @@ export function createPaymentsRouter({
         retryDelaysMs: webhookRetryDelaysMs,
         baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
         fetchFn,
+        logger: req.log,
       });
 
       return res.status(200).json({

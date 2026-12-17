@@ -48,10 +48,15 @@ export async function deliverWebhookWithRetry({
   maxNextRetryDelayMs = DEFAULT_MAX_NEXT_RETRY_DELAY_MS,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   fetchFn = globalThis.fetch,
+  logger = undefined,
 }) {
   const startingAttempts = Number(delivery.attempts) || 0;
 
   if (!webhookSecret) {
+    logger?.warn?.(
+      { deliveryId: delivery.id, eventId: delivery.event_id },
+      'Skipping webhook delivery: WEBHOOK_HMAC_SECRET is not configured',
+    );
     return {
       delivered: false,
       skipped: true,
@@ -64,6 +69,10 @@ export async function deliverWebhookWithRetry({
 
   const remainingBudget = Math.max(0, maxTotalAttempts - startingAttempts);
   if (remainingBudget === 0) {
+    logger?.error?.(
+      { deliveryId: delivery.id, eventId: delivery.event_id, attempts: startingAttempts },
+      'Webhook delivery exhausted max total attempts',
+    );
     return {
       delivered: false,
       exhausted: true,
@@ -114,17 +123,17 @@ export async function deliverWebhookWithRetry({
       });
 
       statusCode = response.status;
-      lastStatusCode = statusCode;
-
       if (response.ok) {
         delivered = true;
       } else {
         errorMessage = `Webhook target responded with HTTP ${statusCode}`;
       }
+      await response?.body?.cancel?.().catch(() => {});
     } catch (error) {
       errorMessage = error instanceof Error ? error.message : String(error);
     }
 
+    lastStatusCode = statusCode;
     lastError = errorMessage;
 
     if (delivered) {
@@ -157,6 +166,18 @@ export async function deliverWebhookWithRetry({
       delivered: false,
       nextRetryAt,
     });
+
+    if (exhausted) {
+      logger?.error?.(
+        { deliveryId: delivery.id, eventId: delivery.event_id, attempts: attemptNumber, statusCode, error: errorMessage },
+        'Webhook delivery exhausted max total attempts',
+      );
+    } else {
+      logger?.warn?.(
+        { deliveryId: delivery.id, eventId: delivery.event_id, attempts: attemptNumber, statusCode, error: errorMessage },
+        'Webhook delivery attempt failed',
+      );
+    }
 
     if (attemptIndex < attemptsInRun) {
       const delayMs = retryDelaysMs[attemptIndex - 1] ?? retryDelaysMs[retryDelaysMs.length - 1] ?? 0;
@@ -191,26 +212,44 @@ export async function retryPendingWebhooks({
   maxNextRetryDelayMs = DEFAULT_MAX_NEXT_RETRY_DELAY_MS,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   fetchFn = globalThis.fetch,
+  logger = undefined,
 }) {
   const pending = await store.listRetryableDeliveries({ limit, maxTotalAttempts });
   const results = [];
 
   for (const delivery of pending) {
-    const outcome = await deliverWebhookWithRetry({
-      store,
-      delivery,
-      targetUrl,
-      webhookSecret,
-      requestId,
-      maxAttempts,
-      maxTotalAttempts,
-      retryDelaysMs,
-      baseNextRetryDelayMs,
-      maxNextRetryDelayMs,
-      timeoutMs,
-      fetchFn,
-    });
-    results.push(outcome);
+    try {
+      const outcome = await deliverWebhookWithRetry({
+        store,
+        delivery,
+        targetUrl,
+        webhookSecret,
+        requestId,
+        maxAttempts,
+        maxTotalAttempts,
+        retryDelaysMs,
+        baseNextRetryDelayMs,
+        maxNextRetryDelayMs,
+        timeoutMs,
+        fetchFn,
+        logger,
+      });
+      results.push(outcome);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logger?.error?.(
+        { err: error, deliveryId: delivery.id, eventId: delivery.event_id },
+        'Unexpected error while retrying webhook delivery',
+      );
+      results.push({
+        delivered: false,
+        deliveryId: delivery.id,
+        eventId: delivery.event_id,
+        attempts: Number(delivery.attempts) || 0,
+        statusCode: null,
+        error: message,
+      });
+    }
   }
 
   return results;

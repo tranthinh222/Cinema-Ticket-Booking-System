@@ -131,9 +131,12 @@ describe('loadEnv', () => {
     expect(() => loadEnv({ PUBLIC_PAYMENT_URL: 'ftp://localhost:3001' })).toThrow(/PUBLIC_PAYMENT_URL/);
   });
 
-  it('rejects short or non-hex security keys when provided', () => {
+  it('rejects short or non-hex security keys and invalid webhook attempt caps', () => {
     expect(() => loadEnv({ WEBHOOK_HMAC_SECRET: 'short' })).toThrow(/WEBHOOK_HMAC_SECRET/);
     expect(() => loadEnv({ INTERNAL_API_KEY_HASH: 'short' })).toThrow(/INTERNAL_API_KEY_HASH/);
     expect(() => loadEnv({ INTERNAL_API_KEY_HASH: 'not-hex-digest-at-all' })).toThrow(/INTERNAL_API_KEY_HASH/);
+    expect(() => loadEnv({ WEBHOOK_MAX_ATTEMPTS: '5', WEBHOOK_MAX_TOTAL_ATTEMPTS: '3' })).toThrow(
+      /WEBHOOK_MAX_TOTAL_ATTEMPTS/,
+    );
   });
 });
