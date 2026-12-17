@@ -95,14 +95,38 @@ describe('pure ticket and combo pricing module', () => {
       expect(resolveDayType('2026-05-06T14:00:00+07:00', holidays)).toBe('weekday');
     });
 
-    it('rejects invalid calendar dates and non-date values', () => {
-      for (const badDate of ['2026-02-30', 'not-a-date', '', null, undefined, true, Number.NaN]) {
+    it('rejects invalid calendar dates, missing timezones, and non-date values', () => {
+      for (const badDate of [
+        '2026-02-30',
+        '2026-02-30T10:00:00Z',
+        '2026-04-30T23:30:00',
+        'not-a-date',
+        '',
+        null,
+        undefined,
+        true,
+        Number.NaN,
+      ]) {
         expect(() => toVietnamDateKey(badDate)).toThrowError(PricingError);
         try {
           toVietnamDateKey(badDate);
+          expect.unreachable('Should throw INVALID_SHOWTIME_DATE');
         } catch (error) {
           expect(error.code).toBe('INVALID_SHOWTIME_DATE');
         }
+      }
+    });
+
+    it('supports epoch ms timestamps and rejects invalid calendar dates inside Set holidays', () => {
+      const epochMs = Date.parse('2026-04-30T17:00:00Z');
+      expect(toVietnamDateKey(epochMs)).toBe('2026-05-01');
+      expect(resolveDayType(epochMs, ['2026-05-01'])).toBe('holiday');
+
+      try {
+        resolveDayType('2026-05-01', new Set(['2026-02-30']));
+        expect.unreachable('Should throw INVALID_SHOWTIME_DATE for invalid date inside Set');
+      } catch (error) {
+        expect(error.code).toBe('INVALID_SHOWTIME_DATE');
       }
     });
   });
@@ -110,7 +134,7 @@ describe('pure ticket and combo pricing module', () => {
   describe('resolveTicketUnitPrice', () => {
     const ticketPrices = buildSeedLikeTicketPrices();
 
-    it('prefers cinema-specific override over chain-wide default', () => {
+    it('prefers cinema-specific override over chain-wide default regardless of array order', () => {
       const cinema1Weekday = resolveTicketUnitPrice({
         cinemaId: 1,
         format: '2D',
@@ -119,6 +143,19 @@ describe('pure ticket and combo pricing module', () => {
         ticketPrices,
       });
       expect(cinema1Weekday).toMatchObject({
+        price: 60000,
+        source: 'cinema',
+        cinemaId: 1,
+      });
+
+      const cinemaOverrideFirst = resolveTicketUnitPrice({
+        cinemaId: 1,
+        format: '2D',
+        seatType: 'standard',
+        dayType: 'weekday',
+        ticketPrices: [...ticketPrices].reverse(),
+      });
+      expect(cinemaOverrideFirst).toMatchObject({
         price: 60000,
         source: 'cinema',
         cinemaId: 1,
@@ -170,18 +207,21 @@ describe('pure ticket and combo pricing module', () => {
 
       try {
         resolveTicketUnitPrice({ format: '2D', seatType: 'recliner', dayType: 'weekday', ticketPrices });
+        expect.unreachable();
       } catch (error) {
         expect(error.code).toBe('INVALID_SEAT_TYPE');
       }
 
       try {
         resolveTicketUnitPrice({ format: '2D', seatType: 'standard', dayType: 'funday', ticketPrices });
+        expect.unreachable();
       } catch (error) {
         expect(error.code).toBe('INVALID_DAY_TYPE');
       }
 
       try {
         resolveTicketUnitPrice({ format: '2D', seatType: 'standard', dayType: 'weekday', ticketPrices: [] });
+        expect.unreachable();
       } catch (error) {
         expect(error.code).toBe('TICKET_PRICE_NOT_FOUND');
       }
@@ -193,6 +233,7 @@ describe('pure ticket and combo pricing module', () => {
           dayType: 'weekday',
           ticketPrices: [{ cinema_id: null, format: '2D', seat_type: 'standard', day_type: 'weekday', price: -5000 }],
         });
+        expect.unreachable();
       } catch (error) {
         expect(error.code).toBe('INVALID_PRICE');
       }
@@ -226,13 +267,21 @@ describe('pure ticket and combo pricing module', () => {
       expect(result.items[2]).toMatchObject({ seatId: 12, unitPrice: 120000, priceSource: 'global', span: 2 });
     });
 
-    it('handles empty seats, explicit dayType override, and rejects duplicate seatIds', () => {
+    it('handles empty seats, explicit dayType override, null optional fields, and rejects duplicate seatIds', () => {
       const empty = calculateSeatsPricing({
         showtime: { cinemaId: 2, format: '3D', dayType: 'weekend' },
         seats: [],
         ticketPrices,
       });
       expect(empty).toEqual({ dayType: 'weekend', items: [], seatsAmount: 0 });
+
+      const nullOptionals = calculateSeatsPricing({
+        showtime: { cinemaId: null, format: '2D', dayType: null, startsAt: '2026-12-16T19:00:00+07:00' },
+        seats: [{ seatId: 20, seatType: 'couple', span: null }],
+        ticketPrices,
+      });
+      expect(nullOptionals.dayType).toBe('weekday');
+      expect(nullOptionals.items[0].span).toBe(2);
 
       try {
         calculateSeatsPricing({
@@ -257,6 +306,13 @@ describe('pure ticket and combo pricing module', () => {
         items: [],
         combosAmount: 0,
       });
+
+      const freeComboResult = calculateCombosPricing({
+        selections: [{ comboId: 99, quantity: 2 }],
+        combos: [{ id: 99, name: 'Free Promo Combo', price: 0, is_active: true }],
+      });
+      expect(freeComboResult.combosAmount).toBe(0);
+      expect(freeComboResult.items[0].lineTotal).toBe(0);
 
       const result = calculateCombosPricing({
         selections: [
@@ -317,6 +373,16 @@ describe('pure ticket and combo pricing module', () => {
         expect.unreachable();
       } catch (error) {
         expect(error.code).toBe('DUPLICATE_COMBO_ID');
+      }
+
+      try {
+        calculateCombosPricing({
+          selections: [{ comboId: 1, quantity: Number.MAX_SAFE_INTEGER }],
+          combos: SAMPLE_COMBOS,
+        });
+        expect.unreachable('Should throw AMOUNT_OVERFLOW');
+      } catch (error) {
+        expect(error.code).toBe('AMOUNT_OVERFLOW');
       }
     });
   });

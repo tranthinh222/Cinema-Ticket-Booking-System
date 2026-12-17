@@ -8,6 +8,8 @@ const SEAT_TYPE_SET = new Set(SEAT_TYPES);
 const DAY_TYPE_SET = new Set(DAY_TYPES);
 
 const DATE_ONLY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATE_PREFIX_PATTERN = /^(\d{4})-(\d{2})-(\d{2})(?:[T ]|$)/;
+const TIMEZONE_SUFFIX_PATTERN = /(?:Z|[+-]\d{2}:\d{2})$/i;
 
 const vietnamDateFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: PRICING_TIMEZONE,
@@ -77,6 +79,17 @@ export function toVietnamDateKey(value) {
       return trimmed;
     }
 
+    if (!TIMEZONE_SUFFIX_PATTERN.test(trimmed)) {
+      throw new PricingError('INVALID_SHOWTIME_DATE', 'Datetime string must include an explicit timezone offset', {
+        value,
+      });
+    }
+
+    const prefixMatch = ISO_DATE_PREFIX_PATTERN.exec(trimmed);
+    if (prefixMatch) {
+      assertValidCalendarDate(Number(prefixMatch[1]), Number(prefixMatch[2]), Number(prefixMatch[3]), value);
+    }
+
     const parsed = new Date(trimmed);
     if (Number.isNaN(parsed.getTime())) {
       throw new PricingError('INVALID_SHOWTIME_DATE', 'Invalid showtime or holiday date string', { value });
@@ -121,6 +134,11 @@ function formatDatePartsInVietnam(date) {
 /**
  * Normalizes holiday dates (strings, Dates, or DB rows with holiday_date/holidayDate)
  * into a Set of YYYY-MM-DD keys in Asia/Ho_Chi_Minh timezone.
+ *
+ * Note for PostgreSQL callers: `node-postgres` parses `DATE` columns (`holidays.holiday_date`)
+ * into local-midnight JS `Date` instances, which can shift across UTC+7 if the Node host
+ * runs in a timezone ahead of UTC+7. Select `holiday_date::text` or configure
+ * `pg.types.setTypeParser(1082, (v) => v)` when loading holidays from DB.
  */
 export function normalizeHolidayDates(holidays = []) {
   if (holidays === null || holidays === undefined) {
@@ -165,7 +183,16 @@ export function resolveDayType(startsAt, holidays = []) {
 
 function isNormalizedKeySet(set) {
   for (const item of set) {
-    if (typeof item !== 'string' || !DATE_ONLY_PATTERN.test(item)) {
+    if (typeof item !== 'string') {
+      return false;
+    }
+    const match = DATE_ONLY_PATTERN.exec(item);
+    if (!match) {
+      return false;
+    }
+    try {
+      assertValidCalendarDate(Number(match[1]), Number(match[2]), Number(match[3]), item);
+    } catch {
       return false;
     }
   }
@@ -278,7 +305,7 @@ export function calculateSeatsPricing({
   ticketPrices = [],
   holidays = [],
 } = {}) {
-  if (!showtime || typeof showtime !== 'object') {
+  if (!isPlainObject(showtime)) {
     throw new PricingError('INVALID_INPUT', 'showtime object is required');
   }
   if (!Array.isArray(seats)) {
@@ -292,7 +319,7 @@ export function calculateSeatsPricing({
   const format = showtime.format;
   const explicitDayType = showtime.dayType !== undefined ? showtime.dayType : showtime.day_type;
   const dayType =
-    explicitDayType !== undefined
+    explicitDayType !== undefined && explicitDayType !== null
       ? validateDayType(explicitDayType)
       : resolveDayType(showtime.startsAt !== undefined ? showtime.startsAt : showtime.starts_at, holidays);
 
@@ -308,7 +335,7 @@ export function calculateSeatsPricing({
   let seatsAmount = 0;
 
   for (const seat of seats) {
-    if (!seat || typeof seat !== 'object') {
+    if (!isPlainObject(seat)) {
       throw new PricingError('INVALID_INPUT', 'Each seat entry must be an object');
     }
 
@@ -334,9 +361,16 @@ export function calculateSeatsPricing({
 
     const rowLabel = seat.rowLabel !== undefined ? seat.rowLabel : (seat.row_label ?? null);
     const columnNumber = seat.columnNumber !== undefined ? seat.columnNumber : (seat.column_number ?? null);
-    const span = seat.span !== undefined ? seat.span : (seatType === 'couple' ? 2 : 1);
+    const span = seat.span ?? (seatType === 'couple' ? 2 : 1);
 
-    seatsAmount += resolved.price;
+    const nextSeatsAmount = seatsAmount + resolved.price;
+    if (!isNonNegativeSafeInteger(nextSeatsAmount)) {
+      throw new PricingError('AMOUNT_OVERFLOW', 'Seats amount exceeds safe integer range', {
+        seatsAmount,
+        unitPrice: resolved.price,
+      });
+    }
+    seatsAmount = nextSeatsAmount;
     items.push({
       seatId,
       seatType,
@@ -390,7 +424,7 @@ export function calculateCombosPricing({
   let combosAmount = 0;
 
   for (const selection of selections) {
-    if (!selection || typeof selection !== 'object') {
+    if (!isPlainObject(selection)) {
       throw new PricingError('INVALID_INPUT', 'Each combo selection must be an object');
     }
 
@@ -430,7 +464,21 @@ export function calculateCombosPricing({
     }
 
     const lineTotal = combo.price * quantity;
-    combosAmount += lineTotal;
+    if (!isNonNegativeSafeInteger(lineTotal)) {
+      throw new PricingError('AMOUNT_OVERFLOW', 'Combo line total exceeds safe integer range', {
+        comboId,
+        price: combo.price,
+        quantity,
+      });
+    }
+    const nextCombosAmount = combosAmount + lineTotal;
+    if (!isNonNegativeSafeInteger(nextCombosAmount)) {
+      throw new PricingError('AMOUNT_OVERFLOW', 'Combos amount exceeds safe integer range', {
+        combosAmount,
+        lineTotal,
+      });
+    }
+    combosAmount = nextCombosAmount;
     items.push({
       comboId,
       name: combo.name ?? null,
@@ -474,6 +522,13 @@ export function calculateBookingPricing({
 
   const seatsAmount = seatResult.seatsAmount;
   const combosAmount = comboResult.combosAmount;
+  const totalAmount = seatsAmount + combosAmount;
+  if (!isNonNegativeSafeInteger(totalAmount)) {
+    throw new PricingError('AMOUNT_OVERFLOW', 'Total booking amount exceeds safe integer range', {
+      seatsAmount,
+      combosAmount,
+    });
+  }
 
   return {
     dayType: seatResult.dayType,
@@ -481,6 +536,6 @@ export function calculateBookingPricing({
     combos: comboResult.items,
     seatsAmount,
     combosAmount,
-    totalAmount: seatsAmount + combosAmount,
+    totalAmount,
   };
 }
