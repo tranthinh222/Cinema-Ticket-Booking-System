@@ -8,12 +8,35 @@ import {
   useLocation,
   useNavigation,
 } from "react-router";
+import { adminAreaRoles, adminPath } from "@/app/admin-navigation";
+import { Button } from "@/components/ui/button";
+import { useAuth } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 const navigationLinks = [
   ["/", "Trang chủ"],
   ["/movies", "Phim"],
 ];
+
+function AccountMenu() {
+  const { session, signOut } = useAuth();
+  if (!session) {
+    return (
+      <div className="flex gap-2">
+        <Button asChild variant="ghost"><Link to="/login">Đăng nhập</Link></Button>
+        <Button asChild><Link to="/register">Đăng ký</Link></Button>
+      </div>
+    );
+  }
+  const { full_name: name, role } = session.user;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <span className="max-w-40 truncate text-sm font-medium" title={name}>{name}</span>
+      {adminAreaRoles.includes(role) && <Button asChild variant="ghost"><Link to={adminPath}>Quản trị</Link></Button>}
+      <Button variant="outline" onClick={signOut}>Đăng xuất</Button>
+    </div>
+  );
+}
 
 export function CustomerLayout() {
   const navigation = useNavigation();
@@ -69,6 +92,7 @@ export function CustomerLayout() {
               </NavLink>
             ))}
           </nav>
+          <AccountMenu />
         </div>
       </header>
       <div

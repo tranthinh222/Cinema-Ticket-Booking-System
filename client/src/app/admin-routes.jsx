@@ -24,7 +24,7 @@ export const adminRoute = {
 	lazy: () => import("@/layouts/admin-layout"),
 	ErrorBoundary: RouteError,
 	HydrateFallback: LoadingPage,
-	// Roles describe the intended access for integration with the shared auth module.
+	// RequireRole in the admin layout enforces the roles of every matched route.
 	handle: { roles: adminAreaRoles },
 	children: [
 		{
