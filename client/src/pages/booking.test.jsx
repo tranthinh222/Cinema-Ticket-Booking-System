@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
+import { AuthProvider } from "@/auth/auth-provider";
 import { routes } from "@/app/routes";
 import { BookingProvider } from "@/features/booking/booking-provider";
 import { OrderSummary } from "@/components/booking/order-summary";
@@ -50,7 +51,9 @@ function renderBookingRoute(entry) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
     </QueryClientProvider>,
   );
 }
@@ -289,21 +292,23 @@ describe("booking flow UI (CTBS-98)", () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
-        <BookingProvider
-          initialState={{
-            step: "summary",
-            showtime: { id: 12, cinemaId: 1, format: "2D", startsAt: "2026-12-16T19:00:00+07:00" },
-            seats: [{ seatId: 1, seatType: "standard" }],
-            holdId: 5,
-            holdToken: "tok-123",
-            customer: { fullName: "Lê Minh", email: "minh@example.com", phone: "090.123.4567" },
-          }}
-          ticketPrices={SAMPLE_PRICES}
-          combos={SAMPLE_COMBOS}
-          onConfirmBooking={onConfirmBooking}
-        >
-          <OrderSummary mode="final" />
-        </BookingProvider>
+        <AuthProvider>
+          <BookingProvider
+            initialState={{
+              step: "summary",
+              showtime: { id: 12, cinemaId: 1, format: "2D", startsAt: "2026-12-16T19:00:00+07:00" },
+              seats: [{ seatId: 1, seatType: "standard" }],
+              holdId: 5,
+              holdToken: "tok-123",
+              customer: { fullName: "Lê Minh", email: "minh@example.com", phone: "090.123.4567" },
+            }}
+            ticketPrices={SAMPLE_PRICES}
+            combos={SAMPLE_COMBOS}
+            onConfirmBooking={onConfirmBooking}
+          >
+            <OrderSummary mode="final" />
+          </BookingProvider>
+        </AuthProvider>
       </QueryClientProvider>,
     );
 
