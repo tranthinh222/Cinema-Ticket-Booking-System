@@ -29,11 +29,18 @@ function parseAllowedOrigins(raw) {
 export function createApp({
   db,
   store = db ? createPaymentStore(db) : undefined,
+  webhookUrl = process.env.API_WEBHOOK_URL || 'http://localhost:3000/api/webhooks/payment',
+  webhookSecret = process.env.WEBHOOK_HMAC_SECRET,
   internalApiKeyHash = process.env.INTERNAL_API_KEY_HASH,
   publicBaseUrl = process.env.PUBLIC_PAYMENT_URL || 'http://localhost:3001',
   allowedReturnOrigins = parseAllowedOrigins(process.env.ALLOWED_RETURN_ORIGINS),
   checkoutTokenSecret,
   nodeEnv = process.env.NODE_ENV || 'development',
+  webhookMaxAttempts = Number(process.env.WEBHOOK_MAX_ATTEMPTS) || 3,
+  webhookMaxTotalAttempts = Number(process.env.WEBHOOK_MAX_TOTAL_ATTEMPTS) || 8,
+  webhookRetryDelaysMs,
+  webhookBaseNextRetryDelayMs,
+  fetchFn,
   logLevel = process.env.NODE_ENV === 'test' ? 'silent' : (process.env.LOG_LEVEL || 'info'),
 } = {}) {
   const app = express();
@@ -82,10 +89,17 @@ export function createApp({
     '/payments',
     createPaymentsRouter({
       store,
+      webhookUrl,
+      webhookSecret,
       internalApiKeyHash,
       publicBaseUrl,
       allowedReturnOrigins: resolvedAllowedOrigins,
       checkoutTokenSecret: resolvedCheckoutTokenSecret,
+      webhookMaxAttempts,
+      webhookMaxTotalAttempts,
+      webhookRetryDelaysMs,
+      webhookBaseNextRetryDelayMs,
+      fetchFn,
     }),
   );
 

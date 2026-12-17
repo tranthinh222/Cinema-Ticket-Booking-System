@@ -143,7 +143,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     }
     await migration.up(trx);
 
-    // Exercise createPaymentStore against real PostgreSQL payment_transactions
+    // Exercise createPaymentStore against real PostgreSQL tables
     const store = createPaymentStore(trx);
     const created = await store.createTransaction({
       bookingId: 101,
@@ -158,8 +158,22 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
       outcome: 'succeeded',
     });
     expect(outcome.transaction.status).toBe('succeeded');
+    expect(outcome.delivery.event_type).toBe('payment.succeeded');
+
+    const due = await store.listRetryableDeliveries({ limit: 10, maxTotalAttempts: 8 });
+    expect(due.some((item) => item.id === outcome.delivery.id)).toBe(true);
+
+    const delivered = await store.updateDeliveryAttempt({
+      deliveryId: outcome.delivery.id,
+      attempts: 1,
+      statusCode: 200,
+      delivered: true,
+      nextRetryAt: null,
+    });
+    expect(delivered.delivered_at).toBeTruthy();
 
     const refunded = await store.recordRefund({ transactionId: created.transaction.id });
     expect(refunded.transaction.status).toBe('refunded');
+    expect(refunded.delivery.event_type).toBe('payment.refunded');
   });
 });

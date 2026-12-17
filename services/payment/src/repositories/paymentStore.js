@@ -1,5 +1,40 @@
+function buildEventId(transactionId, eventType) {
+  return `evt-txn-${transactionId}-${eventType}`;
+}
+
+function buildWebhookPayload(transaction, eventId, eventType) {
+  return {
+    event_id: eventId,
+    type: eventType,
+    transaction_id: transaction.id,
+    booking_id: transaction.booking_id,
+    amount: transaction.amount,
+    status: transaction.status,
+    paid_at: transaction.paid_at,
+    refunded_at: transaction.refunded_at,
+  };
+}
+
+async function createOrGetDelivery(trx, { transaction, eventId, eventType }) {
+  const payload = buildWebhookPayload(transaction, eventId, eventType);
+
+  await trx('webhook_deliveries')
+    .insert({
+      transaction_id: transaction.id,
+      event_id: eventId,
+      event_type: eventType,
+      payload,
+      attempts: 0,
+    })
+    .onConflict('event_id')
+    .ignore();
+
+  return trx('webhook_deliveries').where({ event_id: eventId }).first();
+}
+
 /**
- * Knex-backed repository for payment_transactions in cinema_payment.
+ * Knex-backed repository for cinema_payment ERD tables:
+ * payment_transactions and webhook_deliveries.
  */
 export function createPaymentStore(db) {
   return {
@@ -36,14 +71,18 @@ export function createPaymentStore(db) {
     },
 
     async recordPaymentOutcome({ transactionId, outcome }) {
+      const eventType = outcome === 'succeeded' ? 'payment.succeeded' : 'payment.failed';
+
       return db.transaction(async (trx) => {
         const transaction = await trx('payment_transactions').where({ id: transactionId }).forUpdate().first();
         if (!transaction) {
           return null;
         }
 
+        const eventId = buildEventId(transaction.id, eventType);
         if (transaction.status === outcome) {
-          return { transaction, alreadyProcessed: true };
+          const existingDelivery = await trx('webhook_deliveries').where({ event_id: eventId }).first();
+          return { transaction, delivery: existingDelivery ?? null, alreadyProcessed: true };
         }
 
         if (transaction.status !== 'pending') {
@@ -59,19 +98,24 @@ export function createPaymentStore(db) {
           })
           .returning('*');
 
-        return { transaction: updated, alreadyProcessed: false };
+        const delivery = await createOrGetDelivery(trx, { transaction: updated, eventId, eventType });
+        return { transaction: updated, delivery, alreadyProcessed: false };
       });
     },
 
     async recordRefund({ transactionId }) {
+      const eventType = 'payment.refunded';
+
       return db.transaction(async (trx) => {
         const transaction = await trx('payment_transactions').where({ id: transactionId }).forUpdate().first();
         if (!transaction) {
           return null;
         }
 
+        const eventId = buildEventId(transaction.id, eventType);
         if (transaction.status === 'refunded') {
-          return { transaction, alreadyProcessed: true };
+          const existingDelivery = await trx('webhook_deliveries').where({ event_id: eventId }).first();
+          return { transaction, delivery: existingDelivery ?? null, alreadyProcessed: true };
         }
 
         if (transaction.status !== 'succeeded') {
@@ -87,8 +131,34 @@ export function createPaymentStore(db) {
           })
           .returning('*');
 
-        return { transaction: updated, alreadyProcessed: false };
+        const delivery = await createOrGetDelivery(trx, { transaction: updated, eventId, eventType });
+        return { transaction: updated, delivery, alreadyProcessed: false };
       });
+    },
+
+    async updateDeliveryAttempt({ deliveryId, attempts, statusCode, delivered, nextRetryAt }) {
+      const [updated] = await db('webhook_deliveries')
+        .where({ id: deliveryId })
+        .update({
+          attempts,
+          last_status_code: statusCode,
+          delivered_at: delivered ? db.fn.now() : null,
+          next_retry_at: delivered ? null : nextRetryAt,
+        })
+        .returning('*');
+
+      return updated;
+    },
+
+    async listRetryableDeliveries({ limit = 20, maxTotalAttempts = 8 } = {}) {
+      return db('webhook_deliveries')
+        .whereNull('delivered_at')
+        .andWhere('attempts', '<', maxTotalAttempts)
+        .andWhere((qb) => {
+          qb.whereNull('next_retry_at').orWhere('next_retry_at', '<=', db.fn.now());
+        })
+        .orderBy('created_at', 'asc')
+        .limit(limit);
     },
   };
 }
