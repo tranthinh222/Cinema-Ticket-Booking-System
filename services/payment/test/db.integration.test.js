@@ -51,7 +51,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     const transactions = await trx('payment_transactions').orderBy('id');
     const deliveries = await trx('webhook_deliveries').orderBy('id');
     expect(transactions).toHaveLength(3);
-    expect(deliveries).toHaveLength(3);
+    expect(deliveries).toHaveLength(2);
 
     const succeeded = transactions.find((row) => row.status === 'succeeded');
     expect(succeeded).toBeTruthy();
@@ -74,17 +74,6 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
           amount: 50000,
           status: 'succeeded',
           idempotency_key: 'missing-paid-at',
-          return_url: 'http://localhost:5173/return',
-        }),
-      '23514',
-    );
-    await expectPgError(
-      (sp) =>
-        sp('payment_transactions').insert({
-          booking_id: 99,
-          amount: 50000,
-          status: 'refunded',
-          idempotency_key: 'missing-refunded-at',
           return_url: 'http://localhost:5173/return',
         }),
       '23514',
@@ -195,8 +184,5 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     expect(afterDelivered.delivered_at).toBeTruthy();
     expect(afterDelivered.attempts).toBe(2);
 
-    const refunded = await store.recordRefund({ transactionId: created.transaction.id });
-    expect(refunded.transaction.status).toBe('refunded');
-    expect(refunded.delivery.event_type).toBe('payment.refunded');
   });
 });

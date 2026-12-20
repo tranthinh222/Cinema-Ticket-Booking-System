@@ -1,6 +1,5 @@
 import { RequireRole } from "@/auth/require-role";
 import { useAuth } from "@/lib/session";
-import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import {
 	Outlet,
@@ -54,6 +53,7 @@ function AdminLayout() {
 				collapsed={collapsed}
 				mobileOpen={mobileOpen}
 				mobileToggleRef={mobileToggleRef}
+				onSignOut={signOut}
 				onToggleSidebar={() => setCollapsed((current) => !current)}
 				onToggleMobile={() => setMobileMenuLocation(mobileOpen ? null : location)}
 			/>
@@ -68,7 +68,6 @@ function AdminLayout() {
 				>
 					<div className="mx-auto max-w-6xl">
 						<AdminBreadcrumb />
-						<Button variant="ghost" onClick={signOut}>Đăng xuất</Button>
 						<Outlet />
 					</div>
 				</main>

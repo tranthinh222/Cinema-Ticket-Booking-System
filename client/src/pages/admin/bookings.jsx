@@ -12,7 +12,6 @@ const statuses = {
   confirmed: "Đã xác nhận",
   cancelled: "Đã hủy",
   expired: "Hết hạn",
-  refunded: "Đã hoàn tiền",
 };
 const initialQuery = { code: "", status: "", cinema: "", page: 1, pageSize: 20 };
 const field = "h-11 w-full rounded-lg border border-input bg-background px-3";

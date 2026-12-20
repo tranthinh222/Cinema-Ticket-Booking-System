@@ -12,7 +12,7 @@
 const DEMO_CINEMA_SLUG = 'cinema-demo-sao-mai';
 const DEMO_BOOKING_CONFIRMED_CODE = 'DEMOBK01';
 const DEMO_BOOKING_PENDING_CODE = 'DEMOBK02';
-const DEMO_BOOKING_REFUNDED_CODE = 'DEMOBK03';
+const DEMO_BOOKING_CANCELLED_CODE = 'DEMOBK03';
 const DEMO_SEAT_PRICE = 65000;
 
 async function ensureDemoShowtime(trx) {
@@ -99,7 +99,7 @@ async function ensureDemoShowtime(trx) {
 
 export async function seed(knex) {
   await knex.transaction(async (trx) => {
-    const demoCodes = [DEMO_BOOKING_CONFIRMED_CODE, DEMO_BOOKING_PENDING_CODE, DEMO_BOOKING_REFUNDED_CODE];
+    const demoCodes = [DEMO_BOOKING_CONFIRMED_CODE, DEMO_BOOKING_PENDING_CODE, DEMO_BOOKING_CANCELLED_CODE];
     const existingRows = await trx('bookings').whereIn('code', demoCodes).select('code');
     const existingCodes = new Set(existingRows.map((row) => row.code));
 
@@ -273,31 +273,31 @@ export async function seed(knex) {
         .update({ status: 'held', hold_id: pendingHold.id, updated_at: now });
     }
 
-    // 3. Refunded customer booking (1 released seat + cancelled ticket + succeeded/refunded payment_events)
-    if (!existingCodes.has(DEMO_BOOKING_REFUNDED_CODE)) {
+    // 3. Cancelled paid booking (1 released seat + cancelled ticket + successful payment event)
+    if (!existingCodes.has(DEMO_BOOKING_CANCELLED_CODE)) {
       await trx('seat_holds')
         .insert({
           showtime_id: showtime.id,
           user_id: customer?.id ?? null,
-          token_hash: 'demo-hold-refunded-003',
+          token_hash: 'demo-hold-cancelled-003',
           expires_at: holdExpiresAt,
           released_at: now,
         })
         .onConflict('token_hash')
         .ignore();
 
-      const refundedHold = await trx('seat_holds').where({ token_hash: 'demo-hold-refunded-003' }).first('id');
+      const cancelledHold = await trx('seat_holds').where({ token_hash: 'demo-hold-cancelled-003' }).first('id');
 
-      const [refundedBooking] = await trx('bookings')
+      const [cancelledBooking] = await trx('bookings')
         .insert({
-          code: DEMO_BOOKING_REFUNDED_CODE,
+          code: DEMO_BOOKING_CANCELLED_CODE,
           user_id: customer?.id ?? null,
           showtime_id: showtime.id,
-          hold_id: refundedHold.id,
+          hold_id: cancelledHold.id,
           customer_name: customer?.full_name ?? 'Khách hàng mẫu',
           customer_email: customer?.email ?? 'customer@cinema.local',
           customer_phone: customer?.phone ?? '0900000001',
-          status: 'refunded',
+          status: 'cancelled',
           seats_amount: DEMO_SEAT_PRICE,
           combos_amount: 0,
           total_amount: DEMO_SEAT_PRICE,
@@ -305,13 +305,12 @@ export async function seed(knex) {
           payment_amount: DEMO_SEAT_PRICE,
           confirmed_at: paidAt,
           cancelled_at: now,
-          refunded_at: now,
           cancel_reason: 'Khách yêu cầu hủy vé mẫu',
         })
         .returning('id');
 
       await trx('booking_seats').insert({
-        booking_id: refundedBooking.id,
+        booking_id: cancelledBooking.id,
         showtime_id: showtime.id,
         seat_id: seats[3].seat_id,
         seat_type: seats[3].seat_type,
@@ -319,7 +318,7 @@ export async function seed(knex) {
       });
 
       await trx('tickets').insert({
-        booking_id: refundedBooking.id,
+        booking_id: cancelledBooking.id,
         showtime_id: showtime.id,
         seat_id: seats[3].seat_id,
         status: 'cancelled',
@@ -328,26 +327,15 @@ export async function seed(knex) {
         checked_in_by: null,
       });
 
-      await trx('payment_events').insert([
-        {
-          event_id: 'demo-evt-payment-003-succeeded',
-          booking_id: refundedBooking.id,
-          payment_transaction_id: 3,
-          amount: DEMO_SEAT_PRICE,
-          type: 'payment.succeeded',
-          outcome: 'applied',
-          received_at: paidAt,
-        },
-        {
-          event_id: 'demo-evt-payment-003-refunded',
-          booking_id: refundedBooking.id,
-          payment_transaction_id: 3,
-          amount: DEMO_SEAT_PRICE,
-          type: 'payment.refunded',
-          outcome: 'applied',
-          received_at: now,
-        },
-      ]);
+      await trx('payment_events').insert({
+        event_id: 'demo-evt-payment-003-succeeded',
+        booking_id: cancelledBooking.id,
+        payment_transaction_id: 3,
+        amount: DEMO_SEAT_PRICE,
+        type: 'payment.succeeded',
+        outcome: 'applied',
+        received_at: paidAt,
+      });
     }
   });
 }

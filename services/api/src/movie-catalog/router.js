@@ -33,9 +33,11 @@ function respond(handler) {
 			await handler(req, res);
 		} catch (error) {
 			if (error.code === "23505") {
+				const field = error.constraint === "genres_name_key" ? "name"
+					: error.constraint === "genres_slug_key" ? "slug" : null;
 				return res
 					.status(409)
-					.json({ error: "Tên hoặc slug đã tồn tại." });
+					.json({ error: "Tên hoặc slug đã tồn tại.", ...(field && { field }) });
 			}
 			if (error.code === "23503") {
 				return res

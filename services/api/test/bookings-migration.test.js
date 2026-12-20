@@ -13,7 +13,7 @@ describe('bookings, booking_seats, booking_combos, tickets, and payment_events m
 
     assert.equal(calls.length, 1);
     const [sql] = calls;
-    assert.match(sql, /CREATE TYPE booking_status AS ENUM \('pending', 'confirmed', 'cancelled', 'expired', 'refunded'\)/);
+    assert.match(sql, /CREATE TYPE booking_status AS ENUM \('pending', 'confirmed', 'cancelled', 'expired'\)/);
     assert.match(sql, /CREATE TYPE ticket_status AS ENUM \('active', 'cancelled'\)/);
     assert.match(sql, /CREATE TYPE payment_event_outcome AS ENUM \('applied', 'ignored'\)/);
     assert.match(sql, /CREATE TABLE bookings/);

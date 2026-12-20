@@ -181,27 +181,26 @@ export function createMovieCatalogStore(db) {
 				.update({ deleted_at: db.fn.now(), updated_at: db.fn.now() });
 		},
 
-		async listGenres({ page, limit, q }) {
-			const query = db("genres");
-			if (q) query.whereILike("name", `%${escapeLike(q)}%`);
-			const { total } = await query
-				.clone()
-				.count({ total: "id" })
-				.first();
-			const rows = await query
-				.clone()
-				.select("id", "name", "slug")
-				.orderBy("name")
-				.orderBy("id")
-				.limit(limit)
-				.offset((page - 1) * limit);
+		async listGenres({ page, limit, q, order = "asc" }) {
+			const normalize = (value) => value.toLowerCase().normalize("NFD")
+				.replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d");
+			const collator = new Intl.Collator("vi", { sensitivity: "base" });
+			const all = await db("genres as g")
+				.leftJoin("movie_genres as mg", "mg.genre_id", "g.id")
+				.select("g.id", "g.name", "g.slug")
+				.count({ movie_count: "mg.movie_id" })
+				.groupBy("g.id");
+			const filtered = all.filter((row) => !q || normalize(row.name).includes(normalize(q)));
+			filtered.sort((a, b) => (collator.compare(a.name, b.name) || a.id - b.id) * (order === "desc" ? -1 : 1));
+			const rows = filtered.slice((page - 1) * limit, page * limit)
+				.map((row) => ({ ...row, movie_count: Number(row.movie_count) }));
 			return {
 				data: rows,
 				pagination: {
 					page,
 					limit,
-					total: Number(total),
-					totalPages: Math.ceil(Number(total) / limit),
+					total: filtered.length,
+					totalPages: Math.ceil(filtered.length / limit),
 				},
 			};
 		},

@@ -1,11 +1,11 @@
 // Booking, seat, combo, ticket, and payment_events tables in cinema_api.
-// Matches the project DBML specification exactly.
+// Booking data model used by cancellation, sales reporting, and ticket checks.
 // Depends on showtimes / seat_holds / showtime_seats (20261205000000, 20261205000100),
 // users (20261204000000), and combos (20261203000100).
 
 export async function up(knex) {
   await knex.raw(`
-    CREATE TYPE booking_status AS ENUM ('pending', 'confirmed', 'cancelled', 'expired', 'refunded');
+    CREATE TYPE booking_status AS ENUM ('pending', 'confirmed', 'cancelled', 'expired');
     CREATE TYPE ticket_status AS ENUM ('active', 'cancelled');
     CREATE TYPE payment_event_outcome AS ENUM ('applied', 'ignored');
 
@@ -26,13 +26,11 @@ export async function up(knex) {
       payment_amount integer,
       confirmed_at timestamptz,
       cancelled_at timestamptz,
-      refunded_at timestamptz,
       cancel_reason text,
       created_at timestamptz NOT NULL DEFAULT now(),
       updated_at timestamptz NOT NULL DEFAULT now(),
       UNIQUE (id, showtime_id),
-      CONSTRAINT bookings_confirmed_at_when_confirmed CHECK (status <> 'confirmed' OR confirmed_at IS NOT NULL),
-      CONSTRAINT bookings_refunded_at_when_refunded CHECK ((status = 'refunded') = (refunded_at IS NOT NULL))
+      CONSTRAINT bookings_confirmed_at_when_confirmed CHECK (status <> 'confirmed' OR confirmed_at IS NOT NULL)
     );
 
     COMMENT ON COLUMN bookings.user_id IS 'Null for guest checkout; populated for signed-in customers';

@@ -66,6 +66,6 @@ Internal endpoint for other services. Requires the shared secret in the `X-API-K
 | `verify_email` | `fullName`, `verifyUrl`, optional `expiresInHours` (default 24) |
 | `reset_password` | `fullName`, `resetUrl`, optional `expiresInMinutes` (default 30) |
 | `e_ticket` | `customerName`, `bookingCode`, `movieTitle`, `cinemaName`, `roomName`, `startsAt` (ISO 8601 with offset), `seats[]`, `totalAmount` (VND), optional `manageUrl` |
-| `booking_cancelled` | `customerName`, `bookingCode`, `movieTitle`, `startsAt`, `refundAmount` |
+| `booking_cancelled` | `customerName`, `bookingCode`, `movieTitle`, `startsAt` |
 
 Templates live in `src/templates/`. All values are HTML-escaped and links must be `http(s)`.

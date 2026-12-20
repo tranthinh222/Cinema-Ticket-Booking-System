@@ -29,7 +29,6 @@ npm test -w @cinema/payment        # Run unit tests (Vitest)
 - `POST /payments` *(internal `x-api-key`)* — Creates (or idempotently replays) a pending `payment_transactions` row for `{ bookingId, amount, idempotencyKey, returnUrl }` and returns `{ transaction, checkoutUrl }`.
 - `GET /payments/:id` — Returns transaction JSON, or an HTML mock checkout page when `Accept: text/html`.
 - `POST /payments/:id/complete` — Records `succeeded` or `failed`, logs to `webhook_deliveries`, delivers an HMAC-signed webhook with retries, and redirects `303` to `return_url` for form submissions.
-- `POST /payments/:id/refund` *(internal `x-api-key`)* — Marks a `succeeded` transaction as `refunded` and delivers a signed `payment.refunded` webhook.
 - `POST /payments/webhooks/retry` *(internal `x-api-key`)* — Retries due undelivered `webhook_deliveries` rows below `WEBHOOK_MAX_TOTAL_ATTEMPTS`.
 
 ## Background Retry Worker

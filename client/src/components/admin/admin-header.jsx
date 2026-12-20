@@ -1,6 +1,7 @@
 import {
 	Clapperboard,
 	ExternalLink,
+	LogOut,
 	Menu,
 	PanelLeftClose,
 	PanelLeftOpen,
@@ -16,6 +17,7 @@ export function AdminHeader({
 	mobileToggleRef,
 	onToggleSidebar,
 	onToggleMobile,
+	onSignOut,
 }) {
 	const desktopLabel = collapsed ? "Mở rộng thanh bên" : "Thu gọn thanh bên";
 	const mobileLabel = mobileOpen ? "Đóng menu quản trị" : "Mở menu quản trị";
@@ -65,12 +67,16 @@ export function AdminHeader({
 					</span>
 				</Link>
 			</div>
-			<Button asChild variant="outline">
-				<Link to="/">
-					<ExternalLink aria-hidden="true" />
-					<span>Trang khách</span>
-				</Link>
-			</Button>
+			<div className="flex items-center gap-1 sm:gap-2">
+				<Button asChild variant="outline">
+					<Link to="/">
+						<ExternalLink aria-hidden="true" />
+						<span className="hidden sm:inline">Trang khách</span>
+						<span className="sr-only sm:hidden">Trang khách</span>
+					</Link>
+				</Button>
+				<Button type="button" variant="ghost" onClick={onSignOut} aria-label="Đăng xuất" title="Đăng xuất"><LogOut aria-hidden="true" /><span className="hidden sm:inline">Đăng xuất</span></Button>
+			</div>
 		</header>
 	);
 }
