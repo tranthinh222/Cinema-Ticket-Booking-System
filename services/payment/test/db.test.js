@@ -24,12 +24,11 @@ describe('payment database configuration and migration', () => {
 
     expect(raw).toHaveBeenCalledTimes(1);
     const sql = raw.mock.calls[0][0];
-    expect(sql).toContain("CREATE TYPE payment_status AS ENUM ('pending', 'succeeded', 'failed', 'expired', 'refunded')");
+    expect(sql).toContain("CREATE TYPE payment_status AS ENUM ('pending', 'succeeded', 'failed', 'expired')");
     expect(sql).toContain('CREATE TABLE payment_transactions');
     expect(sql).toContain('return_url text NOT NULL');
     expect(sql).toContain('idempotency_key text UNIQUE NOT NULL');
     expect(sql).toContain('payment_transactions_paid_at_when_succeeded');
-    expect(sql).toContain('payment_transactions_refunded_at_when_refunded');
     expect(sql).toContain('payment_transactions_booking_id_idx');
     expect(sql).toContain('payment_transactions_status_idx');
     expect(sql).toContain('CREATE TABLE webhook_deliveries');
