@@ -81,6 +81,25 @@ test(
 			);
 			assert.equal(genres.data.pagination.total, 1);
 			assert.equal(genres.data.data[0].id, genre.id);
+			const sortPrefix = `Sort ${token}`;
+			const alphaGenre = (await request("/genres", "POST", {
+				name: `${sortPrefix} Alpha`, slug: `${token}-sort-alpha`,
+			})).data;
+			const zuluGenre = (await request("/genres", "POST", {
+				name: `${sortPrefix} Zulu`, slug: `${token}-sort-zulu`,
+			})).data;
+			for (const [name, slug] of [["Hoạt hình", "hoat-hinh"], ["Hài", "hai"], ["Hành động", "hanh-dong"], ["Hình sự", "hinh-su"]]) {
+				await request("/genres", "POST", { name: `${sortPrefix} ${name}`, slug: `${token}-${slug}` });
+			}
+			const sortQuery = `q=${encodeURIComponent(sortPrefix)}&limit=1`;
+			assert.equal((await request(`/genres?${sortQuery}&order=asc`)).data.data[0].id, alphaGenre.id);
+			const descending = await request(`/genres?${sortQuery}&order=desc`);
+			assert.equal(descending.data.data[0].id, zuluGenre.id);
+			assert.equal(descending.data.pagination.totalPages, 6);
+			const vietnameseOrder = (await request(`/genres?q=${encodeURIComponent(sortPrefix)}&limit=10`)).data.data.map(({ name }) => name.slice(sortPrefix.length + 1));
+			assert.deepEqual(vietnameseOrder, ["Alpha", "Hài", "Hành động", "Hình sự", "Hoạt hình", "Zulu"]);
+			assert.equal((await request(`/genres?q=${encodeURIComponent(`${sortPrefix} hanh dong`)}`)).data.pagination.total, 1);
+			assert.equal((await request("/genres?order=invalid")).status, 400);
 			const movieInput = {
 				title: `Phim ${token}`,
 				slug: token,
@@ -111,6 +130,7 @@ test(
 			const created = await request("/movies", "POST", movieInput);
 			assert.equal(created.status, 201);
 			assert.equal(created.data.genres[0].id, genre.id);
+			assert.equal((await request(`/genres?q=${encodeURIComponent(token)}&limit=100`)).data.data.find((row) => row.id === genre.id).movie_count, 1);
 			assert.equal(created.data.release_date, "2026-12-10");
 
 			const list = await request(
