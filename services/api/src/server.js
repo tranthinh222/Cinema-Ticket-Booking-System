@@ -1,8 +1,9 @@
 import 'dotenv/config';
-import { getAuthConfig } from './config/env.js';
+import { getAuthConfig, getNotificationConfig } from './config/env.js';
 
 // Validate the environment before serving any request (spec 3.5).
 getAuthConfig();
+getNotificationConfig();
 
 const { default: app } = await import('./app.js');
 const PORT = process.env.PORT || 3000;

@@ -26,7 +26,7 @@ npm run seed:run -w @cinema/api
 npm run dev -w @cinema/api
 ```
 
-Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
+Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes and `NOTIFICATION_API_KEY` to the key used by the notification service. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
 
 `npm run dev -w @cinema/api` watches source files. For a non-watching process, use `npm start -w @cinema/api`. Database creation is handled by the Compose PostgreSQL initialization script on a new volume; the migration command creates tables in an existing database, not the database itself.
 
@@ -36,9 +36,12 @@ Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` 
 curl http://localhost:3000/api/health
 curl 'http://localhost:3000/api/movies?limit=5'
 curl 'http://localhost:3000/api/movies/autocomplete?q=phim'
+curl 'http://localhost:3000/api/movies/hanh-trinh-bat-hao/share'
 ```
 
 `GET /api/health` returns `{"status":"ok"}` to confirm the server responds; it does not query PostgreSQL. The movie list responds with `data` and `pagination`. Movie and genre reads are public; POST/PATCH/DELETE require an admin access token. See [movie catalog API](docs/movie-catalog-api.md) for query parameters, payloads and error codes.
+
+The movie share endpoint returns HTML with Open Graph metadata. Set `CLIENT_ORIGIN` in `services/api/.env` to the public client URL so links from that page open the correct site.
 
 The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It currently covers the registered auth, cinema setup and sales catalog operations; movie/genre endpoints are documented in the separate movie catalog guide above.
 
