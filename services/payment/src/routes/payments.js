@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireInternalApiKey } from '../middlewares/internalAuth.js';
+import { deliverWebhookWithRetry, retryPendingWebhooks } from '../services/webhookService.js';
 
 const PG_INT4_MAX = 2_147_483_647;
 
@@ -61,6 +62,10 @@ function verifyCheckoutToken(providedToken, transaction, secret) {
   const b = Buffer.from(expected, 'utf8');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
+
+const retryWebhooksSchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
 
 function parseTransactionId(rawId) {
   if (!/^\d+$/.test(String(rawId))) {
@@ -368,16 +373,77 @@ function sendValidationError(res, zodError) {
   });
 }
 
+async function dispatchOutcomeWebhook({
+  store,
+  delivery,
+  alreadyProcessed = false,
+  webhookUrl,
+  webhookSecret,
+  requestId,
+  maxAttempts,
+  maxTotalAttempts,
+  retryDelaysMs,
+  baseNextRetryDelayMs,
+  fetchFn,
+  logger,
+}) {
+  if (!delivery) {
+    return null;
+  }
+
+  if (alreadyProcessed || delivery.delivered_at) {
+    return {
+      alreadyProcessed: true,
+      delivered: Boolean(delivery.delivered_at),
+      deliveryId: delivery.id,
+      eventId: delivery.event_id,
+      attempts: delivery.attempts,
+    };
+  }
+
+  return deliverWebhookWithRetry({
+    store,
+    delivery,
+    targetUrl: webhookUrl,
+    webhookSecret,
+    requestId,
+    maxAttempts,
+    maxTotalAttempts,
+    retryDelaysMs,
+    baseNextRetryDelayMs,
+    fetchFn,
+    logger,
+  });
+}
+
+function sanitizePublicWebhookDelivery(webhookDelivery, fallbackEventId = null) {
+  if (!webhookDelivery) {
+    return null;
+  }
+  return {
+    delivered: Boolean(webhookDelivery.delivered),
+    eventId: webhookDelivery.eventId ?? fallbackEventId,
+    ...(webhookDelivery.alreadyProcessed ? { alreadyProcessed: true } : {}),
+  };
+}
+
 /**
- * Payment routes for transaction creation (API key + idempotency),
- * mock checkout page, outcome completion, and internal refund.
+ * Payment routes matching the cinema_payment ERD:
+ * internal transaction creation/refund/webhook-retry and public mock checkout.
  */
 export function createPaymentsRouter({
   store,
+  webhookUrl,
+  webhookSecret,
   internalApiKeyHash,
   publicBaseUrl = 'http://localhost:3001',
   allowedReturnOrigins = ['http://localhost:5173'],
   checkoutTokenSecret = null,
+  webhookMaxAttempts = 3,
+  webhookMaxTotalAttempts = 8,
+  webhookRetryDelaysMs,
+  webhookBaseNextRetryDelayMs,
+  fetchFn,
 }) {
   const router = Router();
   const internalAuth = requireInternalApiKey(internalApiKeyHash);
@@ -461,6 +527,45 @@ export function createPaymentsRouter({
       return res.status(result.created ? 201 : 200).json({
         transaction: result.transaction,
         checkoutUrl,
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post('/webhooks/retry', internalAuth, async (req, res, next) => {
+    if (!requireStore(res)) return;
+    if (!webhookSecret) {
+      return res.status(503).json({
+        error: {
+          code: 'WEBHOOK_SECRET_NOT_CONFIGURED',
+          message: 'Webhook HMAC secret is not configured',
+        },
+      });
+    }
+    try {
+      const parsed = retryWebhooksSchema.safeParse(req.body || {});
+      if (!parsed.success) {
+        return sendValidationError(res, parsed.error);
+      }
+
+      const results = await retryPendingWebhooks({
+        store,
+        targetUrl: webhookUrl,
+        webhookSecret,
+        requestId: req.id,
+        limit: parsed.data.limit,
+        maxAttempts: webhookMaxAttempts,
+        maxTotalAttempts: webhookMaxTotalAttempts,
+        retryDelaysMs: webhookRetryDelaysMs,
+        baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
+        fetchFn,
+        logger: req.log,
+      });
+
+      return res.status(200).json({
+        retriedCount: results.length,
+        results,
       });
     } catch (error) {
       return next(error);
@@ -584,12 +689,37 @@ export function createPaymentsRouter({
         });
       }
 
+      let webhookDelivery = null;
+      try {
+        webhookDelivery = await dispatchOutcomeWebhook({
+          store,
+          delivery: result.delivery,
+          alreadyProcessed: result.alreadyProcessed,
+          webhookUrl,
+          webhookSecret,
+          requestId: req.id,
+          maxAttempts: webhookMaxAttempts,
+          maxTotalAttempts: webhookMaxTotalAttempts,
+          retryDelaysMs: webhookRetryDelaysMs,
+          baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
+          fetchFn,
+          logger: req.log,
+        });
+      } catch (webhookError) {
+        req.log?.error?.({ err: webhookError, transactionId }, 'Failed to dispatch outcome webhook');
+        webhookDelivery = {
+          delivered: false,
+          eventId: result.delivery?.event_id ?? null,
+        };
+      }
+
       if (isFormRequest) {
         return res.redirect(303, buildReturnUrlWithStatus(result.transaction));
       }
 
       return res.status(200).json({
         transaction: result.transaction,
+        webhookDelivery: sanitizePublicWebhookDelivery(webhookDelivery, result.delivery?.event_id ?? null),
       });
     } catch (error) {
       return next(error);
@@ -621,8 +751,24 @@ export function createPaymentsRouter({
         });
       }
 
+      const webhookDelivery = await dispatchOutcomeWebhook({
+        store,
+        delivery: result.delivery,
+        alreadyProcessed: result.alreadyProcessed,
+        webhookUrl,
+        webhookSecret,
+        requestId: req.id,
+        maxAttempts: webhookMaxAttempts,
+        maxTotalAttempts: webhookMaxTotalAttempts,
+        retryDelaysMs: webhookRetryDelaysMs,
+        baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
+        fetchFn,
+        logger: req.log,
+      });
+
       return res.status(200).json({
         transaction: result.transaction,
+        webhookDelivery,
       });
     } catch (error) {
       return next(error);

@@ -24,6 +24,10 @@ const envSchema = z.object({
   API_WEBHOOK_URL: httpUrlSchema.default('http://localhost:3000/api/webhooks/payment'),
   PUBLIC_PAYMENT_URL: httpUrlSchema.default('http://localhost:3001'),
   ALLOWED_RETURN_ORIGINS: z.string().default('http://localhost:5173'),
+  WEBHOOK_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
+  WEBHOOK_MAX_TOTAL_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(8),
+  WEBHOOK_RETRY_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
+  WEBHOOK_RETRY_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
 
   // Optional at skeleton stage; enforced when internal/webhook endpoints are enabled.
   INTERNAL_API_KEY_HASH: z
@@ -33,6 +37,9 @@ const envSchema = z.object({
     .optional(),
   WEBHOOK_HMAC_SECRET: z.string().min(16).optional(),
   INTERNAL_ED25519_PUBLIC_KEY: z.string().min(16).optional(),
+}).refine((data) => data.WEBHOOK_MAX_TOTAL_ATTEMPTS >= data.WEBHOOK_MAX_ATTEMPTS, {
+  path: ['WEBHOOK_MAX_TOTAL_ATTEMPTS'],
+  message: 'WEBHOOK_MAX_TOTAL_ATTEMPTS must be >= WEBHOOK_MAX_ATTEMPTS',
 });
 
 /**

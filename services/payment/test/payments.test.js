@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { hashApiKey } from '@cinema/shared/security';
+import { hashApiKey, verifyWebhookSignature } from '@cinema/shared/security';
 import { createApp } from '../src/app.js';
 
 const INTERNAL_API_KEY = 'internal-test-api-key-123456';
 const INTERNAL_API_KEY_HASH = hashApiKey(INTERNAL_API_KEY);
+const WEBHOOK_SECRET = 'webhook-hmac-secret-test-123456';
+const WEBHOOK_URL = 'http://api.local/api/webhooks/payment';
 
 function createMemoryPaymentStore() {
   let nextTransactionId = 1;
+  let nextDeliveryId = 1;
   const transactions = new Map();
+  const deliveries = new Map();
 
   return {
     transactions,
+    deliveries,
 
     async createTransaction({ bookingId, amount, idempotencyKey, returnUrl }) {
       for (const existing of transactions.values()) {
@@ -49,8 +54,12 @@ function createMemoryPaymentStore() {
       const transaction = transactions.get(transactionId);
       if (!transaction) return null;
 
+      const eventType = outcome === 'succeeded' ? 'payment.succeeded' : 'payment.failed';
+      const eventId = `evt-txn-${transaction.id}-${eventType}`;
+
       if (transaction.status === outcome) {
-        return { transaction, alreadyProcessed: true };
+        const existingDelivery = [...deliveries.values()].find((item) => item.event_id === eventId) ?? null;
+        return { transaction, delivery: existingDelivery, alreadyProcessed: true };
       }
 
       if (transaction.status !== 'pending') {
@@ -62,15 +71,42 @@ function createMemoryPaymentStore() {
       transaction.paid_at = outcome === 'succeeded' ? now : null;
       transaction.updated_at = now;
 
-      return { transaction, alreadyProcessed: false };
+      const delivery = {
+        id: nextDeliveryId++,
+        transaction_id: transaction.id,
+        event_id: eventId,
+        event_type: eventType,
+        payload: {
+          event_id: eventId,
+          type: eventType,
+          transaction_id: transaction.id,
+          booking_id: transaction.booking_id,
+          amount: transaction.amount,
+          status: transaction.status,
+          paid_at: transaction.paid_at,
+          refunded_at: transaction.refunded_at,
+        },
+        attempts: 0,
+        last_status_code: null,
+        next_retry_at: null,
+        delivered_at: null,
+        created_at: now,
+      };
+      deliveries.set(delivery.id, delivery);
+
+      return { transaction, delivery, alreadyProcessed: false };
     },
 
     async recordRefund({ transactionId }) {
       const transaction = transactions.get(transactionId);
       if (!transaction) return null;
 
+      const eventType = 'payment.refunded';
+      const eventId = `evt-txn-${transaction.id}-${eventType}`;
+
       if (transaction.status === 'refunded') {
-        return { transaction, alreadyProcessed: true };
+        const existingDelivery = [...deliveries.values()].find((item) => item.event_id === eventId) ?? null;
+        return { transaction, delivery: existingDelivery, alreadyProcessed: true };
       }
 
       if (transaction.status !== 'succeeded') {
@@ -82,7 +118,55 @@ function createMemoryPaymentStore() {
       transaction.refunded_at = now;
       transaction.updated_at = now;
 
-      return { transaction, alreadyProcessed: false };
+      const delivery = {
+        id: nextDeliveryId++,
+        transaction_id: transaction.id,
+        event_id: eventId,
+        event_type: eventType,
+        payload: {
+          event_id: eventId,
+          type: eventType,
+          transaction_id: transaction.id,
+          booking_id: transaction.booking_id,
+          amount: transaction.amount,
+          status: transaction.status,
+          paid_at: transaction.paid_at,
+          refunded_at: transaction.refunded_at,
+        },
+        attempts: 0,
+        last_status_code: null,
+        next_retry_at: null,
+        delivered_at: null,
+        created_at: now,
+      };
+      deliveries.set(delivery.id, delivery);
+
+      return { transaction, delivery, alreadyProcessed: false };
+    },
+
+    async updateDeliveryAttempt({ deliveryId, statusCode, delivered, nextRetryAt }) {
+      const delivery = deliveries.get(deliveryId);
+      if (!delivery) return null;
+      if (delivery.delivered_at) return delivery;
+      delivery.attempts += 1;
+      delivery.last_status_code = statusCode;
+      if (delivered) {
+        delivery.delivered_at = new Date().toISOString();
+      }
+      delivery.next_retry_at = delivered ? null : nextRetryAt?.toISOString() ?? null;
+      return delivery;
+    },
+
+    async listRetryableDeliveries({ limit = 20, maxTotalAttempts = 8 } = {}) {
+      const now = Date.now();
+      return [...deliveries.values()]
+        .filter(
+          (item) =>
+            item.delivered_at === null &&
+            item.attempts < maxTotalAttempts &&
+            (!item.next_retry_at || Date.parse(item.next_retry_at) <= now),
+        )
+        .slice(0, limit);
     },
   };
 }
@@ -100,7 +184,7 @@ async function startServer(app) {
   };
 }
 
-describe('payment transaction API and mock checkout', () => {
+describe('payment routes and HMAC webhook delivery', () => {
   const openServers = [];
 
   afterEach(async () => {
@@ -113,11 +197,24 @@ describe('payment transaction API and mock checkout', () => {
   async function bootPaymentServer({
     store = createMemoryPaymentStore(),
     internalApiKeyHash = INTERNAL_API_KEY_HASH,
+    webhookSecret = WEBHOOK_SECRET,
+    webhookMaxAttempts = 3,
+    webhookMaxTotalAttempts = 8,
+    webhookRetryDelaysMs = [0, 0, 0],
+    webhookBaseNextRetryDelayMs = 15_000,
+    fetchFn,
   } = {}) {
     const app = createApp({
       store,
+      webhookUrl: WEBHOOK_URL,
+      webhookSecret,
       internalApiKeyHash,
       publicBaseUrl: 'http://localhost:3001',
+      webhookMaxAttempts,
+      webhookMaxTotalAttempts,
+      webhookRetryDelaysMs,
+      webhookBaseNextRetryDelayMs,
+      fetchFn,
       logLevel: 'silent',
     });
     const server = await startServer(app);
@@ -336,8 +433,14 @@ describe('payment transaction API and mock checkout', () => {
     expect(html).toContain('value="failed"');
   });
 
-  it('completes payments idempotently, validates checkout token, rejects conflicts, and redirects forms', async () => {
-    const { server, store } = await bootPaymentServer();
+  it('completes payment, validates checkout token, signs webhook with HMAC-SHA256, and redirects forms', async () => {
+    const receivedWebhooks = [];
+    const fetchFn = async (url, init) => {
+      receivedWebhooks.push({ url, headers: init.headers, body: init.body });
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const { server, store } = await bootPaymentServer({ fetchFn });
     const firstCreate = await server.request('/payments', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
@@ -360,13 +463,20 @@ describe('payment transaction API and mock checkout', () => {
 
     const completeRes = await server.request('/payments/1/complete', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: {
+        'content-type': 'application/json',
+        'x-request-id': 'req-trace-payment-10',
+      },
       body: JSON.stringify({ outcome: 'succeeded', token: firstToken }),
     });
     expect(completeRes.status).toBe(200);
     const completeBody = await completeRes.json();
     expect(completeBody.transaction.status).toBe('succeeded');
     expect(completeBody.transaction.paid_at).toBeTruthy();
+    expect(completeBody.webhookDelivery).toEqual({
+      delivered: true,
+      eventId: 'evt-txn-1-payment.succeeded',
+    });
 
     // Completed HTML page renders return link back to return_url
     const doneHtml = await server.request(`/payments/1?token=${encodeURIComponent(firstToken)}`, {
@@ -374,14 +484,40 @@ describe('payment transaction API and mock checkout', () => {
     });
     expect(await doneHtml.text()).toContain('Quay lại trang đặt vé');
 
-    // Idempotent replay succeeds without modifying state.
+    expect(receivedWebhooks).toHaveLength(1);
+    const sent = receivedWebhooks[0];
+    expect(sent.url).toBe(WEBHOOK_URL);
+    expect(sent.headers['x-request-id']).toBe('req-trace-payment-10');
+    const verified = verifyWebhookSignature({
+      secret: WEBHOOK_SECRET,
+      signature: sent.headers['x-webhook-signature'],
+      timestamp: sent.headers['x-webhook-timestamp'],
+      eventId: sent.headers['x-webhook-id'],
+      body: sent.body,
+    });
+    expect(verified).toEqual({ valid: true });
+    expect(JSON.parse(sent.body)).toMatchObject({
+      event_id: 'evt-txn-1-payment.succeeded',
+      type: 'payment.succeeded',
+      transaction_id: 1,
+      booking_id: 10,
+      amount: 130000,
+      status: 'succeeded',
+    });
+
+    // Idempotent replay does not resend an already-delivered webhook.
     const replayRes = await server.request('/payments/1/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ outcome: 'succeeded', token: firstToken }),
     });
     expect(replayRes.status).toBe(200);
-    expect((await replayRes.json()).transaction.status).toBe('succeeded');
+    expect((await replayRes.json()).webhookDelivery).toEqual({
+      delivered: true,
+      eventId: 'evt-txn-1-payment.succeeded',
+      alreadyProcessed: true,
+    });
+    expect(receivedWebhooks).toHaveLength(1);
 
     // Conflicting JSON outcome returns 409; conflicting form redirects 303 back to checkout page.
     const conflictRes = await server.request('/payments/1/complete', {
@@ -427,8 +563,151 @@ describe('payment transaction API and mock checkout', () => {
     expect(store.transactions.get(2).paid_at).toBeNull();
   });
 
-  it('supports internal refund endpoint and rejects non-refundable transactions', async () => {
+  it('retries failed webhook deliveries via POST /payments/webhooks/retry up to maxTotalAttempts', async () => {
+    let callCount = 0;
+    const fetchFn = async () => {
+      callCount += 1;
+      if (callCount <= 2) {
+        return new Response('upstream error', { status: 500 });
+      }
+      if (callCount === 3) {
+        throw new Error('network timeout');
+      }
+      return new Response('ok', { status: 202 });
+    };
+
+    const { server, store } = await bootPaymentServer({
+      fetchFn,
+      webhookMaxAttempts: 2,
+      webhookMaxTotalAttempts: 5,
+      webhookRetryDelaysMs: [0, 0],
+    });
+
+    const retryCreate = await server.request('/payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({
+        bookingId: 20,
+        amount: 85000,
+        idempotencyKey: 'idem-bk-20',
+        returnUrl: 'http://localhost:5173/booking/result',
+      }),
+    });
+    const retryToken = new URL((await retryCreate.json()).checkoutUrl).searchParams.get('token');
+
+    const firstRun = await server.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outcome: 'succeeded', token: retryToken }),
+    });
+    expect(firstRun.status).toBe(200);
+    const firstBody = await firstRun.json();
+    expect(firstBody.webhookDelivery).toEqual({
+      delivered: false,
+      eventId: 'evt-txn-1-payment.succeeded',
+    });
+    expect(firstBody.webhookDelivery.error).toBeUndefined();
+    const delivery = store.deliveries.get(1);
+    expect(delivery.delivered_at).toBeNull();
+    expect(delivery.attempts).toBe(2);
+    expect(delivery.next_retry_at).toBeTruthy();
+
+    // Public replay while undelivered MUST NOT re-trigger inline webhook dispatch or burn retry budget.
+    const replayPendingDelivery = await server.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outcome: 'succeeded', token: retryToken }),
+    });
+    expect(replayPendingDelivery.status).toBe(200);
+    expect((await replayPendingDelivery.json()).webhookDelivery).toEqual({
+      delivered: false,
+      eventId: 'evt-txn-1-payment.succeeded',
+      alreadyProcessed: true,
+    });
+    expect(callCount).toBe(2);
+    expect(delivery.attempts).toBe(2);
+
+    // Simulate due retry window elapsed.
+    delivery.next_retry_at = new Date(Date.now() - 1000).toISOString();
+
+    const retryRes = await server.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({ limit: 10 }),
+    });
+    expect(retryRes.status).toBe(200);
+    const retryBody = await retryRes.json();
+    expect(retryBody.retriedCount).toBe(1);
+    expect(retryBody.results[0]).toMatchObject({
+      delivered: true,
+      attempts: 4,
+      statusCode: 202,
+    });
+    expect(store.deliveries.get(1).delivered_at).toBeTruthy();
+    expect(store.deliveries.get(1).next_retry_at).toBeNull();
+  });
+
+  it('validates auth, secret configuration, and limit on POST /payments/webhooks/retry and sanitizes public complete errors', async () => {
+    const { server: noSecretServer } = await bootPaymentServer({
+      webhookSecret: null,
+    });
+    const createdNoSecret = await noSecretServer.request('/payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({
+        bookingId: 50,
+        amount: 70000,
+        idempotencyKey: 'idem-bk-50',
+        returnUrl: 'http://localhost:5173/booking/result',
+      }),
+    });
+    const tokenNoSecret = new URL((await createdNoSecret.json()).checkoutUrl).searchParams.get('token');
+
+    const completeNoSecret = await noSecretServer.request('/payments/1/complete', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outcome: 'succeeded', token: tokenNoSecret }),
+    });
+    expect(completeNoSecret.status).toBe(200);
+    const completeNoSecretBody = await completeNoSecret.json();
+    expect(completeNoSecretBody.webhookDelivery).toEqual({
+      delivered: false,
+      eventId: 'evt-txn-1-payment.succeeded',
+    });
+    expect(completeNoSecretBody.webhookDelivery.reason).toBeUndefined();
+
+    const retry503 = await noSecretServer.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({ limit: 5 }),
+    });
+    expect(retry503.status).toBe(503);
+    expect((await retry503.json()).error.code).toBe('WEBHOOK_SECRET_NOT_CONFIGURED');
+
     const { server } = await bootPaymentServer();
+    const retryUnauth = await server.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ limit: 5 }),
+    });
+    expect(retryUnauth.status).toBe(401);
+
+    const retryBadLimit = await server.request('/payments/webhooks/retry', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({ limit: 999 }),
+    });
+    expect(retryBadLimit.status).toBe(400);
+  });
+
+  it('supports internal refund endpoint and rejects non-refundable transactions', async () => {
+    const deliveredTypes = [];
+    const fetchFn = async (_url, init) => {
+      deliveredTypes.push(JSON.parse(init.body).type);
+      return new Response('ok', { status: 200 });
+    };
+
+    const { server } = await bootPaymentServer({ fetchFn });
     const createdRes = await server.request('/payments', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
@@ -465,13 +744,16 @@ describe('payment transaction API and mock checkout', () => {
     const refundBody = await refundRes.json();
     expect(refundBody.transaction.status).toBe('refunded');
     expect(refundBody.transaction.refunded_at).toBeTruthy();
+    expect(refundBody.webhookDelivery.delivered).toBe(true);
+    expect(deliveredTypes).toEqual(['payment.succeeded', 'payment.refunded']);
 
-    // Idempotent refund replay succeeds.
+    // Idempotent refund replay does not resend webhook.
     const replayRefund = await server.request('/payments/1/refund', {
       method: 'POST',
       headers: { 'x-api-key': INTERNAL_API_KEY },
     });
     expect(replayRefund.status).toBe(200);
-    expect((await replayRefund.json()).transaction.status).toBe('refunded');
+    expect((await replayRefund.json()).webhookDelivery.alreadyProcessed).toBe(true);
+    expect(deliveredTypes).toEqual(['payment.succeeded', 'payment.refunded']);
   });
 });

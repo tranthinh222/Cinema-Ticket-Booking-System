@@ -143,7 +143,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     }
     await migration.up(trx);
 
-    // Exercise createPaymentStore against real PostgreSQL payment_transactions
+    // Exercise createPaymentStore against real PostgreSQL tables
     const store = createPaymentStore(trx);
     const created = await store.createTransaction({
       bookingId: 101,
@@ -158,8 +158,45 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
       outcome: 'succeeded',
     });
     expect(outcome.transaction.status).toBe('succeeded');
+    expect(outcome.delivery.event_type).toBe('payment.succeeded');
+    // Fresh delivery starts with an initial lease so background retry worker won't race inline dispatch
+    expect(outcome.delivery.next_retry_at).toBeTruthy();
+    expect(await store.listRetryableDeliveries({ limit: 10, maxTotalAttempts: 8 })).toEqual([]);
+
+    // Simulate failed inline attempt scheduling an immediate retry
+    await store.updateDeliveryAttempt({
+      deliveryId: outcome.delivery.id,
+      statusCode: 500,
+      delivered: false,
+      nextRetryAt: new Date(Date.now() - 1000),
+    });
+
+    const due = await store.listRetryableDeliveries({ limit: 10, maxTotalAttempts: 8 });
+    expect(due.some((item) => item.id === outcome.delivery.id)).toBe(true);
+    // Once claimed with SKIP LOCKED lease, a second claim does not pick up the same delivery
+    expect(await store.listRetryableDeliveries({ limit: 10, maxTotalAttempts: 8 })).toEqual([]);
+
+    const delivered = await store.updateDeliveryAttempt({
+      deliveryId: outcome.delivery.id,
+      statusCode: 200,
+      delivered: true,
+      nextRetryAt: null,
+    });
+    expect(delivered.delivered_at).toBeTruthy();
+    expect(delivered.attempts).toBe(2);
+
+    // Late failed update MUST NOT clear delivered_at back to null
+    const afterDelivered = await store.updateDeliveryAttempt({
+      deliveryId: outcome.delivery.id,
+      statusCode: 500,
+      delivered: false,
+      nextRetryAt: new Date(Date.now() + 5000),
+    });
+    expect(afterDelivered.delivered_at).toBeTruthy();
+    expect(afterDelivered.attempts).toBe(2);
 
     const refunded = await store.recordRefund({ transactionId: created.transaction.id });
     expect(refunded.transaction.status).toBe('refunded');
+    expect(refunded.delivery.event_type).toBe('payment.refunded');
   });
 });
