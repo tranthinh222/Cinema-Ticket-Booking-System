@@ -64,7 +64,7 @@ test('protected writes are marked with the bearer scheme in OpenAPI', async (t) 
   const document = await (await fetch(`http://127.0.0.1:${server.address().port}/openapi.json`)).json();
   for (const [path, operations] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(operations)) {
-      const protectedWrite = method !== 'get' && path !== '/api/auth/login';
+      const protectedWrite = method !== 'get' && !path.startsWith('/api/auth/');
       assert.equal(Boolean(operation.security), protectedWrite || path === '/api/auth/me', `${method} ${path}`);
     }
   }

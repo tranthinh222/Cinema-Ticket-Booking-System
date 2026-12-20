@@ -10,10 +10,12 @@ import { authorize } from './middlewares/authorize.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
+import { createSeatHoldRouter } from './seat-holds/router.js';
+import { createShowtimeRouter } from './showtimes/router.js';
 
-export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess } = {}) {
+export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess, sendVerificationEmail } = {}) {
   const app = express();
-  const auth = createAuthModule(database);
+  const auth = createAuthModule(database, { sendVerificationEmail });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const documentation = [...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
   if (cinemaWriteAccess !== undefined) {
@@ -29,6 +31,8 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
   app.use('/api', catalog.router);
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
+  app.use('/api', createShowtimeRouter(database));
+  app.use('/api', createSeatHoldRouter(database));
   app.use(createDocumentationRouter(documentation));
   app.use(errorHandler);
   return app;
