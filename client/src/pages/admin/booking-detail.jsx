@@ -88,7 +88,6 @@ function BookingDetails({ booking, statusLabels }) {
           ["Tạo đơn", formatVietnamDateTime(booking.createdAt)],
           ["Xác nhận", optionalDate(booking.confirmedAt)],
           ["Hủy", optionalDate(booking.cancelledAt)],
-          ["Hoàn tiền", optionalDate(booking.refundedAt)],
         ]} />
       </section>
     </div>

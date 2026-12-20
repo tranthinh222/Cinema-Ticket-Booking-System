@@ -28,6 +28,7 @@ Mở `http://127.0.0.1:5173/admin/bookings`. Đăng nhập bằng tài khoản s
 | Đăng nhập `admin@cinema.local` | Có danh sách với mã, rạp, ngày đặt, trạng thái, tổng tiền và nút **Xem chi tiết**. Có bộ lọc **Cụm rạp**. |
 | Tìm ` DEMOBK01 ` rồi tìm `demobk01` | Mã đầu trả đúng một đơn sau khi trim. Mã viết thường trả trạng thái không có kết quả phù hợp. |
 | Chọn trạng thái **Đã xác nhận** hoặc rạp **Sao Mai** rồi áp dụng | Chỉ các đơn thỏa đồng thời những bộ lọc đã điền được hiển thị. Đổi bộ lọc đưa kết quả về trang 1. |
+| Xóa bộ lọc rồi chọn **Đã hủy** | Seed gốc trả `DEMOBK03`. Chi tiết có mốc hủy đã lưu. Bộ lọc có bốn trạng thái đặt chỗ. |
 | Mở `DEMOBK01` | Hiện phim, phòng, suất chiếu, ghế A1/A2 giá `65.000 ₫` mỗi ghế, combo `65.000 ₫` và tổng `195.000 ₫`. Các mốc chưa ghi nhận có nhãn riêng. |
 | Đăng nhập `manager.saomai@cinema.local` | Chỉ thấy đơn Sao Mai, không có bộ lọc rạp. Tìm mã của rạp khác trả danh sách rỗng. |
 | Dùng màn hình 360 px và bàn phím | Có thể cuộn ngang trong vùng bảng. `Enter` mở chi tiết, `Esc` đóng và trả focus về nút đã mở. Khi chuyển trang, focus ở thanh phân trang. Nhấn `Tab` để đến nút phân trang còn dùng được. |

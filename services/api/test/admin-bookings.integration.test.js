@@ -14,6 +14,7 @@ import { up as createUsers } from '../src/db/migrations/20261204000000_create_us
 import { up as createShowtimes } from '../src/db/migrations/20261205000000_create_showtimes.js';
 import { up as createSeatHolds } from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import { up as createBookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
+import { up as removeRefunds } from '../src/db/migrations/20261220000001_remove_refunds.js';
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
@@ -37,7 +38,7 @@ async function setup(trx) {
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
   for (const migration of [
     installPrerequisites, createCinemas, createRooms, createMovies, createUsers,
-    createShowtimes, createSeatHolds, createBookings,
+    createShowtimes, createSeatHolds, createBookings, removeRefunds,
   ]) {
     await migration(trx);
   }
@@ -59,7 +60,7 @@ async function setup(trx) {
   await seedBookings(trx);
 
   await trx('bookings').update({ created_at: sameTime });
-  const [confirmed, pending, refunded] = await trx('bookings').orderBy('id');
+  const [confirmed, pending, cancelled] = await trx('bookings').orderBy('id');
   const showtimeA = await trx('showtimes').where({ id: confirmed.showtime_id }).first();
   const cinemaB = await trx('cinemas').whereNot({ id: showtimeA.cinema_id }).first();
   const roomB = await trx('rooms').where({ cinema_id: cinemaB.id }).first();
@@ -88,7 +89,7 @@ async function setup(trx) {
   }).returning('id');
   await trx('showtime_seats').insert({ ...seat, showtime_id: secondShowtime.id, row_label: 'Z' });
 
-  return { cinemaA, cinemaB, confirmed, pending, refunded, bookingB, combo, password };
+  return { cinemaA, cinemaB, confirmed, pending, cancelled, bookingB, combo, password };
 }
 
 test('admin booking reads on local PostgreSQL', {
@@ -102,7 +103,7 @@ test('admin booking reads on local PostgreSQL', {
   let server;
   try {
     trx = await db.transaction();
-    const { cinemaA, cinemaB, confirmed, pending, refunded, bookingB, combo, password } = await setup(trx);
+    const { cinemaA, cinemaB, confirmed, pending, cancelled, bookingB, combo, password } = await setup(trx);
     server = createApp({ database: trx }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     const base = 'http://127.0.0.1:' + server.address().port;
@@ -154,6 +155,9 @@ test('admin booking reads on local PostgreSQL', {
       const filtered = await get(path + '?cinema_id=' + cinemaB.id + '&status=pending', { token: admin });
       assert.deepEqual(filtered.data.map(row => row.id), [bookingB.id]);
       assert.equal(filtered.pagination.total, 1);
+      const cancelledList = await get(path + '?status=cancelled', { token: admin });
+      assert.deepEqual(cancelledList.data.map(row => row.id), [cancelled.id]);
+      assert.equal(cancelledList.pagination.total, 1);
 
       const match = await get(path + '?code=%20DEMOBK01%20', { token: admin });
       assert.deepEqual(match.data, [{
@@ -196,7 +200,7 @@ test('admin booking reads on local PostgreSQL', {
       const first = await get(path + '?limit=2', { token: admin });
       const second = await get(path + '?page=2&limit=2', { token: admin });
       const last = await get(path + '?page=3&limit=2', { token: admin });
-      assert.deepEqual(first.data.concat(second.data).map(row => row.id), [bookingB.id, refunded.id, pending.id, confirmed.id]);
+      assert.deepEqual(first.data.concat(second.data).map(row => row.id), [bookingB.id, cancelled.id, pending.id, confirmed.id]);
       assert.deepEqual(last.data, []);
       assert.deepEqual(last.pagination, { page: 3, limit: 2, offset: 4, total: 4, totalPages: 2 });
     });
@@ -218,7 +222,7 @@ test('admin booking reads on local PostgreSQL', {
           row_label: 'A', column_number, span: 1, seat_type: 'standard', unit_price: 65000,
         })),
         combos: [{ name: savedCombo.name, quantity: combo.quantity, unit_price: combo.unit_price }],
-        confirmed_at: confirmed.confirmed_at.toISOString(), cancelled_at: null, refunded_at: null,
+        confirmed_at: confirmed.confirmed_at.toISOString(), cancelled_at: null,
       });
 
       // A pending booking may already have a payment reference and amount.
@@ -228,9 +232,9 @@ test('admin booking reads on local PostgreSQL', {
       assert.equal(unpaid.confirmed_at, null);
       assert.deepEqual(unpaid.combos, []);
       assert.equal(Object.hasOwn(unpaid, 'payment_transaction_id'), false);
-      const returned = await get(path + '/' + refunded.id, { token: admin });
-      assert.equal(returned.status, 'refunded');
-      assert.equal(returned.refunded_at, refunded.refunded_at.toISOString());
+      const cancelledDetail = await get(path + '/' + cancelled.id, { token: manager });
+      assert.equal(cancelledDetail.status, 'cancelled');
+      assert.equal(cancelledDetail.cancelled_at, cancelled.cancelled_at.toISOString());
 
       const empty = await get(path + '/' + bookingB.id, { token: admin });
       assert.deepEqual(empty.seats, []);
@@ -240,7 +244,7 @@ test('admin booking reads on local PostgreSQL', {
     await t.test('validates list filters, pagination and detail ids', async () => {
       for (const suffix of [
         '?page=0', '?limit=101', '?page=9007199254740991&limit=100',
-        '?status=paid', '?status=pending&status=confirmed', '?cinema_id=2147483648',
+        '?status=paid', '?status=refunded', '?status=pending&status=confirmed', '?cinema_id=2147483648',
         '?code=%20', '?code=%00', '?sort=status',
         '/0', '/1.5', '/2147483648', '/abc',
       ]) {

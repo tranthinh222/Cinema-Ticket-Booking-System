@@ -23,7 +23,6 @@ test("manager can open and close booking detail on mobile without gaining other 
     combos: [{ name: "Combo Sao Mai", quantity: 1, unit_price: 65000 }],
     confirmed_at: booking.created_at,
     cancelled_at: null,
-    refunded_at: null,
   } }));
   const businessRequests = [];
   page.on("request", request => {
@@ -47,6 +46,7 @@ test("manager can open and close booking detail on mobile without gaining other 
   await expect(dialog.getByText("Phim thử")).toBeVisible();
   await expect(dialog.getByText(/Ghế đôi · 2 vị trí/)).toBeVisible();
   await expect(dialog.getByText(/195\.000\s*₫/)).toBeVisible();
+  await expect(dialog.getByText("Hoàn tiền", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const detailResult = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(detailResult.violations).toEqual([]);
@@ -78,6 +78,10 @@ test("admin uses server filters and pagination and can close a missing detail", 
   await page.route("**/api/admin/bookings/16", route => route.fulfill({ status: 404, json: { code: "NOT_FOUND" } }));
   await openAdmin(page, "/admin/bookings");
   await expect(page.getByRole("rowheader", { name: booking.code })).toBeVisible();
+  const statuses = page.getByLabel("Trạng thái").getByRole("option");
+  expect(await statuses.evaluateAll(options => options.map(option => option.value))).toEqual([
+    "", "pending", "confirmed", "cancelled", "expired",
+  ]);
   await page.getByRole("button", { name: "Trang sau" }).click();
   await expect(page.getByRole("rowheader", { name: "DEMOBK02" })).toBeVisible();
   expect(queries.at(-1)).toEqual({ page: "2", limit: "20" });

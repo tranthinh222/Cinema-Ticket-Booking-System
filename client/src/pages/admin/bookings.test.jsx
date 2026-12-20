@@ -109,7 +109,6 @@ it("loads detail on demand, retries errors and renders the stored amounts", asyn
     combosAmount: 50000,
     confirmedAt: row.createdAt,
     cancelledAt: null,
-    refundedAt: null,
   });
   setup({ list: async () => ({ rows: [row], totalPages: 1 }), detail });
   const trigger = await screen.findByRole("button", { name: "Xem chi tiết BOOK-TEST" });

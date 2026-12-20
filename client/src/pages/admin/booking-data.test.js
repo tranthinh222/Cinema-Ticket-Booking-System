@@ -61,7 +61,6 @@ it("maps details using the stored values and discards fields outside the UI DTO"
     combos: [{ name: "Combo", quantity: 1, unit_price: 55000 }],
     confirmed_at: summary.created_at,
     cancelled_at: null,
-    refunded_at: null,
     payment_transaction_id: 99,
   }));
   vi.stubGlobal("fetch", fetch);
@@ -76,7 +75,6 @@ it("maps details using the stored values and discards fields outside the UI DTO"
     combos: [{ name: "Combo", quantity: 1, unitPrice: 55000 }],
     confirmedAt: summary.created_at,
     cancelledAt: null,
-    refundedAt: null,
   });
   expect(fetch.mock.calls[0][0]).toBe("/api/admin/bookings/16");
 });

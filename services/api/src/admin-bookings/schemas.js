@@ -5,7 +5,7 @@ const pgIntegerMax = 2_147_483_647;
 const id = z.number().int().min(1).max(pgIntegerMax);
 const numericParam = z.string().regex(/^\d+$/).transform(Number).pipe(id)
   .meta({ type: 'integer', minimum: 1, maximum: pgIntegerMax });
-const status = z.enum(['pending', 'confirmed', 'cancelled', 'expired', 'refunded']);
+const status = z.enum(['pending', 'confirmed', 'cancelled', 'expired']);
 const amount = z.number().int().nonnegative();
 const timestamp = z.iso.datetime();
 
@@ -50,5 +50,4 @@ export const bookingDetail = bookingSummary.extend({
   })),
   confirmed_at: timestamp.nullable(),
   cancelled_at: timestamp.nullable(),
-  refunded_at: timestamp.nullable(),
 }).meta({ id: 'AdminBookingDetail' });

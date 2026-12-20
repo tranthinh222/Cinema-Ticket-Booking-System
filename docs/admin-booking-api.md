@@ -19,7 +19,7 @@ Chuỗi middleware là `authenticate → authorize('admin', 'manager') → valid
 | Tham số | Cách xử lý |
 | --- | --- |
 | `code` | Bỏ khoảng trắng hai đầu, khớp đúng toàn bộ mã và phân biệt hoa thường. Mã rỗng sau khi trim trả `400`. |
-| `status` | `pending`, `confirmed`, `cancelled`, `expired` hoặc `refunded`. |
+| `status` | `pending`, `confirmed`, `cancelled` hoặc `expired`. |
 | `cinema_id` | Số nguyên dương trong phạm vi PostgreSQL `integer`. Dành cho admin. |
 | `page` | Số nguyên dương, mặc định `1`. |
 | `limit` | Số nguyên `1`–`100`, mặc định `20`. |
@@ -39,7 +39,7 @@ Các bộ lọc được kết hợp bằng AND. API trả `400 VALIDATION_ERROR
 | `seats_amount`, `combos_amount` | Các khoản tiền lưu trên booking |
 | `seats[]` | `{ row_label, column_number, span, seat_type, unit_price }` |
 | `combos[]` | `{ name, quantity, unit_price }` |
-| `confirmed_at`, `cancelled_at`, `refunded_at` | Mốc vòng đời booking, có thể là `null` |
+| `confirmed_at`, `cancelled_at` | Mốc vòng đời booking, có thể là `null` |
 
 Thời gian là ISO 8601 UTC, tiền là số nguyên VND. `bookings` cung cấp tổng tiền và trạng thái. Vị trí ghế lấy từ `showtime_seats` theo cặp `(showtime_id, seat_id)`, giá ghế lấy từ `booking_seats.price`, giá combo lấy từ `booking_combos.unit_price`. Tên phim, phòng, rạp và combo lấy từ các bản ghi liên quan trong Core. Booking ngoài phạm vi và booking không tồn tại có cùng response `404 NOT_FOUND`.
 
