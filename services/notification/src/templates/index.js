@@ -92,7 +92,6 @@ export const templates = {
       bookingCode: z.string().min(1).max(32),
       movieTitle: z.string().min(1).max(200),
       startsAt: z.iso.datetime({ offset: true }),
-      refundAmount: z.number().int().nonnegative(),
     }),
     render: (data) => {
       const subject = `Đã hủy đặt chỗ ${data.bookingCode}`;
@@ -100,10 +99,9 @@ export const templates = {
         title: 'Đặt chỗ đã được hủy',
         body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
     <p>Đặt chỗ <strong>${escapeHtml(data.bookingCode)}</strong> cho phim <strong>${escapeHtml(data.movieTitle)}</strong>
-    (suất ${escapeHtml(formatDateTime(data.startsAt))}) đã được hủy.</p>
-    <p>Số tiền hoàn lại: <strong>${escapeHtml(formatCurrency(data.refundAmount))}</strong>.</p>`,
+    (suất ${escapeHtml(formatDateTime(data.startsAt))}) đã được hủy.</p>`,
       });
-      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.\nSố tiền hoàn lại: ${formatCurrency(data.refundAmount)}.`;
+      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.`;
       return { subject, html, text };
     },
   },

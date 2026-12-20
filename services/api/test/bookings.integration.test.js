@@ -15,6 +15,7 @@ import { seed as seedCinemaSetup } from '../src/db/seeds/20261203000100_cinema_s
 import { seed as seedMovieCatalog } from '../src/db/seeds/20261203000300_movie_catalog.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
+import { createGuestBookingStore } from '../src/guest-bookings/store.js';
 
 const connection = process.env.BOOKINGS_TEST_DATABASE_URL;
 
@@ -61,10 +62,10 @@ test(
     // Verify demo showtime belongs to cinema-demo-sao-mai and a now_showing movie.
     const confirmed = await trx('bookings').where({ code: 'DEMOBK01' }).first();
     const pending = await trx('bookings').where({ code: 'DEMOBK02' }).first();
-    const refunded = await trx('bookings').where({ code: 'DEMOBK03' }).first();
+    const cancelled = await trx('bookings').where({ code: 'DEMOBK03' }).first();
     assert.equal(confirmed.status, 'confirmed');
     assert.equal(pending.status, 'pending');
-    assert.equal(refunded.status, 'refunded');
+    assert.equal(cancelled.status, 'cancelled');
 
     const demoShowtime = await trx('showtimes').where({ id: confirmed.showtime_id }).first();
     const demoCinema = await trx('cinemas').where({ id: demoShowtime.cinema_id }).first();
@@ -84,7 +85,7 @@ test(
     assert.equal(combos.length, 1);
 
     const events = await trx('payment_events');
-    assert.equal(events.length, 3);
+    assert.equal(events.length, 2);
 
     // Mutate a held seat, re-run seedBookings, and confirm idempotency does not overwrite existing state.
     const pendingSeat = await trx('booking_seats').where({ booking_id: pending.id }).first();
@@ -119,11 +120,6 @@ test(
     await rejects(
       (sp) =>
         sp('bookings').where({ id: pending.id }).update({ status: 'confirmed', confirmed_at: null }),
-      '23514',
-    );
-    await rejects(
-      (sp) =>
-        sp('bookings').where({ id: pending.id }).update({ status: 'refunded', refunded_at: null }),
       '23514',
     );
 
@@ -203,11 +199,11 @@ test(
       '23505',
     );
     // Cancelled ticket does not block a new active ticket on the same (showtime_id, seat_id).
-    const refundedSeat = await trx('booking_seats').where({ booking_id: refunded.id }).first();
+    const cancelledSeat = await trx('booking_seats').where({ booking_id: cancelled.id }).first();
     await trx('tickets').insert({
-      booking_id: refunded.id,
-      showtime_id: refunded.showtime_id,
-      seat_id: refundedSeat.seat_id,
+      booking_id: cancelled.id,
+      showtime_id: cancelled.showtime_id,
+      seat_id: cancelledSeat.seat_id,
       status: 'active',
       qr_token: `reissued-qr-${extraHold.id}`,
     });
@@ -233,6 +229,27 @@ test(
       type: 'payment.succeeded',
       outcome: 'ignored',
     });
+
+    // Cancelling a paid guest booking releases its seat but keeps the successful payment.
+    await trx('bookings').where({ id: pending.id }).update({ status: 'confirmed', confirmed_at: trx.fn.now() });
+    await trx('showtime_seats').where({ showtime_id: pending.showtime_id, seat_id: pendingSeat.seat_id })
+      .update({ status: 'sold', hold_id: null });
+    await trx('tickets').insert({
+      booking_id: pending.id, showtime_id: pending.showtime_id, seat_id: pendingSeat.seat_id,
+      status: 'active', qr_token: 'guest-cancel-test-qr',
+    });
+    await trx('payment_events').insert({
+      event_id: 'guest-cancel-test-payment', booking_id: pending.id, payment_transaction_id: 2,
+      amount: pending.total_amount, type: 'payment.succeeded', outcome: 'applied',
+    });
+    const cancelledGuest = await createGuestBookingStore(trx).cancel(pending.code, '0900000002');
+    assert.equal(cancelledGuest.status, 'cancelled');
+    assert.deepEqual(cancelledGuest.cancellation, { eligible: false });
+    assert.equal((await trx('bookings').where({ id: pending.id }).first('status')).status, 'cancelled');
+    assert.equal((await trx('tickets').where({ qr_token: 'guest-cancel-test-qr' }).first('status')).status, 'cancelled');
+    assert.equal((await trx('showtime_seats').where({ showtime_id: pending.showtime_id, seat_id: pendingSeat.seat_id }).first('status')).status, 'available');
+    assert.equal((await trx('payment_events').where({ booking_id: pending.id, type: 'payment.succeeded' }).first('amount')).amount, pending.total_amount);
+    await assert.rejects(createGuestBookingStore(trx).cancel(pending.code, '0900000002'), { status: 409 });
 
     // Rollback and re-apply cleanly
     await bookingsMigration.down(trx);
