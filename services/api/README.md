@@ -1,6 +1,6 @@
 # Core API (`@cinema/api`)
 
-Express service for authentication, cinema setup, ticket prices, combos, movies and genres. It uses PostgreSQL through Knex. Run npm commands from the repository root; install dependencies there with `npm ci` (Node.js 22 or newer).
+Express service for authentication, cinema setup, ticket prices, combos, movies, guest booking cancellation, and sales reports. It uses PostgreSQL through Knex. Run npm commands from the repository root; install dependencies there with `npm ci` (Node.js 22 or newer).
 
 ## Run with Docker Compose
 
@@ -42,6 +42,10 @@ curl 'http://localhost:3000/api/movies/hanh-trinh-bat-hao/share'
 `GET /api/health` returns `{"status":"ok"}` to confirm the server responds; it does not query PostgreSQL. The movie list responds with `data` and `pagination`. Movie and genre reads are public; POST/PATCH/DELETE require an admin access token. See [movie catalog API](docs/movie-catalog-api.md) for query parameters, payloads and error codes.
 
 The movie share endpoint returns HTML with Open Graph metadata. Set `CLIENT_ORIGIN` in `services/api/.env` to the public client URL so links from that page open the correct site.
+
+Guest lookup and cancellation are available at `GET /api/guest-bookings/:code` and `POST /api/guest-bookings/:code/cancel` with JSON `{ "phone": "0900000001" }`. Only guest bookings are returned, and cancellation checks the booking phone. Cancellation requires at least three hours before showtime. It marks the booking and tickets as cancelled and releases the seats; completed payments stay recorded. The pending demo booking `DEMOBK02` can be used for lookup.
+
+`GET /api/reports/sales?from=2026-12-01&to=2026-12-31` requires an admin or manager bearer token. Optional `movie_id` and `cinema_id` filter the results; managers are restricted to their assigned cinema. Revenue follows the showtime's date in Asia/Ho_Chi_Minh and includes only applied `payment.succeeded` events. The response contains `summary`, `byDay`, `byMovie`, and `byCinema`. Each group includes `soldTickets` (tickets belonging to successfully paid bookings, including later cancellations), `tickets` (currently active tickets), `capacity`, and `occupancyPercent` (`tickets / capacity * 100`).
 
 The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It currently covers the registered auth, cinema setup and sales catalog operations; movie/genre endpoints are documented in the separate movie catalog guide above.
 
