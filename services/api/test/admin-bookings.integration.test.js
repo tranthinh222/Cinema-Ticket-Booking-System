@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import knex from 'knex';
+import { createAdminBookingStore } from '../src/admin-bookings/store.js';
 import { createApp } from '../src/app.js';
 import { ACCESS_TOKEN_TTL_SECONDS, signAccessToken } from '../src/auth/tokens.js';
 import { up as installPrerequisites } from '../src/db/migrations/20261203000000_create_cinema_setup_prerequisites.js';
@@ -21,6 +22,14 @@ const connection = process.env.ADMIN_BOOKINGS_TEST_DATABASE_URL
   || (process.env.CI === 'true' ? process.env.DATABASE_URL : undefined);
 const path = '/api/admin/bookings';
 const sameTime = '2026-12-20T10:00:00.000Z';
+
+function verifyTestDatabase() {
+  const url = new URL(connection);
+  assert.ok(['postgres:', 'postgresql:'].includes(url.protocol));
+  assert.match(url.hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/);
+  assert.match(url.pathname, /^\/cinema_(?:test|admin_bookings_test(?:_[a-z0-9_]+)?)$/);
+  assert.equal(Boolean(url.search || url.hash), false);
+}
 
 async function setup(trx) {
   const schema = 'admin_booking_' + randomUUID().replaceAll('-', '');
@@ -85,11 +94,7 @@ async function setup(trx) {
 test('admin booking reads on local PostgreSQL', {
   skip: !connection && 'Set ADMIN_BOOKINGS_TEST_DATABASE_URL to a dedicated local test database',
 }, async (t) => {
-  const url = new URL(connection);
-  assert.ok(['postgres:', 'postgresql:'].includes(url.protocol));
-  assert.match(url.hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/);
-  assert.match(url.pathname, /^\/cinema_(?:test|admin_bookings_test(?:_[a-z0-9_]+)?)$/);
-  assert.equal(Boolean(url.search || url.hash), false);
+  verifyTestDatabase();
   process.env.JWT_ACCESS_SECRET = randomBytes(32).toString('hex');
 
   const db = knex({ client: 'pg', connection });
@@ -252,6 +257,63 @@ test('admin booking reads on local PostgreSQL', {
       } finally {
         await db.destroy();
       }
+    }
+  }
+});
+
+test('booking pagination uses one snapshot across a concurrent status update', {
+  skip: !connection && 'Set ADMIN_BOOKINGS_TEST_DATABASE_URL to a dedicated local test database',
+}, async (t) => {
+  verifyTestDatabase();
+  const schema = 'admin_booking_snapshot_' + randomUUID().replaceAll('-', '');
+  const db = knex({ client: 'pg', connection, searchPath: [schema] });
+  try {
+    // Committed fixtures let the reader and writer use independent connections.
+    await db.schema.createSchema(schema);
+    await db.raw(`
+      CREATE TABLE cinemas (id integer PRIMARY KEY, name text NOT NULL);
+      CREATE TABLE showtimes (id integer PRIMARY KEY, cinema_id integer REFERENCES cinemas);
+      CREATE TABLE bookings (
+        id integer PRIMARY KEY, code text, status text, created_at timestamptz, total_amount integer,
+        showtime_id integer REFERENCES showtimes
+      );
+      INSERT INTO cinemas VALUES (1, 'Fixture cinema');
+      INSERT INTO showtimes VALUES (1, 1);
+      INSERT INTO bookings VALUES (1, 'SNAPSHOT', 'pending', now(), 65000, 1);
+    `);
+
+    let updateCount = 0;
+    // Knex creates a separate client from this prototype for transactions.
+    const clientPrototype = Object.getPrototypeOf(db.client);
+    const runQuery = clientPrototype.query;
+    t.mock.method(clientPrototype, 'query', async function (connection, query) {
+      const result = await runQuery.call(this, connection, query);
+      if (this.config === db.client.config && updateCount === 0 && /select count\("b"\."id"\)/i.test(query.sql)) {
+        // Let PostgreSQL commit the update after COUNT completes, but before the
+        // store issues its SELECT. Return the genuine COUNT result to the store.
+        updateCount = await db('bookings').where({ id: 1 }).update({ status: 'expired' });
+      }
+      return result;
+    });
+
+    const store = createAdminBookingStore(db);
+    const list = () => store.list(
+      { status: 'pending' }, { page: 1, limit: 20, offset: 0 },
+      { apply: (query, column) => query.where(column, 1) },
+    );
+    const current = await list();
+    assert.equal(updateCount, 1);
+    assert.equal(current.pagination.total, 1);
+    assert.deepEqual(current.data.map(({ id, status }) => ({ id, status })), [{ id: 1, status: 'pending' }]);
+
+    const next = await list();
+    assert.equal(next.pagination.total, 0);
+    assert.deepEqual(next.data, []);
+  } finally {
+    try {
+      await db.schema.dropSchemaIfExists(schema, true);
+    } finally {
+      await db.destroy();
     }
   }
 });

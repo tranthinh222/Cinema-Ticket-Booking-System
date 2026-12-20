@@ -18,27 +18,30 @@ function toSummary(row) {
 }
 
 export function createAdminBookingStore(database) {
-  function scopedBookings(scope) {
-    const query = database('bookings as b')
+  function scopedBookings(scope, connection = database) {
+    const query = connection('bookings as b')
       .join('showtimes as s', 's.id', 'b.showtime_id')
       .join('cinemas as c', 'c.id', 's.cinema_id');
     return scope.apply(query, 's.cinema_id');
   }
 
   return {
-    async list({ code, status, cinema_id: cinemaId }, pagination, scope) {
-      const query = scopedBookings(scope);
-      if (code !== undefined) query.where('b.code', code);
-      if (status !== undefined) query.where('b.status', status);
-      if (cinemaId !== undefined) query.where('s.cinema_id', cinemaId);
-      const [{ count }] = await query.clone().count('b.id as count');
-      const rows = await query.select(summaryColumns)
-        .orderBy('b.created_at', 'desc').orderBy('b.id', 'desc')
-        .limit(pagination.limit).offset(pagination.offset);
-      return {
-        data: rows.map(toSummary),
-        pagination: createPaginationMetadata(pagination, Number(count)),
-      };
+    list({ code, status, cinema_id: cinemaId }, pagination, scope) {
+      // Keep the count and page on the same snapshot, even when a booking changes status.
+      return database.transaction(async (trx) => {
+        const query = scopedBookings(scope, trx);
+        if (code !== undefined) query.where('b.code', code);
+        if (status !== undefined) query.where('b.status', status);
+        if (cinemaId !== undefined) query.where('s.cinema_id', cinemaId);
+        const [{ count }] = await query.clone().count('b.id as count');
+        const rows = await query.select(summaryColumns)
+          .orderBy('b.created_at', 'desc').orderBy('b.id', 'desc')
+          .limit(pagination.limit).offset(pagination.offset);
+        return {
+          data: rows.map(toSummary),
+          pagination: createPaginationMetadata(pagination, Number(count)),
+        };
+      }, { isolationLevel: 'repeatable read', readOnly: true });
     },
 
     async get(id, scope) {
