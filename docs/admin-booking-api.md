@@ -27,7 +27,7 @@ Chuỗi middleware là `authenticate → authorize('admin', 'manager') → valid
 Các bộ lọc được kết hợp bằng AND. API trả `400 VALIDATION_ERROR` khi tham số không hợp lệ, bị lặp, không được hỗ trợ hoặc tạo offset ngoài phạm vi số nguyên an toàn. Thứ tự cố định là `created_at DESC, id DESC`. Trang rỗng trả `200` với `data: []` và metadata phản ánh số bản ghi sau khi đã áp quyền và bộ lọc.
 
 - `data[]` gồm `id`, `code`, `status`, `created_at`, `total_amount` và `cinema: { id, name }`.
-- `pagination` gồm `page`, `limit`, `offset`, `total` và `totalPages`. `totalPages` là `0` khi `total` là `0`.
+- `pagination` gồm `page`, `limit`, `offset`, `total` và `totalPages`. `totalPages` là `0` khi `total` là `0`. Trong mỗi phản hồi, danh sách và số đếm dùng cùng một snapshot PostgreSQL.
 
 ## Chi tiết
 
@@ -82,7 +82,7 @@ Remove-Item Env:SEED_USER_PASSWORD
 npm.cmd run start -w @cinema/api
 ```
 
-Kỳ vọng `pg_isready` báo `accepting connections`, test báo `pass 7`, `fail 0`, `skipped 0` và API chạy cổng `4301`. Bộ integration test tự chuẩn bị schema tạm trong transaction rồi rollback. Migration và seed sau đó chuẩn bị dữ liệu cho phần gọi API thủ công.
+Kỳ vọng `pg_isready` báo `accepting connections`, test báo `pass 8`, `fail 0`, `skipped 0` và API chạy cổng `4301`. Bộ integration test tự chuẩn bị và dọn schema tạm, gồm ca cập nhật đồng thời giữa hai kết nối. Migration và seed sau đó chuẩn bị dữ liệu cho phần gọi API thủ công.
 
 ### Cửa sổ 2 — kiểm tra HTTP
 
@@ -142,4 +142,4 @@ Remove-Variable adminHeaders, managerHeaders, staffHeaders, customerHeaders
 
 Kỳ vọng các mã theo thứ tự là `401`, `403`, `403`, `403`, `400`, `404`. Dùng `Ctrl+C` trong cửa sổ 1 để dừng API rồi đóng hai cửa sổ để xóa các biến theo phiên.
 
-Giai đoạn 2B sẽ kết nối trang `/admin/bookings` với hai endpoint này. Luồng xác thực và nguồn dữ liệu hiện có của UI giữ nguyên ở 2A.
+Trang `/admin/bookings` dùng hai endpoint này từ giai đoạn 2B. Xem [hướng dẫn nghiệm thu Admin Booking UI](admin-booking-ui.md).

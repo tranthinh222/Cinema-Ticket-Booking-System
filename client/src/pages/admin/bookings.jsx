@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
 import { useSession } from "@/lib/session";
-import { bookingSource, useBookings } from "./booking-data";
+import { bookingSource, useBookingCinemas, useBookings } from "./booking-data";
+import { BookingDetail } from "./booking-detail";
+import { BookingError, BookingLoading } from "./booking-feedback";
 
 const statuses = {
-  pending: "Chờ thanh toán",
+  pending: "Đang chờ",
   confirmed: "Đã xác nhận",
   cancelled: "Đã hủy",
   expired: "Hết hạn",
@@ -16,7 +17,9 @@ const statuses = {
 const initialQuery = { code: "", status: "", cinema: "", page: 1, pageSize: 20 };
 const field = "h-11 w-full rounded-lg border border-input bg-background px-3";
 
-function BookingFilters({ disabled, cinemas, onSubmit }) {
+function BookingFilters({ cinemaQuery, onSubmit }) {
+  const statusId = useId();
+  const cinemaId = useId();
   return (
     <form onSubmit={(event) => {
       event.preventDefault();
@@ -27,53 +30,63 @@ function BookingFilters({ disabled, cinemas, onSubmit }) {
         cinema: data.get("cinema") ?? "",
       });
     }}>
-      <fieldset disabled={disabled} className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
+      <fieldset className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
           Mã đặt chỗ
           <input name="code" type="search" className={field} />
         </label>
-        <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
-          Trạng thái
-          <select name="status" className={field}>
+        <div className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
+          <label htmlFor={statusId}>Trạng thái</label>
+          <select id={statusId} name="status" className={field}>
             <option value="">Tất cả</option>
             {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
-        </label>
-        {cinemas && (
-          <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
-            Cụm rạp
-            <select name="cinema" className={field}>
+        </div>
+        {cinemaQuery && (
+          <div className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
+            <label htmlFor={cinemaId}>Cụm rạp</label>
+            <select id={cinemaId} name="cinema" className={field} disabled={!cinemaQuery.data}>
               <option value="">Tất cả</option>
-              {cinemas.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+              {cinemaQuery.data?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
-          </label>
+          </div>
         )}
         <Button type="submit" className="w-full sm:w-auto">Áp dụng bộ lọc</Button>
         <Button type="reset" variant="outline" className="w-full sm:w-auto" onClick={() => onSubmit({})}>Xóa bộ lọc</Button>
+        {cinemaQuery?.isPending && <p role="status" className="basis-full text-sm text-muted-foreground">Đang tải danh mục rạp…</p>}
+        {cinemaQuery?.isError && (
+          <div className="flex basis-full flex-wrap items-center gap-2 text-sm">
+            <p role="alert">Không thể tải danh mục rạp.</p>
+            <Button type="button" variant="outline" onClick={() => cinemaQuery.refetch()}>Tải lại danh mục rạp</Button>
+          </div>
+        )}
       </fieldset>
     </form>
   );
 }
 
-function BookingTable({ rows }) {
+function BookingTable({ rows, source, viewer }) {
   return (
     <div role="region" aria-label="Bảng đặt chỗ, có thể cuộn ngang" tabIndex={0}
       className="overflow-x-auto rounded-xl border bg-card focus-visible:outline-ring">
-      <table className="w-full min-w-[40rem] text-left text-sm">
+      <table className="w-full min-w-[48rem] text-left text-sm">
         <caption className="sr-only">Danh sách đặt chỗ</caption>
         <thead className="border-b bg-muted/50">
-          <tr>{["Mã đặt chỗ", "Cụm rạp", "Ngày đặt", "Trạng thái", "Tổng tiền"].map(label =>
+          <tr>{["Mã đặt chỗ", "Cụm rạp", "Ngày đặt", "Trạng thái", "Tổng tiền", "Chi tiết"].map(label =>
             <th key={label} scope="col" className="px-4 py-3 font-semibold">{label}</th>,
           )}</tr>
         </thead>
         <tbody className="divide-y">
           {rows.map(booking => (
-            <tr key={booking.code}>
+            <tr key={booking.id}>
               <th scope="row" className="px-4 py-3 font-medium">{booking.code}</th>
               <td className="px-4 py-3">{booking.cinemaName ?? "—"}</td>
               <td className="whitespace-nowrap px-4 py-3">{formatVietnamDateTime(booking.createdAt)}</td>
               <td className="px-4 py-3">{Object.hasOwn(statuses, booking.status) ? statuses[booking.status] : "Chưa xác định"}</td>
               <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{formatVnd(booking.totalAmount)}</td>
+              <td className="px-4 py-3">
+                <BookingDetail booking={booking} statusLabels={statuses} source={source} viewer={viewer} />
+              </td>
             </tr>
           ))}
         </tbody>
@@ -82,51 +95,64 @@ function BookingTable({ rows }) {
   );
 }
 
-export function BookingWorkspace({ viewer, source }) {
+export function BookingWorkspace({ viewer, source = bookingSource }) {
   const [query, setQuery] = useState(initialQuery);
+  const [previousTotalPages, setPreviousTotalPages] = useState(0);
+  const heading = useRef(null);
+  const pager = useRef(null);
   const bookings = useBookings(source, viewer, query);
-  const cinemas = viewer.role === "admin" ? source?.cinemas ?? [] : null;
+  const cinemas = useBookingCinemas(source, viewer);
+  const totalPages = Math.max(1, bookings.data?.totalPages ?? previousTotalPages);
+  const showPager = totalPages > 1 || query.page > 1 || previousTotalPages > 1;
 
   function changePage(page) {
+    setPreviousTotalPages(totalPages);
+    pager.current?.focus();
     setQuery(current => ({ ...current, page }));
+  }
+
+  function retryList() {
+    (pager.current ?? heading.current)?.focus();
+    bookings.refetch();
   }
 
   return (
     <section className="mt-4 space-y-4">
-      <h1 className="text-3xl font-bold tracking-tight">Quản lý đặt chỗ</h1>
+      <title>Quản lý đặt chỗ | Quản trị Cinema</title>
+      <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight">Quản lý đặt chỗ</h1>
       {viewer.role === "manager" && <p className="text-sm text-muted-foreground">Phạm vi xem là cụm rạp được phân công.</p>}
-      <BookingFilters disabled={!source} cinemas={cinemas}
-        onSubmit={(filters) => setQuery({ ...initialQuery, ...filters })} />
-      {!source ? (
-        <Empty className="border bg-card">
-          <EmptyTitle>Chưa kết nối dữ liệu đặt chỗ</EmptyTitle>
-          <EmptyDescription>Danh sách và bộ lọc sẽ hoạt động khi API quản lý đặt chỗ sẵn sàng.</EmptyDescription>
-        </Empty>
-      ) : bookings.isPending ? (
-        <div role="status" className="space-y-3">
-          <span>Đang tải danh sách đặt chỗ…</span>
-          <Skeleton className="h-28" aria-hidden="true" />
-        </div>
+      <BookingFilters cinemaQuery={viewer.role === "admin" ? cinemas : null}
+        onSubmit={(filters) => {
+          setPreviousTotalPages(0);
+          setQuery({ ...initialQuery, ...filters });
+        }} />
+      {bookings.isPending ? (
+        <BookingLoading>Đang tải danh sách đặt chỗ…</BookingLoading>
       ) : bookings.isError ? (
-        <div className="space-y-3 rounded-xl border bg-card p-4">
-          <p role="alert">{bookings.error.status === 403 ? "Bạn không có quyền xem danh sách đặt chỗ." : "Không thể tải danh sách đặt chỗ."}</p>
-          {bookings.error.status !== 403 && <Button variant="outline" onClick={() => bookings.refetch()}>Thử lại</Button>}
-        </div>
+        <BookingError error={bookings.error} onRetry={retryList} />
       ) : (
         <>
-          {bookings.data.rows.length > 0 ? <BookingTable rows={bookings.data.rows} /> : (
+          {bookings.data.rows.length > 0 ? <BookingTable rows={bookings.data.rows} source={source} viewer={viewer} /> : (
             <Empty className="border bg-card">
               <EmptyTitle>{query.code || query.status || query.cinema ? "Không có đặt chỗ phù hợp" : "Chưa có đặt chỗ"}</EmptyTitle>
+              {(query.code || query.status || query.cinema) && <EmptyDescription>Hãy kiểm tra mã đặt chỗ hoặc thay đổi bộ lọc.</EmptyDescription>}
             </Empty>
           )}
-          {(bookings.data.totalPages > 1 || query.page > 1) && (
-            <nav aria-label="Phân trang đặt chỗ" className="flex flex-wrap items-center justify-end gap-2">
-              <Button variant="outline" disabled={query.page === 1} onClick={() => changePage(query.page - 1)}>Trang trước</Button>
-              <span role="status" className="text-sm">Trang {query.page} / {Math.max(1, bookings.data.totalPages)}</span>
-              <Button variant="outline" disabled={query.page >= bookings.data.totalPages} onClick={() => changePage(query.page + 1)}>Trang sau</Button>
-            </nav>
-          )}
         </>
+      )}
+      {showPager && (
+        <nav ref={pager} tabIndex={-1} aria-label="Phân trang đặt chỗ"
+          className="flex flex-wrap items-center justify-end gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-ring">
+          <Button variant="outline" disabled={bookings.isPending || query.page === 1}
+            onClick={() => changePage(Math.min(query.page - 1, totalPages))}>Trang trước</Button>
+          <span role="status" className="text-sm">
+            {bookings.isPending ? `Đang tải trang ${query.page}…`
+              : bookings.isError ? `Chưa tải được trang ${query.page}`
+                : `Trang ${query.page} / ${totalPages}`}
+          </span>
+          <Button variant="outline" disabled={bookings.isPending || bookings.isError || query.page >= totalPages}
+            onClick={() => changePage(query.page + 1)}>Trang sau</Button>
+        </nav>
       )}
     </section>
   );
@@ -134,5 +160,5 @@ export function BookingWorkspace({ viewer, source }) {
 
 export function Component() {
   const { user } = useSession();
-  return <BookingWorkspace viewer={user} source={bookingSource} />;
+  return <BookingWorkspace viewer={user} />;
 }

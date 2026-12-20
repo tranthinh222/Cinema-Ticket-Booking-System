@@ -2,25 +2,165 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openAdmin } from "./admin-login";
 
-test("manager sees the booking integration state without business API calls or new admin permissions", async ({ page }) => {
+const booking = {
+  id: 16, code: "DEMOBK01", status: "confirmed", created_at: "2026-12-15T12:30:00Z",
+  total_amount: 195000, cinema: { id: 1, name: "Rạp mẫu Sao Mai" },
+};
+
+function bookingPage(data, totalPages = 1) {
+  return { data, pagination: { totalPages } };
+}
+
+test("manager can open and close booking detail on mobile without gaining other admin permissions", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/admin/bookings?*", route => route.fulfill({ json: bookingPage([booking]) }));
+  await page.route("**/api/admin/bookings/16", route => route.fulfill({ json: {
+    ...booking,
+    showtime: { movie_title: "Phim thử", room_name: "Phòng số 1", starts_at: booking.created_at, format: "2D" },
+    seats_amount: 130000,
+    combos_amount: 65000,
+    seats: [{ row_label: "A", column_number: 1, span: 2, seat_type: "couple", unit_price: 130000 }],
+    combos: [{ name: "Combo Sao Mai", quantity: 1, unit_price: 65000 }],
+    confirmed_at: booking.created_at,
+    cancelled_at: null,
+    refunded_at: null,
+  } }));
   const businessRequests = [];
   page.on("request", request => {
     const { pathname } = new URL(request.url());
     if (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/")) {
-      businessRequests.push(`${request.method()} ${pathname}`);
+      businessRequests.push(request);
     }
   });
   await openAdmin(page, "/admin/bookings", "manager");
-  await expect(page.getByText("Chưa kết nối dữ liệu đặt chỗ")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Áp dụng bộ lọc" })).toBeDisabled();
+  await expect(page.getByText(booking.code, { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Áp dụng bộ lọc" })).toBeEnabled();
   await expect(page.getByLabel("Cụm rạp", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
   expect(result.violations).toEqual([]);
+
+  const trigger = page.getByRole("button", { name: "Xem chi tiết DEMOBK01" });
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Chi tiết đặt chỗ DEMOBK01" });
+  await expect(dialog.getByText("Phim thử")).toBeVisible();
+  await expect(dialog.getByText(/Ghế đôi · 2 vị trí/)).toBeVisible();
+  await expect(dialog.getByText(/195\.000\s*₫/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const detailResult = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  expect(detailResult.violations).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
   await page.getByRole("button", { name: "Mở menu quản trị" }).click();
   await expect(page.getByRole("link", { name: "Cụm rạp", exact: true })).toHaveCount(0);
-  expect(businessRequests).toEqual([]);
+  const paths = new Set(businessRequests.map(request => `${request.method()} ${new URL(request.url()).pathname}`));
+  expect(paths).toEqual(new Set(["GET /api/admin/bookings", "GET /api/admin/bookings/16"]));
+  for (const request of businessRequests) {
+    expect(new URL(request.url()).searchParams.has("cinema_id")).toBe(false);
+    expect(request.headers().authorization).toBe("Bearer test-session");
+  }
+});
+
+test("admin uses server filters and pagination and can close a missing detail", async ({ page }) => {
+  const queries = [];
+  await page.route("**/api/cinemas?*", route => route.fulfill({ json: bookingPage([booking.cinema]) }));
+  await page.route("**/api/admin/bookings?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    queries.push(Object.fromEntries(params));
+    if (params.has("code")) return route.fulfill({ json: bookingPage([booking]) });
+    return route.fulfill({ json: bookingPage([
+      params.get("page") === "1" ? booking : { ...booking, id: 17, code: "DEMOBK02" },
+    ], 2) });
+  });
+  await page.route("**/api/admin/bookings/16", route => route.fulfill({ status: 404, json: { code: "NOT_FOUND" } }));
+  await openAdmin(page, "/admin/bookings");
+  await expect(page.getByRole("rowheader", { name: booking.code })).toBeVisible();
+  await page.getByRole("button", { name: "Trang sau" }).click();
+  await expect(page.getByRole("rowheader", { name: "DEMOBK02" })).toBeVisible();
+  expect(queries.at(-1)).toEqual({ page: "2", limit: "20" });
+
+  await page.getByLabel("Mã đặt chỗ").fill(" DEMOBK01 ");
+  await page.getByLabel("Trạng thái").selectOption("confirmed");
+  await page.getByLabel("Cụm rạp", { exact: true }).selectOption("1");
+  await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
+  await expect(page.getByRole("rowheader", { name: booking.code })).toBeVisible();
+  expect(queries.at(-1)).toEqual({
+    page: "1", limit: "20", code: "DEMOBK01", status: "confirmed", cinema_id: "1",
+  });
+  await page.getByRole("button", { name: "Xem chi tiết DEMOBK01" }).click();
+  await expect(page.getByRole("alert")).toHaveText("Đặt chỗ không tồn tại hoặc nằm ngoài phạm vi truy cập.");
+  await page.getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByLabel("Mã đặt chỗ")).toHaveValue(" DEMOBK01 ");
+});
+
+test("booking pagination keeps keyboard focus through loading, error and page boundaries", async ({ page }) => {
+  let failPage;
+  const pendingFailure = new Promise(resolve => { failPage = resolve; });
+  let pageTwoRequests = 0;
+  await page.route("**/api/admin/bookings?*", async route => {
+    const pageNumber = new URL(route.request().url()).searchParams.get("page");
+    if (pageNumber === "1") return route.fulfill({ json: bookingPage([booking], 2) });
+    pageTwoRequests++;
+    if (pageTwoRequests === 1) {
+      await pendingFailure;
+      return route.fulfill({ status: 500, json: { error: "Fixture failure" } });
+    }
+    return route.fulfill({ json: bookingPage([{ ...booking, id: 17, code: "DEMOBK02" }], 2) });
+  });
+
+  await openAdmin(page, "/admin/bookings", "manager");
+  const pager = page.getByRole("navigation", { name: "Phân trang đặt chỗ" });
+  const previous = pager.getByRole("button", { name: "Trang trước" });
+  const next = pager.getByRole("button", { name: "Trang sau" });
+  await expect(previous).toBeDisabled();
+  await next.focus();
+  await page.keyboard.press("Enter");
+  try {
+    await expect(page.getByText("Đang tải danh sách đặt chỗ…")).toBeVisible();
+    await expect(pager).toBeFocused();
+    await expect(next).toBeDisabled();
+    await expect.poll(() => pageTwoRequests).toBe(1);
+    await page.keyboard.press("Enter");
+  } finally {
+    failPage();
+  }
+  await expect(page.getByRole("alert")).toHaveText("Không thể tải danh sách đặt chỗ.");
+  await expect(pager).toBeFocused();
+  await expect(previous).toBeEnabled();
+
+  const retry = page.getByRole("button", { name: "Thử lại" });
+  await retry.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("rowheader", { name: "DEMOBK02" })).toBeVisible();
+  await expect(pager.getByText("Trang 2 / 2")).toBeVisible();
+  await expect(pager).toBeFocused();
+  await expect(next).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect(previous).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(pager.getByText("Trang 1 / 2")).toBeVisible();
+  await expect(pager).toBeFocused();
+  await expect(previous).toBeDisabled();
+  await page.keyboard.press("Tab");
+  await expect(next).toBeFocused();
+  expect(pageTwoRequests).toBe(2);
+});
+
+test("a 401 from the booking API uses the existing expired session flow", async ({ page }) => {
+  let expire;
+  const responseReady = new Promise(resolve => { expire = resolve; });
+  await page.route("**/api/admin/bookings?*", async route => {
+    await responseReady;
+    await route.fulfill({ status: 401, json: { code: "TOKEN_EXPIRED" } });
+  });
+  await openAdmin(page, "/admin/bookings", "manager");
+  expire();
+  await expect(page.getByText("Phiên đã hết hạn. Vui lòng đăng nhập lại.")).toBeVisible();
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 for (const role of ["staff", "customer"]) {
