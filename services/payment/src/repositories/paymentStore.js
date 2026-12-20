@@ -11,7 +11,6 @@ function buildWebhookPayload(transaction, eventId, eventType) {
     amount: transaction.amount,
     status: transaction.status,
     paid_at: transaction.paid_at,
-    refunded_at: transaction.refunded_at,
   };
 }
 
@@ -95,39 +94,6 @@ export function createPaymentStore(db) {
           .update({
             status: outcome,
             paid_at: outcome === 'succeeded' ? trx.fn.now() : null,
-            updated_at: trx.fn.now(),
-          })
-          .returning('*');
-
-        const delivery = await createOrGetDelivery(trx, { transaction: updated, eventId, eventType });
-        return { transaction: updated, delivery, alreadyProcessed: false };
-      });
-    },
-
-    async recordRefund({ transactionId }) {
-      const eventType = 'payment.refunded';
-
-      return db.transaction(async (trx) => {
-        const transaction = await trx('payment_transactions').where({ id: transactionId }).forUpdate().first();
-        if (!transaction) {
-          return null;
-        }
-
-        const eventId = buildEventId(transaction.id, eventType);
-        if (transaction.status === 'refunded') {
-          const existingDelivery = await trx('webhook_deliveries').where({ event_id: eventId }).first();
-          return { transaction, delivery: existingDelivery ?? null, alreadyProcessed: true };
-        }
-
-        if (transaction.status !== 'succeeded') {
-          return { transaction, conflict: true };
-        }
-
-        const [updated] = await trx('payment_transactions')
-          .where({ id: transaction.id })
-          .update({
-            status: 'refunded',
-            refunded_at: trx.fn.now(),
             updated_at: trx.fn.now(),
           })
           .returning('*');

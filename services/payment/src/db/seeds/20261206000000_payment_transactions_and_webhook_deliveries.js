@@ -27,11 +27,10 @@ export async function seed(knex) {
         {
           booking_id: 3,
           amount: 65000,
-          status: 'refunded',
+          status: 'succeeded',
           idempotency_key: 'seed-txn-demo-003',
           return_url: 'http://localhost:5173/booking/result?code=DEMOBK03',
           paid_at: trx.raw("now() - interval '1 hour'"),
-          refunded_at: trx.fn.now(),
         },
       ])
       .onConflict('idempotency_key')
@@ -71,21 +70,6 @@ export async function seed(knex) {
           attempts: 1,
           last_status_code: 200,
           delivered_at: trx.raw("now() - interval '1 hour'"),
-        },
-        {
-          transaction_id: txn3.id,
-          event_id: 'demo-evt-payment-003-refunded',
-          event_type: 'payment.refunded',
-          payload: {
-            event_id: 'demo-evt-payment-003-refunded',
-            type: 'payment.refunded',
-            transaction_id: txn3.id,
-            booking_id: 3,
-            amount: 65000,
-          },
-          attempts: 1,
-          last_status_code: 200,
-          delivered_at: trx.fn.now(),
         },
       ])
       .onConflict('event_id')

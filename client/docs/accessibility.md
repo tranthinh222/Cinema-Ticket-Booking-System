@@ -50,3 +50,10 @@ Existing user edits to `.gitignore` and repository guidance were left intact.
 - Build and bundle secret scan passed. Main JS: 124.86 KB gzip; CSS: 6.84 KB gzip.
 - Lint passed with the existing Fast Refresh warning for `buttonVariants` export.
 - Lighthouse was not measured; a passing bundle size is not a Lighthouse score.
+
+## Admin genre management (2026-12-20)
+
+- [x] Playwright checked create, edit, delete confirmation, referenced-genre error, search and keyboard activation.
+- [x] Axe found no WCAG A/AA violations at 360, 768 and 1280 px; no horizontal page overflow was detected.
+- [ ] Manually test the page with a screen reader and keyboard only.
+- [ ] Check 200% browser zoom and a physical touch device.

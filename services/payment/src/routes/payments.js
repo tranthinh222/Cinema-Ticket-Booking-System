@@ -10,7 +10,6 @@ const STATUS_LABELS = {
   pending: 'Đang chờ thanh toán',
   succeeded: 'Thanh toán thành công',
   failed: 'Thanh toán thất bại',
-  refunded: 'Đã hoàn tiền',
   expired: 'Đã hết hạn',
 };
 
@@ -99,7 +98,6 @@ const STATUS_STYLES = {
   pending: { bg: '#fef3c7', fg: '#92400e', border: '#fcd34d' },
   succeeded: { bg: '#dcfce7', fg: '#166534', border: '#86efac' },
   failed: { bg: '#fee2e2', fg: '#991b1b', border: '#fca5a5' },
-  refunded: { bg: '#e0e7ff', fg: '#3730a3', border: '#a5b4fc' },
   expired: { bg: '#eceef6', fg: '#475569', border: '#cbd5e1' },
 };
 
@@ -429,7 +427,7 @@ function sanitizePublicWebhookDelivery(webhookDelivery, fallbackEventId = null) 
 
 /**
  * Payment routes matching the cinema_payment ERD:
- * internal transaction creation/refund/webhook-retry and public mock checkout.
+ * internal transaction creation/webhook-retry and public mock checkout.
  */
 export function createPaymentsRouter({
   store,
@@ -720,55 +718,6 @@ export function createPaymentsRouter({
       return res.status(200).json({
         transaction: result.transaction,
         webhookDelivery: sanitizePublicWebhookDelivery(webhookDelivery, result.delivery?.event_id ?? null),
-      });
-    } catch (error) {
-      return next(error);
-    }
-  });
-
-  router.post('/:id/refund', internalAuth, async (req, res, next) => {
-    if (!requireStore(res)) return;
-    const transactionId = requireTransactionId(req, res);
-    if (transactionId === null) return;
-
-    try {
-      const result = await store.recordRefund({ transactionId });
-      if (!result) {
-        return res.status(404).json({
-          error: {
-            code: 'TRANSACTION_NOT_FOUND',
-            message: 'Payment transaction not found',
-          },
-        });
-      }
-
-      if (result.conflict) {
-        return res.status(409).json({
-          error: {
-            code: 'TRANSACTION_NOT_REFUNDABLE',
-            message: `Transaction in status ${result.transaction.status} cannot be refunded`,
-          },
-        });
-      }
-
-      const webhookDelivery = await dispatchOutcomeWebhook({
-        store,
-        delivery: result.delivery,
-        alreadyProcessed: result.alreadyProcessed,
-        webhookUrl,
-        webhookSecret,
-        requestId: req.id,
-        maxAttempts: webhookMaxAttempts,
-        maxTotalAttempts: webhookMaxTotalAttempts,
-        retryDelaysMs: webhookRetryDelaysMs,
-        baseNextRetryDelayMs: webhookBaseNextRetryDelayMs,
-        fetchFn,
-        logger: req.log,
-      });
-
-      return res.status(200).json({
-        transaction: result.transaction,
-        webhookDelivery,
       });
     } catch (error) {
       return next(error);

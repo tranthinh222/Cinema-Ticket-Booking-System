@@ -38,7 +38,6 @@ function createMemoryPaymentStore() {
         idempotency_key: idempotencyKey,
         return_url: returnUrl,
         paid_at: null,
-        refunded_at: null,
         created_at: now,
         updated_at: now,
       };
@@ -84,54 +83,6 @@ function createMemoryPaymentStore() {
           amount: transaction.amount,
           status: transaction.status,
           paid_at: transaction.paid_at,
-          refunded_at: transaction.refunded_at,
-        },
-        attempts: 0,
-        last_status_code: null,
-        next_retry_at: null,
-        delivered_at: null,
-        created_at: now,
-      };
-      deliveries.set(delivery.id, delivery);
-
-      return { transaction, delivery, alreadyProcessed: false };
-    },
-
-    async recordRefund({ transactionId }) {
-      const transaction = transactions.get(transactionId);
-      if (!transaction) return null;
-
-      const eventType = 'payment.refunded';
-      const eventId = `evt-txn-${transaction.id}-${eventType}`;
-
-      if (transaction.status === 'refunded') {
-        const existingDelivery = [...deliveries.values()].find((item) => item.event_id === eventId) ?? null;
-        return { transaction, delivery: existingDelivery, alreadyProcessed: true };
-      }
-
-      if (transaction.status !== 'succeeded') {
-        return { transaction, conflict: true };
-      }
-
-      const now = new Date().toISOString();
-      transaction.status = 'refunded';
-      transaction.refunded_at = now;
-      transaction.updated_at = now;
-
-      const delivery = {
-        id: nextDeliveryId++,
-        transaction_id: transaction.id,
-        event_id: eventId,
-        event_type: eventType,
-        payload: {
-          event_id: eventId,
-          type: eventType,
-          transaction_id: transaction.id,
-          booking_id: transaction.booking_id,
-          amount: transaction.amount,
-          status: transaction.status,
-          paid_at: transaction.paid_at,
-          refunded_at: transaction.refunded_at,
         },
         attempts: 0,
         last_status_code: null,
@@ -185,6 +136,13 @@ async function startServer(app) {
 }
 
 describe('payment routes and HMAC webhook delivery', () => {
+  it('does not expose a payment reversal route', async () => {
+    const { server } = await bootPaymentServer();
+    const response = await server.request('/payments/1/refund', {
+      method: 'POST', headers: { 'x-api-key': INTERNAL_API_KEY },
+    });
+    expect(response.status).toBe(404);
+  });
   const openServers = [];
 
   afterEach(async () => {
@@ -700,60 +658,4 @@ describe('payment routes and HMAC webhook delivery', () => {
     expect(retryBadLimit.status).toBe(400);
   });
 
-  it('supports internal refund endpoint and rejects non-refundable transactions', async () => {
-    const deliveredTypes = [];
-    const fetchFn = async (_url, init) => {
-      deliveredTypes.push(JSON.parse(init.body).type);
-      return new Response('ok', { status: 200 });
-    };
-
-    const { server } = await bootPaymentServer({ fetchFn });
-    const createdRes = await server.request('/payments', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
-      body: JSON.stringify({
-        bookingId: 30,
-        amount: 120000,
-        idempotencyKey: 'idem-bk-30',
-        returnUrl: 'http://localhost:5173/booking/result',
-      }),
-    });
-    const token = new URL((await createdRes.json()).checkoutUrl).searchParams.get('token');
-
-    const unauthRefund = await server.request('/payments/1/refund', { method: 'POST' });
-    expect(unauthRefund.status).toBe(401);
-
-    const pendingRefund = await server.request('/payments/1/refund', {
-      method: 'POST',
-      headers: { 'x-api-key': INTERNAL_API_KEY },
-    });
-    expect(pendingRefund.status).toBe(409);
-    expect((await pendingRefund.json()).error.code).toBe('TRANSACTION_NOT_REFUNDABLE');
-
-    await server.request('/payments/1/complete', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outcome: 'succeeded', token }),
-    });
-
-    const refundRes = await server.request('/payments/1/refund', {
-      method: 'POST',
-      headers: { 'x-api-key': INTERNAL_API_KEY },
-    });
-    expect(refundRes.status).toBe(200);
-    const refundBody = await refundRes.json();
-    expect(refundBody.transaction.status).toBe('refunded');
-    expect(refundBody.transaction.refunded_at).toBeTruthy();
-    expect(refundBody.webhookDelivery.delivered).toBe(true);
-    expect(deliveredTypes).toEqual(['payment.succeeded', 'payment.refunded']);
-
-    // Idempotent refund replay does not resend webhook.
-    const replayRefund = await server.request('/payments/1/refund', {
-      method: 'POST',
-      headers: { 'x-api-key': INTERNAL_API_KEY },
-    });
-    expect(replayRefund.status).toBe(200);
-    expect((await replayRefund.json()).webhookDelivery.alreadyProcessed).toBe(true);
-    expect(deliveredTypes).toEqual(['payment.succeeded', 'payment.refunded']);
-  });
 });

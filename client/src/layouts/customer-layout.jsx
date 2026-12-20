@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 const navigationLinks = [
   ["/", "Trang chủ"],
   ["/movies", "Phim"],
+  ["/guest-bookings", "Tra cứu vé"],
 ];
 
 function AccountMenu() {
