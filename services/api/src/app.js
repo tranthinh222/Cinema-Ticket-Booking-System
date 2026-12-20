@@ -13,9 +13,9 @@ import { createDocumentationRouter } from './openapi/router.js';
 import { createSeatHoldRouter } from './seat-holds/router.js';
 import { createShowtimeRouter } from './showtimes/router.js';
 
-export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess } = {}) {
+export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess, sendVerificationEmail } = {}) {
   const app = express();
-  const auth = createAuthModule(database);
+  const auth = createAuthModule(database, { sendVerificationEmail });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const documentation = [...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
   if (cinemaWriteAccess !== undefined) {

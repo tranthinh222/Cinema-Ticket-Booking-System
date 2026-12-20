@@ -11,13 +11,18 @@ import {
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { AuthProvider } from "@/auth/auth-provider";
 import { routes } from "./routes";
 
 let router;
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", vi.fn(async (url) => {
-    if (!String(url).startsWith("/api/")) throw new Error("Unexpected API path");
+    const path = new URL(String(url), "http://localhost").pathname;
+    if (!path.startsWith("/api/")) throw new Error("Unexpected API path");
+    if (path === "/api/movies/example") {
+      return new Response(JSON.stringify({ id: 1, slug: "example", title: "Phim thử nghiệm", status: "now_showing", age_rating: "P", duration_minutes: 90, release_date: "2026-12-16", genres: [{ id: 1, name: "Gia đình", slug: "gia-dinh" }] }), { status: 200, headers: { "content-type": "application/json" } });
+    }
     return new Response(JSON.stringify({ data: [], pagination: { page: 1, total: 0, totalPages: 0 } }), { status: 200, headers: { "content-type": "application/json" } });
   }));
 });
@@ -30,7 +35,7 @@ afterEach(() => {
 function open(path, routeObjects = routes) {
   router = createMemoryRouter(routeObjects, { initialEntries: [path] });
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={queryClient}><RouterProvider router={router} /></QueryClientProvider>);
+  render(<QueryClientProvider client={queryClient}><AuthProvider><RouterProvider router={router} /></AuthProvider></QueryClientProvider>);
 }
 
 describe("customer routes", () => {
@@ -58,7 +63,8 @@ describe("customer routes", () => {
 
   it("opens a nested movie detail URL directly", async () => {
     open("/movies/example");
-    await screen.findByRole("heading", { name: "Thông tin phim" });
+    await screen.findByRole("heading", { name: "Phim thử nghiệm" });
+    expect(screen.getByText("Gia đình")).toBeTruthy();
     expect(
       screen
         .getByRole("link", { name: /Danh sách phim/ })

@@ -1,14 +1,15 @@
 import { Film } from "lucide-react";
 import { Link } from "react-router";
-import { movieStatuses } from "@/lib/movie-catalog";
+import { movieStatuses, safeMovieImageUrl } from "@/lib/movie-catalog";
 
 export function MovieCard({ movie }) {
+  const poster = safeMovieImageUrl(movie.poster_url);
   return (
     <article className="group flex h-full flex-col overflow-hidden rounded-xl border bg-card shadow-sm transition-shadow hover:shadow-md">
       <Link to={`/movies/${movie.slug}`} className="flex h-full flex-col focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring">
         <div className="aspect-[2/3] overflow-hidden bg-muted">
-          {movie.poster_url ? (
-            <img src={movie.poster_url} alt="" loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
+          {poster ? (
+            <img src={poster} alt="" loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
           ) : (
             <div className="flex size-full items-center justify-center text-muted-foreground"><Film aria-hidden="true" className="size-12" /></div>
           )}

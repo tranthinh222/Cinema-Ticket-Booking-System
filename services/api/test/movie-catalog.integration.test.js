@@ -46,6 +46,7 @@ test(
 			});
 			return {
 				status: response.status,
+				cacheControl: response.headers.get("cache-control"),
 				data: response.status === 204 ? null : await response.json(),
 			};
 		};
@@ -59,10 +60,9 @@ test(
 				(await request("/movies/autocomplete?q=a")).status,
 				400,
 			);
-			assert.equal(
-				(await request("/movies", "POST", {}, false)).status,
-				401,
-			);
+			const unauthorizedWrite = await request("/movies", "POST", {}, false);
+			assert.equal(unauthorizedWrite.status, 401);
+			assert.equal(unauthorizedWrite.cacheControl, "no-store");
 			const unusedGenre = (
 				await request("/genres", "POST", { name: "Test", slug: token })
 			).data;
@@ -124,6 +124,10 @@ test(
 				0,
 			);
 			assert.equal(
+				(await request(`/movies?q=${encodeURIComponent("' OR 1=1 --")}`)).data.pagination.total,
+				0,
+			);
+			assert.equal(
 				(
 					await request(
 						`/movies/autocomplete?q=${encodeURIComponent(token)}`,
@@ -135,6 +139,15 @@ test(
 				(await request(`/movies/${token}`)).data.id,
 				created.data.id,
 			);
+			assert.equal(Object.hasOwn(created.data, "deleted_at"), false);
+			const share = await fetch(`${base}/movies/${token}/share`);
+			assert.equal(share.status, 200);
+			assert.match(share.headers.get("content-type"), /text\/html/);
+			assert.match(share.headers.get("content-security-policy"), /default-src 'none'/);
+			assert.equal(share.headers.get("x-content-type-options"), "nosniff");
+			assert.equal(share.headers.get("cache-control"), "public, max-age=300");
+			assert.match(await share.text(), /<meta property="og:title"/);
+			assert.equal((await fetch(`${base}/movies/%3Cscript%3E/share`)).status, 400);
 			assert.equal(
 				(await request(`/genres/${genre.slug}`)).data.id,
 				genre.id,
@@ -160,6 +173,7 @@ test(
 				204,
 			);
 			assert.equal((await request(`/movies/${token}`)).status, 404);
+			assert.equal((await fetch(`${base}/movies/${token}/share`)).status, 404);
 			assert.equal(
 				(
 					await request(

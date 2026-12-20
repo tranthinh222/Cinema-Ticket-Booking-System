@@ -1,5 +1,5 @@
-import { AdminAccess } from "@/pages/admin/admin-access";
-import { signOut } from "@/lib/session";
+import { RequireRole } from "@/auth/require-role";
+import { useAuth } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -13,6 +13,7 @@ import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
 
 function AdminLayout() {
+	const { signOut } = useAuth();
 	const [collapsed, setCollapsed] = useState(false);
 	const [mobileMenuLocation, setMobileMenuLocation] = useState(null);
 	const location = useLocation();
@@ -67,7 +68,7 @@ function AdminLayout() {
 				>
 					<div className="mx-auto max-w-6xl">
 						<AdminBreadcrumb />
-						<Button variant="ghost" onClick={() => signOut()}>Đăng xuất</Button>
+						<Button variant="ghost" onClick={signOut}>Đăng xuất</Button>
 						<Outlet />
 					</div>
 				</main>
@@ -77,4 +78,4 @@ function AdminLayout() {
 	);
 }
 
-export function Component() { return <AdminAccess><AdminLayout /></AdminAccess>; }
+export function Component() { return <RequireRole><AdminLayout /></RequireRole>; }
