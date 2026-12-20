@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BookingWorkspace } from "./bookings";
 
 const viewer = { id: 1, role: "admin", cinema_id: null };
 const row = {
+  id: 15,
   code: "BOOK-TEST",
   cinemaName: "Rạp thử nghiệm",
   createdAt: "2026-12-15T12:30:00Z",
@@ -17,23 +18,15 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 function setup(source, user = viewer) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}>
-    <BookingWorkspace source={source} viewer={user} />
+    <BookingWorkspace source={{ cinemas: async () => [], ...source }} viewer={user} />
   </QueryClientProvider>);
 }
 
-it("shows the integration state without sending requests", () => {
-  const fetch = vi.fn();
-  vi.stubGlobal("fetch", fetch);
-  setup(null);
-  expect(screen.getByText("Chưa kết nối dữ liệu đặt chỗ")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Áp dụng bộ lọc" }).matches(":disabled")).toBe(true);
-  expect(fetch).not.toHaveBeenCalled();
-});
-
 it("renders a fixture and applies pagination, search and filters", async () => {
   const list = vi.fn(async () => ({ rows: [row], totalPages: 2 }));
-  setup({ list, cinemas: [{ id: 1, name: row.cinemaName }] });
+  setup({ list, cinemas: async () => [{ id: 1, name: row.cinemaName }] });
   await screen.findByText(row.code);
+  await screen.findByRole("option", { name: row.cinemaName });
   expect(screen.getByText(/125\.000\s*₫/)).toBeTruthy();
   expect(screen.getByText("15/12/2026, 19:30")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Trang trước" }).disabled).toBe(true);
@@ -48,7 +41,7 @@ it("renders a fixture and applies pagination, search and filters", async () => {
   await screen.findByText("Trang 1 / 2");
   expect(list).toHaveBeenLastCalledWith(
     { code: "BOOK", status: "confirmed", cinema: "1", page: 1, pageSize: 20 },
-    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    { signal: expect.any(AbortSignal), role: "admin" },
   );
   fireEvent.click(screen.getByRole("button", { name: "Xóa bộ lọc" }));
   await screen.findByText("Trang 1 / 2");
@@ -60,7 +53,7 @@ it("shows loading, a recoverable error and then an empty result", async () => {
   const pending = new Promise((_, reject) => { fail = reject; });
   const list = vi.fn().mockReturnValueOnce(pending).mockResolvedValue({ rows: [], totalPages: 0 });
   setup({ list });
-  expect(screen.getByRole("status").textContent).toContain("Đang tải");
+  expect(screen.getByText("Đang tải danh sách đặt chỗ…")).toBeTruthy();
   fail(new Error("Backend unavailable"));
   await screen.findByRole("alert");
   fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
@@ -68,9 +61,73 @@ it("shows loading, a recoverable error and then an empty result", async () => {
 });
 
 it("does not offer a cinema selector to managers and treats 403 as denied", async () => {
-  setup({ list: vi.fn().mockRejectedValue({ status: 403 }), cinemas: [{ id: 9, name: "Rạp khác" }] },
+  const cinemas = vi.fn();
+  setup({ list: vi.fn().mockRejectedValue({ status: 403 }), cinemas },
     { id: 2, role: "manager", cinema_id: 1 });
   expect(screen.queryByLabelText("Cụm rạp")).toBeNull();
   expect((await screen.findByRole("alert")).textContent).toContain("không có quyền");
   expect(screen.queryByRole("button", { name: "Thử lại" })).toBeNull();
+  expect(cinemas).not.toHaveBeenCalled();
+});
+
+it("keeps the booking list usable when the cinema catalog fails and retries the catalog", async () => {
+  const cinemas = vi.fn().mockRejectedValueOnce(new Error("Catalog offline"))
+    .mockResolvedValue([{ id: 1, name: row.cinemaName }]);
+  setup({ list: async () => ({ rows: [row], totalPages: 1 }), cinemas });
+  await screen.findByText("Không thể tải danh mục rạp.");
+  expect(screen.getByLabelText("Cụm rạp").disabled).toBe(true);
+  expect(screen.getByRole("button", { name: "Áp dụng bộ lọc" }).disabled).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Tải lại danh mục rạp" }));
+  await screen.findByRole("option", { name: row.cinemaName });
+  expect(screen.getByLabelText("Cụm rạp").disabled).toBe(false);
+});
+
+it("cancels an obsolete list request when a different filter is applied", async () => {
+  let oldSignal;
+  let resolveOld;
+  const oldPage = new Promise(resolve => { resolveOld = resolve; });
+  const list = vi.fn()
+    .mockImplementationOnce((_, { signal }) => { oldSignal = signal; return oldPage; })
+    .mockResolvedValue({ rows: [], totalPages: 0 });
+  setup({ list });
+  await waitFor(() => expect(oldSignal).toBeDefined());
+  fireEvent.change(screen.getByLabelText("Mã đặt chỗ"), { target: { value: "NO-MATCH" } });
+  fireEvent.click(screen.getByRole("button", { name: "Áp dụng bộ lọc" }));
+  await screen.findByText("Không có đặt chỗ phù hợp");
+  expect(oldSignal.aborted).toBe(true);
+  resolveOld({ rows: [row], totalPages: 1 });
+  expect(screen.queryByText(row.code)).toBeNull();
+});
+
+it("loads detail on demand, retries errors and renders the stored amounts", async () => {
+  const detail = vi.fn().mockRejectedValueOnce({ status: 500 }).mockResolvedValue({
+    ...row,
+    showtime: { startsAt: row.createdAt, format: "2D", movieTitle: "Phim mẫu", roomName: "Phòng 01" },
+    seats: [{ rowLabel: "A", columnNumber: 3, span: 2, type: "couple", unitPrice: 75000 }],
+    combos: [{ name: "Combo mẫu", quantity: 2, unitPrice: 25000 }],
+    seatsAmount: 75000,
+    combosAmount: 50000,
+    confirmedAt: row.createdAt,
+    cancelledAt: null,
+  });
+  setup({ list: async () => ({ rows: [row], totalPages: 1 }), detail });
+  const trigger = await screen.findByRole("button", { name: "Xem chi tiết BOOK-TEST" });
+  expect(detail).not.toHaveBeenCalled();
+  fireEvent.click(trigger);
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText("Không thể tải chi tiết đặt chỗ.");
+  fireEvent.click(dialog.getByRole("button", { name: "Thử lại" }));
+  await dialog.findByText("Phim mẫu");
+  expect(dialog.getByText(/Ghế đôi · 2 vị trí/)).toBeTruthy();
+  expect(dialog.getByText(/Số lượng 2/)).toBeTruthy();
+  expect(dialog.getByText(/125\.000\s*₫/)).toBeTruthy();
+  expect(detail).toHaveBeenLastCalledWith(row.id, { signal: expect.any(AbortSignal) });
+});
+
+it("shows the same detail message for a missing booking or one outside the cinema", async () => {
+  setup({ list: async () => ({ rows: [row], totalPages: 1 }), detail: async () => { throw { status: 404 }; } });
+  fireEvent.click(await screen.findByRole("button", { name: "Xem chi tiết BOOK-TEST" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  await dialog.findByText("Đặt chỗ không tồn tại hoặc nằm ngoài phạm vi truy cập.");
+  expect(dialog.queryByRole("button", { name: "Thử lại" })).toBeNull();
 });

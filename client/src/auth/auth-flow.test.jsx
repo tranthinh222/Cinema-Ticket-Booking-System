@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from "react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter } from "react-router";
@@ -15,6 +15,11 @@ const { ApiError } = await import("@/lib/api-client");
 
 let router;
 let answers;
+beforeAll(async () => {
+  // The initial protected navigation resolves its lazy route before RequireRole
+  // can render the login screen. Keep the cold chart import outside the DOM wait.
+  await import("@/pages/admin/reports");
+});
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
   answers = {};

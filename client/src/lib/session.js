@@ -24,14 +24,19 @@ export function bindSession(session, onExpired = () => {}) {
   expireSession = onExpired;
 }
 
-export async function adminRequest(path, options) {
+export async function sessionRequest(path, options) {
   const session = current;
   const onExpired = expireSession;
-  if (session?.user.role !== "admin") throw new ApiError(403, {});
+  if (!session) throw new ApiError(401, {});
   try {
     return await api(path, { ...options, token: session.token });
   } catch (error) {
     if (error.status === 401) onExpired(session.token);
     throw error;
   }
+}
+
+export async function adminRequest(path, options) {
+  if (current?.user.role !== "admin") throw new ApiError(403, {});
+  return sessionRequest(path, options);
 }

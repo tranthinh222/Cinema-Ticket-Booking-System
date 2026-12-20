@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import routes from './routes/index.js';
 import db from './db/knex.js';
+import { createAdminBookingModule } from './admin-bookings/router.js';
 import { createAuthModule } from './auth/router.js';
 import { createCatalogModule } from './catalog/router.js';
 import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations } from './cinema/router.js';
@@ -19,7 +20,8 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   const app = express();
   const auth = createAuthModule(database, { sendVerificationEmail });
   const catalog = createCatalogModule(database, catalogWriteAccess);
-  const documentation = [...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
+  const adminBookings = createAdminBookingModule(database);
+  const documentation = [adminBookings.registerOperations, ...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
   if (cinemaWriteAccess !== undefined) {
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
   }
@@ -30,6 +32,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
     res.json({ message: 'Cinema API is running' });
   });
   app.use('/api/auth', auth.router);
+  app.use('/api', adminBookings.router);
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
   app.use('/api', catalog.router);
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
