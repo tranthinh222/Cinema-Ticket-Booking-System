@@ -7,6 +7,7 @@ Các đường dẫn bên dưới có tiền tố `/api`. GET công khai; các t
 | GET            | `/movies`                    | Danh sách phim chưa xóa, có thể lọc và phân trang |
 | GET            | `/movies/autocomplete?q=...` | Gợi ý tối đa 20 phim theo tên                     |
 | GET            | `/movies/:slug`              | Chi tiết phim kèm thể loại                        |
+| GET            | `/movies/:slug/share`        | Trang HTML chia sẻ phim với Open Graph            |
 | POST           | `/movies`                    | Tạo phim và liên kết thể loại                     |
 | PATCH / DELETE | `/movies/:id`                | Sửa hoặc xóa mềm phim                             |
 | GET            | `/genres`                    | Danh sách thể loại                                |
@@ -29,3 +30,5 @@ node --env-file=.env --test test/movie-catalog.integration.test.js
 ```
 
 `npm test -w @cinema/api` chạy toàn bộ test của API; test phim tích hợp được đánh dấu skipped nếu không có `DB_NAME` và `DB_USER`. Có thể chạy riêng bằng `npm run test:integration -w @cinema/api` sau khi migrate database.
+
+Trang chia sẻ `GET /movies/:slug/share` trả HTML cho trình thu thập liên kết với metadata Open Graph. Dữ liệu phim được escape trước khi chèn vào HTML; chỉ ảnh HTTPS được đưa vào trang. Header CSP, Helmet và `Cache-Control: public, max-age=300` bảo vệ trang công khai; phản hồi của các thao tác ghi dùng `Cache-Control: no-store`. Đặt `CLIENT_ORIGIN` thành URL gốc của client để liên kết “Xem chi tiết phim” trỏ đúng môi trường (mặc định `http://localhost:5173`).

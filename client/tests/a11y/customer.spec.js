@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
-const routes = ["/", "/movies", "/movies/example", "/missing"];
+const routes = ["/", "/movies", "/movies/example", "/login", "/register", "/verify-email", "/missing"];
 for (const width of [360, 768, 1280]) {
   for (const path of routes) {
     test(`${path} is accessible and fits ${width}px`, async ({
@@ -10,8 +10,16 @@ for (const width of [360, 768, 1280]) {
       const errors = [];
 
       page.on("pageerror", (error) => errors.push(error.message));
+      if (path === "/movies/example") {
+        await page.route("**/api/movies/example", (route) => route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({ id: 1, slug: "example", title: "Phim thử nghiệm", description: "Một câu chuyện tại rạp chiếu phim.", status: "now_showing", age_rating: "P", duration_minutes: 90, release_date: "2026-12-16", genres: [{ id: 1, name: "Gia đình", slug: "gia-dinh" }] }),
+        }));
+      }
       await page.setViewportSize({ width, height: 900 });
       await page.goto(path);
+      if (path === "/movies/example") await expect(page.getByRole("heading", { name: "Phim thử nghiệm" })).toBeVisible();
       await expect(
         page.getByRole("navigation", { name: "Điều hướng chính" }),
       ).toBeVisible();

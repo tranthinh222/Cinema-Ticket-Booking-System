@@ -8,6 +8,7 @@ import {
 	moviePatch,
 } from "../src/movie-catalog/schemas.js";
 import { createMovieCatalogRouter } from "../src/movie-catalog/router.js";
+import { renderMovieSharePage, sharePageCsp } from "../src/movie-catalog/share-page.js";
 
 test("list query accepts only documented filters and sort columns", () => {
 	assert.deepEqual(movieListQuery.parse({}), {
@@ -75,4 +76,20 @@ test("write routes require both authentication and authorization middleware", ()
 		TypeError,
 	);
 	assert.doesNotThrow(() => createMovieCatalogRouter({ store }));
+});
+
+test("share page escapes movie text and never emits unsafe poster URLs", () => {
+	const html = renderMovieSharePage({
+		slug: "test-movie",
+		title: '<img src=x onerror="alert(1)">',
+		description: '</meta><script>alert(1)</script>',
+		poster_url: 'javascript:alert(1)',
+	}, "https://cinema.example");
+	assert.ok(html.includes("&lt;script&gt;"));
+	assert.ok(html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"));
+	assert.ok(!html.includes("<script>"));
+	assert.ok(!html.includes("javascript:"));
+	assert.ok(html.includes('href="https://cinema.example/movies/test-movie"'));
+	assert.match(sharePageCsp, /default-src 'none'/);
+	assert.match(sharePageCsp, /style-src 'sha256-/);
 });

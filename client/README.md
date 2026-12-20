@@ -46,6 +46,9 @@ The API must allow the configured client origin through CORS.
 | `/movies`       | Search, filters and paginated movie list from API               |
 | `/movies/:slug` | Movie detail placeholder; does not validate movie existence yet |
 | `/admin/movies` | Admin movie table and add/edit form (admin login required)      |
+| `/login`        | Sign in; returns to the page that asked for it                  |
+| `/register`     | Customer sign-up, then a "check your email" message             |
+| `/verify-email` | Opened from the verification email (`?token=`)                  |
 | `*`             | Not-found page inside the customer layout                       |
 
 Add a page module exporting `Component` and a child route with
@@ -99,7 +102,26 @@ Queries are fresh for one minute and inactive data is collected after five minut
 Stale queries retain TanStack's focus/reconnect refetch behavior. Network/5xx
 failures retry once; 4xx and aborts do not retry. Mutations never retry automatically.
 Override timing per feature: seat availability needs its own polling/stale settings.
-Clear private cached data on logout when auth is integrated.
+
+## Authentication
+
+`AuthProvider` (`src/auth/auth-provider.jsx`) holds `{ session, expired }` in Context
+with `useReducer`. Import the hooks from `@/lib/session`:
+
+- `useAuth()`: `{ session, expired, signIn, signOut }`.
+- `useSession()`: `{ user, token, expiresAt }`, or `null` for a guest.
+- `adminRequest(path, options)`: API call with the admin's token. A 401 ends the session.
+
+The token stays in memory, so reloading the page signs the user out until refresh
+tokens are added. Private cached queries are cleared when a session ends.
+
+To protect a route, set `handle: { roles: ["customer"] }` on it and wrap its layout
+or page in `RequireRole` (`src/auth/require-role.jsx`), as the admin layout does.
+Guests go to `/login` and come back afterwards; other roles see an access message.
+This only guides navigation: the API must check every request.
+
+Forms use react-hook-form with the zod schemas in `src/auth/schemas.js`, which
+mirror the API limits. `FormField` links labels, hints and errors to the input.
 
 ## Intl formatting
 
