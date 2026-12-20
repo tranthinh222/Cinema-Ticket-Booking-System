@@ -147,6 +147,8 @@ test('OpenAPI documents existing routes and accepts module registrations', {
   assert.equal(openapi, '3.1.0');
   assert.deepEqual(Object.keys(paths).sort(), [
     '/',
+    '/api/admin/bookings',
+    '/api/admin/bookings/{id}',
     '/api/auth/login',
     '/api/auth/me',
     '/api/auth/register',
@@ -164,6 +166,16 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/ticket-prices',
     '/api/ticket-prices/{id}',
   ]);
+  for (const path of ['/api/admin/bookings', '/api/admin/bookings/{id}']) {
+    assert.deepEqual(Object.keys(paths[path]), ['get']);
+    const operation = paths[path].get;
+    assert.deepEqual(operation.security, [{ bearerAuth: [] }]);
+    for (const status of [200, 400, 401, 403]) assert.ok(operation.responses[status]);
+  }
+  assert.ok(paths['/api/admin/bookings/{id}'].get.responses[404]);
+  const bookingQuery = paths['/api/admin/bookings'].get.parameters;
+  assert.deepEqual(bookingQuery.map(({ name }) => name).sort(), ['cinema_id', 'code', 'limit', 'page', 'status']);
+  assert.equal(bookingQuery.find(({ name }) => name === 'limit').schema.maximum, 100);
   // The default app mounts cinema writes behind admin sign-in.
   for (const [path, operations] of Object.entries(paths)) {
     if (!path.startsWith('/api/cinemas')) continue;
