@@ -6,10 +6,27 @@ const columns = [
   'created_at', 'updated_at',
 ];
 
+// Minutes kept free between two showtimes of the same room (cleaning, ads, entry).
+export const TURNAROUND_MINUTES = 15;
+
 // Only these changes are allowed through the API. started and completed are not set here.
 const transitions = { scheduled: ['on_sale', 'cancelled'], on_sale: ['cancelled'] };
 
 const showtimeNotFound = () => new HttpError(404, 'Showtime not found', { code: 'SHOWTIME_NOT_FOUND' });
+
+// Showtime columns plus the names a customer screen needs (movie, room, cinema).
+function withNames(query) {
+  return query
+    .join('movies as m', 'm.id', 's.movie_id')
+    .join('rooms as r', 'r.id', 's.room_id')
+    .join('cinemas as c', 'c.id', 's.cinema_id')
+    .select(
+      ...columns.map((column) => `s.${column}`),
+      'm.title as movie_title', 'm.slug as movie_slug', 'm.poster_url as movie_poster_url',
+      'm.duration_minutes', 'm.age_rating',
+      'r.name as room_name', 'c.name as cinema_name', 'c.city as cinema_city',
+    );
+}
 
 async function findRoom(trx, roomId, cinemaId) {
   const query = trx('rooms').where({ id: roomId, is_active: true });
@@ -34,7 +51,29 @@ function checkFormat(room, format) {
   }
 }
 
+function checkFuture(startsAt) {
+  if (new Date(startsAt).getTime() <= Date.now()) {
+    throw new HttpError(422, 'Showtime must start in the future', { code: 'STARTS_IN_PAST' });
+  }
+}
+
 const endsAt = (trx, startsAt, minutes) => trx.raw('?::timestamptz + make_interval(mins => ?)', [startsAt, minutes]);
+
+// A room shows one movie at a time. The room row is locked first so two parallel
+// requests cannot both schedule the same slot. Cancelled showtimes free their slot.
+async function checkRoomFree(trx, { roomId, startsAt, minutes, excludeId }) {
+  await trx('rooms').where({ id: roomId }).forUpdate().first('id');
+  const query = trx('showtimes')
+    .where('room_id', roomId)
+    .whereNot('status', 'cancelled')
+    .whereRaw('starts_at < ?::timestamptz + make_interval(mins => ?)', [startsAt, minutes + TURNAROUND_MINUTES])
+    .whereRaw('ends_at + make_interval(mins => ?) > ?::timestamptz', [TURNAROUND_MINUTES, startsAt]);
+  if (excludeId !== undefined) query.whereNot('id', excludeId);
+  const clash = await query.first('id');
+  if (clash) {
+    throw new HttpError(409, `Room already has showtime ${clash.id} in this period`, { code: 'SHOWTIME_OVERLAP' });
+  }
+}
 
 // Copies the room's active seats into showtime_seats. The room row is locked so the
 // layout cannot change while the snapshot is taken.
@@ -62,31 +101,33 @@ async function changeStatus(trx, showtime, status) {
 export function createShowtimeStore(db) {
   return {
     async listShowtimes({ movie_id: movieId, cinema_id: cinemaId, status, from, to }, pagination) {
-      const query = db('showtimes');
-      if (movieId) query.where('movie_id', movieId);
-      if (cinemaId) query.where('cinema_id', cinemaId);
-      if (status) query.where('status', status);
-      if (from) query.where('starts_at', '>=', from);
-      if (to) query.where('starts_at', '<', to);
+      const query = db('showtimes as s');
+      if (movieId) query.where('s.movie_id', movieId);
+      if (cinemaId) query.where('s.cinema_id', cinemaId);
+      if (status) query.where('s.status', status);
+      if (from) query.where('s.starts_at', '>=', from);
+      if (to) query.where('s.starts_at', '<', to);
 
       const [{ count }] = await query.clone().count('* as count');
-      const data = await query.select(columns).orderBy('starts_at').orderBy('id')
+      const data = await withNames(query).orderBy('s.starts_at').orderBy('s.id')
         .limit(pagination.limit).offset(pagination.offset);
       return { data, pagination: createPaginationMetadata(pagination, Number(count)) };
     },
 
     async getShowtime(id) {
-      const showtime = await db('showtimes').where({ id }).first(columns);
+      const showtime = await withNames(db('showtimes as s').where('s.id', id)).first();
       if (!showtime) throw showtimeNotFound();
       return showtime;
     },
 
     // cinema_id comes from the room; ends_at is starts_at plus the movie's duration.
     createShowtime({ movie_id: movieId, room_id: roomId, format, starts_at: startsAt }) {
+      checkFuture(startsAt);
       return db.transaction(async (trx) => {
         const room = await findRoom(trx, roomId);
         checkFormat(room, format);
         const movie = await findMovie(trx, movieId);
+        await checkRoomFree(trx, { roomId, startsAt, minutes: movie.duration_minutes });
         const [saved] = await trx('showtimes').insert({
           movie_id: movieId,
           room_id: roomId,
@@ -110,15 +151,19 @@ export function createShowtimeStore(db) {
         if (showtime.status !== 'scheduled') {
           throw new HttpError(409, 'Only scheduled showtimes can be edited', { code: 'SHOWTIME_NOT_EDITABLE' });
         }
+        if (fields.starts_at !== undefined) checkFuture(fields.starts_at);
 
+        const roomId = fields.room_id ?? showtime.room_id;
         if (fields.room_id !== undefined || fields.format !== undefined) {
-          const room = await findRoom(trx, fields.room_id ?? showtime.room_id, showtime.cinema_id);
+          const room = await findRoom(trx, roomId, showtime.cinema_id);
           checkFormat(room, fields.format ?? showtime.format);
         }
         const changes = { ...fields, updated_at: trx.fn.now() };
-        if (fields.movie_id !== undefined || fields.starts_at !== undefined) {
+        if (fields.movie_id !== undefined || fields.starts_at !== undefined || fields.room_id !== undefined) {
           const movie = await findMovie(trx, fields.movie_id ?? showtime.movie_id);
-          changes.ends_at = endsAt(trx, fields.starts_at ?? showtime.starts_at, movie.duration_minutes);
+          const startsAt = fields.starts_at ?? showtime.starts_at;
+          await checkRoomFree(trx, { roomId, startsAt, minutes: movie.duration_minutes, excludeId: id });
+          changes.ends_at = endsAt(trx, startsAt, movie.duration_minutes);
         }
         const [saved] = await trx('showtimes').where({ id }).update(changes).returning(columns);
         return saved;
