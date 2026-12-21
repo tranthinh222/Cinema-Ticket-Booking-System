@@ -12,6 +12,8 @@ export const routes = [
     children: [
       { index: true, lazy: () => import("@/pages/home") },
       { path: "movies", lazy: () => import("@/pages/movies") },
+      { path: "showtimes", lazy: () => import("@/pages/showtimes") },
+      { path: "showtimes/:id/seats", lazy: () => import("@/pages/seat-selection") },
       { path: "guest-bookings", lazy: () => import("@/pages/guest-bookings") },
       {
         path: "movies/:slug",

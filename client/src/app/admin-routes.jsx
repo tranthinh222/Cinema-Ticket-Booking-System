@@ -18,7 +18,9 @@ const catalogRoutes = {
 	combos: async () => ({ Component: (await import("@/pages/admin/catalog")).CombosPage }),
 	genres: () => import("@/pages/admin/genres"),
 	movies: () => import("@/pages/admin/movies"),
+	showtimes: () => import("@/pages/admin/showtimes"),
 	bookings: () => import("@/pages/admin/bookings"),
+	"check-in": () => import("@/pages/admin/check-in"),
 	reports: () => import("@/pages/admin/reports"),
 };
 
