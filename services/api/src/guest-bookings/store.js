@@ -18,9 +18,10 @@ async function findGuest(db, code, phone) {
     .join('cinemas as c', 'c.id', 's.cinema_id')
     .join('rooms as r', 'r.id', 's.room_id')
     .where('b.code', code).whereNull('b.user_id')
-    .first('b.id', 'b.code', 'b.customer_phone', 'b.status',
-      'b.total_amount', 'b.showtime_id', 'b.hold_id', 's.starts_at',
-      'm.title as movie_title', 'c.name as cinema_name', 'r.name as room_name');
+    .first('b.id', 'b.code', 'b.customer_phone', 'b.status', 'b.cancelled_at',
+      'b.seats_amount', 'b.combos_amount', 'b.total_amount', 'b.showtime_id', 'b.hold_id',
+      's.starts_at', 's.ends_at', 'm.title as movie_title', 'm.poster_url',
+      'c.name as cinema_name', 'r.name as room_name');
   if (!booking || (phone !== undefined && !samePhone(booking.customer_phone, phone))) throw missing();
   booking.seats = await db('booking_seats as bs')
     .join('showtime_seats as ss', function joinSeats() {
@@ -28,7 +29,7 @@ async function findGuest(db, code, phone) {
     })
     .where('bs.booking_id', booking.id)
     .orderBy(['ss.row_label', 'ss.column_number'])
-    .select('ss.row_label', 'ss.column_number', 'bs.seat_type');
+    .select('ss.row_label', 'ss.column_number', 'bs.seat_type', 'bs.price');
   booking.checked_in = Boolean(await db('tickets').where({ booking_id: booking.id }).whereNotNull('checked_in_at').first('id'));
   return booking;
 }
@@ -38,15 +39,24 @@ function publicBooking(booking, now) {
   return {
     code: booking.code,
     status: booking.status,
+    checkedIn: booking.checked_in,
+    cancelledAt: booking.cancelled_at,
     movieTitle: booking.movie_title,
+    posterUrl: booking.poster_url,
     cinemaName: booking.cinema_name,
     roomName: booking.room_name,
     startsAt: booking.starts_at,
-    seats: booking.seats.map(({ row_label, column_number, seat_type }) => ({
-      label: `${row_label}${column_number}`, type: seat_type,
+    endsAt: booking.ends_at,
+    seats: booking.seats.map(({ row_label, column_number, seat_type, price }) => ({
+      label: `${row_label}${column_number}`, type: seat_type, price,
     })),
+    seatsAmount: booking.seats_amount,
+    combosAmount: booking.combos_amount,
     totalAmount: booking.total_amount,
-    cancellation,
+    cancellation: {
+      ...cancellation,
+      deadline: new Date(new Date(booking.starts_at).getTime() - 3 * 3_600_000).toISOString(),
+    },
   };
 }
 
@@ -62,10 +72,10 @@ export function createGuestBookingStore(database, { now = () => new Date() } = {
         await trx.raw('SELECT pg_advisory_xact_lock(?, ?)', [20712, candidate.id]);
         const booking = await findGuest(trx, code, phone);
         if (!cancellationEligibility(booking, now()).eligible) throw conflict();
-        await trx('bookings').where({ id: booking.id }).update({
+        const [updated] = await trx('bookings').where({ id: booking.id }).update({
           status: 'cancelled', cancelled_at: trx.fn.now(),
           cancel_reason: 'Khách vãng lai yêu cầu hủy', updated_at: trx.fn.now(),
-        });
+        }).returning('cancelled_at');
         await trx('tickets').where({ booking_id: booking.id, status: 'active' }).update({ status: 'cancelled' });
         await trx('seat_holds').where({ id: booking.hold_id }).whereNull('released_at')
           .update({ released_at: trx.fn.now() });
@@ -73,7 +83,7 @@ export function createGuestBookingStore(database, { now = () => new Date() } = {
           .whereIn('seat_id', trx('booking_seats').where({ booking_id: booking.id }).select('seat_id'))
           .whereIn('status', ['held', 'sold'])
           .update({ status: 'available', hold_id: null, updated_at: trx.fn.now() });
-        return publicBooking({ ...booking, status: 'cancelled', checked_in: false }, now());
+        return publicBooking({ ...booking, status: 'cancelled', cancelled_at: updated.cancelled_at, checked_in: false }, now());
       });
     },
   };
