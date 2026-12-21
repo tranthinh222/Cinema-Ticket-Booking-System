@@ -1,5 +1,5 @@
 import { z } from 'zod';
-
+export const MAX_SEATS_PER_HOLD = 8;
 const idParam = z.strictObject({ id: z.coerce.number().int().positive() });
 
 export const showtimeParams = idParam;
