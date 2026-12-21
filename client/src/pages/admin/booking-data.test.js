@@ -4,6 +4,8 @@ import { bookingSource } from "./booking-data";
 
 const viewer = { id: 4, role: "manager", cinema_id: 1 };
 const session = { user: viewer, token: "fixture-token" };
+const apiBase = (import.meta.env.VITE_API_BASE_URL || "/api").replace(/\/+$/, "");
+const apiPath = (path) => `${apiBase}${path}`;
 const summary = {
   id: 16,
   code: "DEMOBK01",
@@ -36,7 +38,7 @@ it("sends the bearer and abort signal, and maps filters, pagination and list DTO
     totalAmount: 115000, cinemaName: "Sao Mai",
   }], totalPages: 3 });
   const [path, options] = fetch.mock.calls[0];
-  expect(path).toBe("/api/admin/bookings?page=2&limit=20&code=Demo+%2B01&status=confirmed&cinema_id=1");
+  expect(path).toBe(apiPath("/admin/bookings?page=2&limit=20&code=Demo+%2B01&status=confirmed&cinema_id=1"));
   expect(options.signal).toBe(signal);
   expect(options.headers.get("Authorization")).toBe("Bearer fixture-token");
 });
@@ -46,7 +48,7 @@ it("keeps manager requests scoped by the server and preserves the admin-only hel
   vi.stubGlobal("fetch", fetch);
   bindSession(session);
   await bookingSource.list({ code: "  ", cinema: "9", page: 1, pageSize: 20 }, { role: "manager" });
-  expect(fetch.mock.calls[0][0]).toBe("/api/admin/bookings?page=1&limit=20");
+  expect(fetch.mock.calls[0][0]).toBe(apiPath("/admin/bookings?page=1&limit=20"));
   await expect(adminRequest("/cinemas", { method: "POST" })).rejects.toMatchObject({ status: 403 });
   expect(fetch).toHaveBeenCalledTimes(1);
 });
@@ -76,7 +78,7 @@ it("maps details using the stored values and discards fields outside the UI DTO"
     confirmedAt: summary.created_at,
     cancelledAt: null,
   });
-  expect(fetch.mock.calls[0][0]).toBe("/api/admin/bookings/16");
+  expect(fetch.mock.calls[0][0]).toBe(apiPath("/admin/bookings/16"));
 });
 
 it("uses the existing session expiry callback for a 401 but leaves 403 and 404 to the view", async () => {
@@ -102,7 +104,7 @@ it("loads all cinema catalog pages and passes the same abort signal", async () =
   const { signal } = new AbortController();
   expect(await bookingSource.cinemas({ signal })).toEqual([{ id: 1, name: "Sao Mai" }, { id: 2, name: "Bình Minh" }]);
   expect(fetch.mock.calls.map(([url, options]) => [url, options.signal])).toEqual([
-    ["/api/cinemas?page=1&limit=100", signal],
-    ["/api/cinemas?page=2&limit=100", signal],
+    [apiPath("/cinemas?page=1&limit=100"), signal],
+    [apiPath("/cinemas?page=2&limit=100"), signal],
   ]);
 });
