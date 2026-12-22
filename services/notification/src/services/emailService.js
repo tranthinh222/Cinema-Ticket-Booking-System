@@ -1,3 +1,4 @@
+import { createQrAttachments } from '../mail/qrCode.js';
 import { renderTemplate } from '../templates/index.js';
 
 export class IdempotencyConflictError extends Error {
@@ -17,7 +18,8 @@ export function createEmailService({ repository, mailer }) {
   return {
     async send({ type, to, referenceId, idempotencyKey, data }) {
       // Validate and render first so invalid data never reaches the database.
-      const email = renderTemplate(type, data);
+      const { qrCodes, ...content } = renderTemplate(type, data);
+      const email = { ...content, attachments: await createQrAttachments(qrCodes) };
 
       const { notification, created } = await repository.insertOrGet({
         type,
