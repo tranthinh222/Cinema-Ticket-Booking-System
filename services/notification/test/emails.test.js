@@ -22,6 +22,11 @@ function createFakeRepository() {
       rows.push(row);
       return { notification: row, created: true };
     },
+    async claim(id) {
+      const row = rows.find((r) => r.id === id);
+      if (row.status !== 'failed' && !row.stale) return undefined;
+      return Object.assign(row, { status: 'queued', stale: false });
+    },
     async markSent(id) {
       const row = rows.find((r) => r.id === id);
       Object.assign(row, { status: 'sent', sent_at: new Date().toISOString(), error: null, attempts: row.attempts + 1 });

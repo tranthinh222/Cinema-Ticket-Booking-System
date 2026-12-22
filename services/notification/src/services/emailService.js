@@ -13,7 +13,7 @@ export class IdempotencyConflictError extends Error {
  * Sends a templated email at most once per idempotency key.
  * - new key: record as queued, send, then mark sent/failed
  * - key already sent or in progress: return the stored notification without resending
- * - key previously failed: retry the send
+ * - key previously failed, or its sender crashed: one request claims it and sends again
  */
 export function createEmailService({ repository, mailer }) {
   return {
@@ -38,8 +38,10 @@ export function createEmailService({ repository, mailer }) {
         if (notification.type !== type || notification.recipient_email !== to) {
           throw new IdempotencyConflictError();
         }
-        if (notification.status !== 'failed') {
-          return { notification, duplicate: true };
+        if (notification.status === 'sent') return { notification, duplicate: true };
+        // Failed or interrupted: only the request that wins the claim sends again.
+        if (!await repository.claim(notification.id)) {
+          return { notification: { ...notification, status: 'queued' }, duplicate: true };
         }
       }
 
