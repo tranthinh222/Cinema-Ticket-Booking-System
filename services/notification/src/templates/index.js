@@ -56,7 +56,12 @@ export const templates = {
       cinemaName: z.string().min(1).max(200),
       roomName: z.string().min(1).max(100),
       startsAt: z.iso.datetime({ offset: true }),
-      seats: z.array(z.string().min(1).max(10)).min(1).max(20),
+      // One ticket per seat; qrToken is tickets.qr_token, the only content of the QR code.
+      tickets: z.array(z.object({
+        seat: z.string().min(1).max(10),
+        qrToken: z.string().regex(/^[A-Za-z0-9._-]{16,128}$/, 'Invalid QR token'),
+      })).min(1).max(20)
+        .refine((tickets) => new Set(tickets.map(({ qrToken }) => qrToken)).size === tickets.length, 'QR tokens must be unique'),
       totalAmount: z.number().int().nonnegative(),
       manageUrl: url.optional(),
     }),
@@ -67,7 +72,7 @@ export const templates = {
         ['Phim', data.movieTitle],
         ['Rạp', `${data.cinemaName} – ${data.roomName}`],
         ['Suất chiếu', formatDateTime(data.startsAt)],
-        ['Ghế', data.seats.join(', ')],
+        ['Ghế', data.tickets.map(({ seat }) => seat).join(', ')],
         ['Tổng tiền', formatCurrency(data.totalAmount)],
       ];
       const table = rows

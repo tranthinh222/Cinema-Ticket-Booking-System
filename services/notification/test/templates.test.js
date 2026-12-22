@@ -15,7 +15,7 @@ const samples = {
     cinemaName: 'Rạp mẫu Sao Mai',
     roomName: 'Phòng 01',
     startsAt: '2026-12-20T19:30:00+07:00',
-    seats: ['A1', 'A2'],
+    tickets: [{ seat: 'A1', qrToken: 'qr-token-seat-a1-0001' }, { seat: 'A2', qrToken: 'qr-token-seat-a2-0001' }],
     totalAmount: 130000,
   },
   booking_cancelled: {
@@ -45,6 +45,13 @@ describe('email templates', () => {
     const { text } = renderTemplate('e_ticket', samples.e_ticket);
     assert.match(text, /19:30/);
     assert.match(text, /130\.000\s?₫/);
+  });
+
+  test('e_ticket needs one valid, distinct QR token per seat', () => {
+    const [first, second] = samples.e_ticket.tickets;
+    for (const tickets of [[], [{ seat: 'A1' }], [{ ...first, qrToken: 'short' }], [first, { ...second, qrToken: first.qrToken }]]) {
+      assert.throws(() => renderTemplate('e_ticket', { ...samples.e_ticket, tickets }), ZodError);
+    }
   });
 
   test('user-supplied values are HTML-escaped', () => {
