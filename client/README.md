@@ -184,3 +184,19 @@ checks the four customer routes at 360/768/1280px, keyboard navigation, 320px re
 reduced motion, console errors and axe WCAG 2.2 AA rules. Screenshots and axe
 attachments are in `client/test-results/`. CI runs this suite independently of
 backend Docker Compose. See `docs/accessibility.md` for verification limits.
+
+### Guest-flow E2E and performance
+
+Start the local Docker Compose stack and set `E2E_DATABASE_URL` to its local
+`cinema_api` database before running `npm run test:e2e` from the repository root.
+The Playwright test starts a separate Vite server on port 4174, creates a unique
+paid guest booking fixture, visits the real movie catalog and ticket lookup UI,
+tests wrong-phone rejection and successful cancellation, then removes its fixture.
+It uses the real API and PostgreSQL, without intercepted responses. CI supplies
+the database URL automatically. Booking creation and payment checkout are not in
+this browser test yet because Core API has no booking-creation endpoint.
+
+After `npm run build -w client`, run `npm run perf:budget -w client` to check the
+250 KiB gzip budget for initial JS/CSS. The reports page loads Recharts only
+when a report has chart data, so an empty report no longer downloads the chart
+library. This budget check does not replace a Lighthouse desktop audit.

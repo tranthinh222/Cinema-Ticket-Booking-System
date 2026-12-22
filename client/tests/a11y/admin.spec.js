@@ -79,6 +79,8 @@ async function checkAccessibilityAndReflow(page) {
 }
 
 test("opens admin routes directly and keeps the admin shell for unknown pages", async ({ page }) => {
+	await page.route("**/api/admin/bookings?*", route => route.fulfill({ json: { data: [], pagination: { totalPages: 0 } } }));
+	await page.route("**/api/cinemas?*", route => route.fulfill({ json: { data: [], pagination: { totalPages: 0 } } }));
 	await openAdmin(page, "/admin/bookings");
 	await expect(page.getByRole("heading", { level: 1 })).toHaveText("Quản lý đặt chỗ");
 	const sidebar = page.getByRole("navigation", { name: sidebarName });

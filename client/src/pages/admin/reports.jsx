@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bar, BarChart, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DatePickerField } from "@/components/admin/date-picker-field";
 import { api } from "@/lib/api-client";
 import { chartRows, dayCount, displayDay, parseDisplayDay, presetDates, shiftDay } from "@/lib/report-utils";
@@ -44,58 +43,7 @@ function Metric({ label, value, detail, delta, percent }) {
     {detail && <p className="mt-2 text-xs text-muted-foreground">{detail}</p>}<p className="mt-2 text-xs text-muted-foreground">{delta}</p></div>;
 }
 
-function axisMoney(value) {
-  if (value === 0) return "0";
-  if (value >= 1_000_000) return `${number.format(value / 1_000_000)} tr`;
-  if (value >= 1_000) return `${number.format(value / 1_000)}k`;
-  return number.format(value);
-}
-
-function upperDomain(max) {
-  if (!max) return 1;
-  const step = 10 ** Math.floor(Math.log10(max));
-  return Math.ceil(max * 1.15 / step) * step;
-}
-
-function chartLabel(day, groupBy) {
-  return groupBy === "month" ? `${day.slice(5, 7)}/${day.slice(0, 4)}` : `${groupBy === "week" ? "Tuần từ " : ""}${displayDay(day)}`;
-}
-
-function RevenueChart({ rows, groupBy }) {
-  return <section aria-labelledby="daily-revenue" className="rounded-xl border bg-card p-4 sm:p-5">
-    <h2 id="daily-revenue" className="text-lg font-semibold">Doanh thu và lấp đầy theo thời gian</h2>
-    <p className="mb-3 text-sm text-muted-foreground">Cột: doanh thu (VNĐ). Đường: lấp đầy (%). Ngày không có suất chiếu được hiển thị bằng 0.</p>
-    <div className="h-72" role="img" aria-label="Biểu đồ doanh thu và tỉ lệ lấp đầy; số liệu chi tiết có trong bảng theo ngày">
-      <ResponsiveContainer width="100%" height="100%"><ComposedChart data={rows} margin={{ top: 12, right: 4, left: 0 }}>
-        <CartesianGrid vertical={false} strokeDasharray="3 3" />
-        <XAxis dataKey="day" tickFormatter={(value) => chartLabel(value, groupBy)} minTickGap={40} />
-        <YAxis yAxisId="money" width={58} domain={[0, upperDomain]} tickFormatter={axisMoney} allowDecimals={false} />
-        <YAxis yAxisId="percent" orientation="right" width={38} domain={[0, 100]} ticks={[0, 25, 50, 75, 100]} tickFormatter={(value) => `${value}%`} />
-        <Tooltip labelFormatter={(value) => chartLabel(value, groupBy)} formatter={(value, name) => [name === "Doanh thu" ? money(value) : `${number.format(value)}%`, name]} />
-        <Legend />
-        <Bar yAxisId="money" dataKey="revenue" name="Doanh thu" fill="var(--primary)" maxBarSize={48} radius={[4, 4, 0, 0]} />
-        <Line yAxisId="percent" dataKey="occupancyPercent" name="Lấp đầy" stroke="var(--chart-2)" strokeWidth={2} strokeDasharray="5 3" dot={rows.length <= 60 ? { r: 2 } : false} />
-      </ComposedChart></ResponsiveContainer>
-    </div>
-  </section>;
-}
-
-function TopChart({ title, rows }) {
-  if (!rows.length) return null;
-  const top = [...rows].sort((a, b) => b.revenue - a.revenue).slice(0, 5);
-  return <section className="min-w-0 rounded-xl border bg-card p-4 sm:p-5">
-    <h2 className="text-lg font-semibold">{title}</h2><p className="text-sm text-muted-foreground">Top 5 theo doanh thu giao dịch thành công</p>
-    <div className="mt-3 h-64" role="img" aria-label={`${title}; số liệu chi tiết có trong bảng tương ứng`}>
-      <ResponsiveContainer width="100%" height="100%"><BarChart data={top} layout="vertical" margin={{ right: 10, left: 0 }}>
-        <CartesianGrid horizontal={false} strokeDasharray="3 3" />
-        <XAxis type="number" tickFormatter={axisMoney} domain={[0, upperDomain]} />
-        <YAxis type="category" dataKey="name" width={100} tickFormatter={(value) => value.length > 14 ? `${value.slice(0, 13)}…` : value} />
-        <Tooltip formatter={(value) => [money(value), "Doanh thu"]} />
-        <Bar dataKey="revenue" name="Doanh thu" fill="var(--primary)" maxBarSize={24} radius={[0, 4, 4, 0]} />
-      </BarChart></ResponsiveContainer>
-    </div>
-  </section>;
-}
+const SalesCharts = lazy(() => import("@/components/admin/sales-charts"));
 
 export function Component() {
   const session = useSession();
@@ -160,8 +108,9 @@ export function Component() {
           <details className="text-sm text-muted-foreground"><summary className="w-fit cursor-pointer rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring">Cách tính số liệu</summary><p className="mt-2">Doanh thu và vé bán tính từ giao dịch thanh toán thành công, theo ngày chiếu; vé bán vẫn gồm vé đã hủy sau thanh toán. Vé đang hiệu lực không gồm vé đã hủy. Lấp đầy = vé đang hiệu lực / tổng ghế của các suất chiếu trong kỳ. Kỳ trước có cùng số ngày và cùng bộ lọc phim/rạp.</p></details>
           {data.byDay.length ? <>
             <label className="flex max-w-48 flex-col gap-1 text-sm font-medium">Gộp biểu đồ theo<select className={fieldClass} value={groupBy} onChange={(event) => setGroupBy(event.target.value)}><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></label>
-            <RevenueChart rows={chartRows(data.byDay, filters.from, filters.to, groupBy)} groupBy={groupBy} />
-            <div className="grid gap-3 xl:grid-cols-2"><TopChart title="Top phim" rows={data.byMovie} /><TopChart title="Top rạp" rows={data.byCinema} /></div>
+            <Suspense fallback={<Skeleton role="status" aria-label="Đang tải biểu đồ" className="h-72" />}>
+              <SalesCharts dailyRows={chartRows(data.byDay, filters.from, filters.to, groupBy)} movieRows={data.byMovie} cinemaRows={data.byCinema} groupBy={groupBy} />
+            </Suspense>
             <div role="group" aria-label="Chọn bảng báo cáo" className="flex flex-wrap gap-2">{tabs.map((tab) => <Button key={tab.key} type="button" variant={activeTab === tab.key ? "default" : "outline"} aria-pressed={activeTab === tab.key} onClick={() => setActiveTab(tab.key)}>{tab.label}</Button>)}</div>
             <ReportTable key={activeTab} tab={table} rows={data[activeTab]} totalRevenue={data.summary.revenue} />
           </> : <p role="status" className="rounded-xl border bg-card p-8 text-center text-muted-foreground">Không có suất chiếu trong khoảng thời gian đã chọn.</p>}

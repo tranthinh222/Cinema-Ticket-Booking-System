@@ -26,6 +26,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      - run: npm run perf:budget -w client
 
   test:
     name: Test
@@ -121,7 +122,9 @@ jobs:
       - if: steps.compose.outputs.enabled == 'true'
         run: npx playwright install --with-deps chromium
       - if: steps.compose.outputs.enabled == 'true'
-        run: npm run test:e2e --if-present
+        env:
+          E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/cinema_api
+        run: npm run test:e2e
       - name: Upload Playwright report
         if: failure() && steps.compose.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4

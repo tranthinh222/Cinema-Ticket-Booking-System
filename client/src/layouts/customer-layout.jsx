@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { Clapperboard } from "lucide-react";
+import { ChevronDown, Clapperboard, UserRound } from "lucide-react";
 import {
   Link,
   NavLink,
@@ -21,6 +21,16 @@ const navigationLinks = [
 
 function AccountMenu() {
   const { session, signOut } = useAuth();
+  const menuRef = useRef(null);
+  const triggerRef = useRef(null);
+  useEffect(() => {
+    if (!session) return;
+    const closeOutside = (event) => {
+      if (menuRef.current && !menuRef.current.contains(event.target)) menuRef.current.open = false;
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [session]);
   if (!session) {
     return (
       <div className="flex gap-2">
@@ -31,11 +41,21 @@ function AccountMenu() {
   }
   const { full_name: name, role } = session.user;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="max-w-40 truncate text-sm font-medium" title={name}>{name}</span>
-      {adminAreaRoles.includes(role) && <Button asChild variant="ghost"><Link to={adminPath}>Quản trị</Link></Button>}
-      <Button variant="outline" onClick={signOut}>Đăng xuất</Button>
-    </div>
+    <details ref={menuRef} className="relative" onKeyDown={(event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        menuRef.current.open = false;
+        window.requestAnimationFrame(() => triggerRef.current?.focus());
+      }
+    }}>
+      <summary ref={triggerRef} aria-label={`Tài khoản của ${name}`} className="flex min-h-11 max-w-48 cursor-pointer list-none items-center gap-2 rounded-lg border bg-card px-4 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+        <UserRound aria-hidden="true" className="size-4 shrink-0" /><span className="truncate">{name}</span><ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+      </summary>
+      <div className="absolute right-0 z-50 mt-2 min-w-48 max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-1 text-sm shadow-lg">
+        {adminAreaRoles.includes(role) && <Link to={adminPath} onClick={() => { menuRef.current.open = false; }} className="flex min-h-11 items-center rounded-md px-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Quản trị</Link>}
+        <button type="button" onClick={signOut} className="flex min-h-11 w-full cursor-pointer items-center rounded-md px-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Đăng xuất</button>
+      </div>
+    </details>
   );
 }
 
