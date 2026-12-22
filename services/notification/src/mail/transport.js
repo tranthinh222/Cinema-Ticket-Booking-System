@@ -16,8 +16,8 @@ export function createTransport(env) {
  */
 export function createMailer({ transport, from }) {
   return {
-    async send({ to, subject, html, text }) {
-      const info = await transport.sendMail({ from, to, subject, html, text });
+    async send({ to, subject, html, text, attachments }) {
+      const info = await transport.sendMail({ from, to, subject, html, text, attachments });
       return { messageId: info.messageId };
     },
   };
