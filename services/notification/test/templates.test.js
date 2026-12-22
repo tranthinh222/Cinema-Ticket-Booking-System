@@ -54,6 +54,15 @@ describe('email templates', () => {
     }
   });
 
+  test('e_ticket shows one QR image per seat and never prints the token', () => {
+    const { html, text, qrCodes } = renderTemplate('e_ticket', samples.e_ticket);
+    assert.deepEqual(qrCodes.map(({ value }) => value), samples.e_ticket.tickets.map(({ qrToken }) => qrToken));
+    for (const { cid, value } of qrCodes) {
+      assert.ok(html.includes(`src="cid:${cid}"`));
+      assert.ok(!html.includes(value) && !text.includes(value));
+    }
+  });
+
   test('user-supplied values are HTML-escaped', () => {
     const { html } = renderTemplate('verify_email', {
       ...samples.verify_email,

@@ -5,7 +5,8 @@ const url = z.url({ protocol: /^https?$/ });
 
 /**
  * One entry per notification_type. `schema` validates the `data` sent by the caller;
- * `render` returns the subject plus HTML and plain-text bodies.
+ * `render` returns the subject plus HTML and plain-text bodies, and optionally the
+ * `qrCodes` whose images the HTML refers to by cid.
  */
 export const templates = {
   verify_email: {
@@ -78,16 +79,28 @@ export const templates = {
       const table = rows
         .map(([label, value]) => `<tr><td style="padding:6px 12px 6px 0;color:#71717a">${label}</td><td style="padding:6px 0;font-weight:600">${escapeHtml(value)}</td></tr>`)
         .join('');
+      const qrCodes = data.tickets.map(({ qrToken }, index) => ({
+        cid: `ticket-${index + 1}@cinema`,
+        filename: `ve-${index + 1}.png`,
+        value: qrToken,
+      }));
+      const ticketBlocks = data.tickets
+        .map(({ seat }, index) => `<div style="margin:16px 0;padding:16px;border:1px dashed #a1a1aa;border-radius:8px;text-align:center">
+      <p style="margin:0 0 8px;font-weight:600">Ghế ${escapeHtml(seat)}</p>
+      <img src="cid:${qrCodes[index].cid}" width="200" height="200" alt="Mã QR của vé ghế ${escapeHtml(seat)}" style="display:block;margin:0 auto">
+    </div>`)
+        .join('');
       const html = layout({
         title: 'Đặt vé thành công',
         body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
     <p>Cảm ơn bạn đã đặt vé. Thông tin vé của bạn:</p>
     <table style="border-collapse:collapse">${table}</table>
-    <p>Vui lòng xuất trình mã đặt chỗ tại quầy soát vé.</p>
+    <p>Vui lòng đưa mã QR của từng vé cho nhân viên soát vé. Không chia sẻ mã QR cho người khác.</p>
+    ${ticketBlocks}
     ${data.manageUrl ? button(data.manageUrl, 'Xem chi tiết đặt chỗ') : ''}`,
       });
       const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
-      return { subject, html, text };
+      return { subject, html, text, qrCodes };
     },
   },
 
