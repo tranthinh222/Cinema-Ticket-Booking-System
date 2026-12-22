@@ -8,6 +8,7 @@ import { AuthProvider } from "@/auth/auth-provider";
 import { routes } from "@/app/routes";
 import { BookingProvider } from "@/features/booking/booking-provider";
 import { OrderSummary } from "@/components/booking/order-summary";
+import { bookingNavigation } from "@/pages/booking";
 
 const SAMPLE_COMBOS = [
   {
@@ -60,9 +61,10 @@ function renderBookingRoute(entry) {
 
 describe("booking flow UI (CTBS-98)", () => {
   it("completes combo selection, customer validation, and live VND summary", async () => {
+    const redirectSpy = vi.spyOn(bookingNavigation, "redirect").mockImplementation(() => {});
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (url) => {
+      vi.fn(async (url, options = {}) => {
         const path = new URL(String(url), "http://localhost").pathname;
         if (path === "/api/combos") {
           return new Response(
@@ -74,6 +76,22 @@ describe("booking flow UI (CTBS-98)", () => {
           return new Response(
             JSON.stringify({ data: SAMPLE_PRICES, pagination: { page: 1, total: 3, totalPages: 1 } }),
             { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (path === "/api/bookings" && options.method === "POST") {
+          return new Response(
+            JSON.stringify({
+              booking: { id: 101, code: "BK101XYZ", status: "pending", total_amount: 245000 },
+              seats: [],
+              combos: [],
+              payment: {
+                transaction_id: 501,
+                status: "pending",
+                amount: 245000,
+                checkout_url: "http://localhost:3001/payments/501?token=mock",
+              },
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
           );
         }
         throw new Error(`Unexpected path: ${path}`);
@@ -92,6 +110,8 @@ describe("booking flow UI (CTBS-98)", () => {
           format: "2D",
           startsAt: "2026-12-16T19:00:00+07:00", // Wednesday -> weekday
         },
+        holdId: 44,
+        holdToken: "hold-token-44",
         seats: [
           { seatId: 1, rowLabel: "A", columnNumber: 1, seatType: "standard", span: 1 },
           { seatId: 2, rowLabel: "C", columnNumber: 1, seatType: "couple", span: 2 },
@@ -142,12 +162,14 @@ describe("booking flow UI (CTBS-98)", () => {
     expect(screen.getByText("Combo Sao Mai × 1")).toBeTruthy();
     expect(screen.getByText(/245\.000/)).toBeTruthy();
 
-    // Confirm booking -> renders status confirmation banner
+    // Confirm booking -> calls POST /api/bookings, renders confirmation banner, and redirects to checkout_url
     fireEvent.click(screen.getByRole("button", { name: "Xác nhận đặt vé" }));
     const confirmationTitle = await screen.findByText("Đơn đặt vé đã sẵn sàng xác nhận");
     const statusBanner = confirmationTitle.closest('[role="status"]');
     expect(statusBanner).toBeTruthy();
     expect(statusBanner.textContent).toContain("245.000");
+    expect(redirectSpy).toHaveBeenCalledWith("http://localhost:3001/payments/501?token=mock");
+    redirectSpy.mockRestore();
   });
 
   it("handles empty seat state and recovers when combo API fails then retries", async () => {
