@@ -342,4 +342,159 @@ describe("booking flow UI (CTBS-98)", () => {
     const banner = screen.getByRole("status");
     expect(banner.textContent).toContain("60.000");
   });
+
+  it("sends POST /api/bookings with X-Hold-Token, handles 409 HOLD_EXPIRED, and requires hold", async () => {
+    const redirectSpy = vi.spyOn(bookingNavigation, "redirect").mockImplementation(() => {});
+    const bookingRequests = [];
+    let attempt = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url, options = {}) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/combos") {
+          return new Response(
+            JSON.stringify({ data: SAMPLE_COMBOS, pagination: { page: 1, total: 2, totalPages: 1 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (path === "/api/ticket-prices") {
+          return new Response(
+            JSON.stringify({ data: SAMPLE_PRICES, pagination: { page: 1, total: 3, totalPages: 1 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (path === "/api/bookings" && options.method === "POST") {
+          attempt += 1;
+          bookingRequests.push({
+            headers: Object.fromEntries(new Headers(options.headers).entries()),
+            body: JSON.parse(options.body),
+          });
+          if (attempt === 1) {
+            return new Response(
+              JSON.stringify({ error: "Seat hold has expired", code: "HOLD_EXPIRED" }),
+              { status: 409, headers: { "content-type": "application/json" } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              booking: { id: 88, code: "BK88DEMO", status: "pending", total_amount: 125000 },
+              seats: [],
+              combos: [],
+              payment: {
+                transaction_id: 880,
+                status: "pending",
+                amount: 125000,
+                checkout_url: "http://localhost:3001/payments/880?token=xyz",
+              },
+            }),
+            { status: 201, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      }),
+    );
+
+    renderBookingRoute({
+      pathname: "/booking/12",
+      state: {
+        step: "summary",
+        showtime: {
+          id: 12,
+          cinemaId: 1,
+          format: "2D",
+          startsAt: "2026-12-16T19:00:00+07:00",
+        },
+        holdId: 71,
+        holdToken: "secret-hold-71",
+        seats: [{ seatId: 1, rowLabel: "A", columnNumber: 1, seatType: "standard", span: 1 }],
+        comboSelections: [{ comboId: 1, quantity: 1 }],
+        customer: { fullName: "Nguyễn An", email: "an@example.com", phone: "0901234567" },
+      },
+    });
+
+    await screen.findByRole("heading", { name: "Bước 3: Tóm tắt đơn đặt vé" });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xác nhận đặt vé" }).disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận đặt vé" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Thời gian giữ ghế đã hết hạn");
+    expect(redirectSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận đặt vé" }));
+    await waitFor(() => expect(redirectSpy).toHaveBeenCalledWith("http://localhost:3001/payments/880?token=xyz"));
+    expect(bookingRequests[1].headers["x-hold-token"]).toBe("secret-hold-71");
+    expect(bookingRequests[1].body.hold_id).toBe(71);
+    expect(bookingRequests[1].body.combos).toEqual([{ combo_id: 1, quantity: 1 }]);
+    expect(bookingRequests[1].body.return_url).toContain("/booking/result");
+    redirectSpy.mockRestore();
+  });
+
+  it("hydrates showtime via GET /api/showtimes/:id and snake_case query params, and guards missing hold", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/showtimes/55") {
+          return new Response(
+            JSON.stringify({
+              id: 55,
+              cinema_id: 1,
+              format: "2D",
+              starts_at: "2026-12-16T19:00:00+07:00",
+              movie_title: "Phim Hydration",
+              cinema_name: "Rạp Hydration",
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (path === "/api/combos") {
+          return new Response(
+            JSON.stringify({ data: SAMPLE_COMBOS, pagination: { page: 1, total: 2, totalPages: 1 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (path === "/api/ticket-prices") {
+          return new Response(
+            JSON.stringify({ data: SAMPLE_PRICES, pagination: { page: 1, total: 3, totalPages: 1 } }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        throw new Error(`Unexpected path: ${path}`);
+      }),
+    );
+
+    renderBookingRoute({
+      pathname: "/booking/55",
+      search: "?hold_id=550&hold_token=tok-550&step=summary",
+      state: {
+        customer: { fullName: "Khách Test", email: "khach@example.com", phone: "0901234567" },
+      },
+    });
+
+    await screen.findByText("Phim Hydration");
+    expect(document.body.textContent).toContain("Rạp Hydration");
+
+    // When hold_id/hold_token are absent on a fresh route, confirming shows missing-hold alert without calling API.
+    cleanup();
+    router?.dispose();
+    renderBookingRoute({
+      pathname: "/booking/55",
+      state: {
+        step: "summary",
+        showtime: { id: 55, cinema_id: 1, format: "2D", starts_at: "2026-12-16T19:00:00+07:00" },
+        customer: { fullName: "Khách Test", email: "khach@example.com", phone: "0901234567" },
+      },
+    });
+
+    await screen.findByRole("heading", { name: "Bước 3: Tóm tắt đơn đặt vé" });
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Xác nhận đặt vé" }).disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Xác nhận đặt vé" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Bạn chưa giữ ghế cho suất chiếu này");
+  });
 });
