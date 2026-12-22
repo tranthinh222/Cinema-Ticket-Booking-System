@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createQrAttachments } from '../mail/qrCode.js';
 import { renderTemplate } from '../templates/index.js';
 
@@ -19,7 +20,11 @@ export function createEmailService({ repository, mailer }) {
     async send({ type, to, referenceId, idempotencyKey, data }) {
       // Validate and render first so invalid data never reaches the database.
       const { qrCodes, ...content } = renderTemplate(type, data);
-      const email = { ...content, attachments: await createQrAttachments(qrCodes) };
+      const email = {
+        ...content,
+        attachments: await createQrAttachments(qrCodes),
+        dedupeId: createHash('sha256').update(idempotencyKey).digest('hex').slice(0, 32),
+      };
 
       const { notification, created } = await repository.insertOrGet({
         type,
