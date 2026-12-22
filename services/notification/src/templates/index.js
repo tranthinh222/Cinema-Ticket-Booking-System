@@ -99,7 +99,7 @@ export const templates = {
     ${ticketBlocks}
     ${data.manageUrl ? button(data.manageUrl, 'Xem chi tiết đặt chỗ') : ''}`,
       });
-      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
+      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}\n\nMã QR nằm trong phần hình ảnh của email. Nếu không xem được, hãy đọc mã đặt chỗ ${data.bookingCode} cho nhân viên tại quầy.${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
       return { subject, html, text, qrCodes };
     },
   },
