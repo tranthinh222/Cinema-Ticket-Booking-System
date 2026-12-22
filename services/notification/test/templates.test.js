@@ -97,4 +97,12 @@ describe('mailer', () => {
     assert.equal(sent[0].from, 'Cinema <no-reply@cinema.local>');
     assert.equal(sent[0].to, 'a@example.com');
   });
+
+  test('keeps the Message-ID stable for the same email', async () => {
+    const sent = [];
+    const transport = { sendMail: async (message) => { sent.push(message); return { messageId: message.messageId }; } };
+    const mailer = createMailer({ transport, from: 'Cinema <no-reply@cinema.local>' });
+    const { messageId } = await mailer.send({ to: 'a@example.com', subject: 'S', html: 'H', text: 'T', dedupeId: 'abc' });
+    assert.equal(messageId, '<abc@cinema.local>');
+  });
 });

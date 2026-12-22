@@ -20,9 +20,12 @@ export function createTransport(env) {
  * and tests can pass a fake.
  */
 export function createMailer({ transport, from }) {
+  const domain = /@([^\s>]+)/.exec(from)?.[1] ?? 'localhost';
   return {
-    async send({ to, subject, html, text, attachments }) {
-      const info = await transport.sendMail({ from, to, subject, html, text, attachments });
+    async send({ to, subject, html, text, attachments, dedupeId }) {
+      // The same email keeps the same Message-ID, so a mailbox can drop a second copy.
+      const messageId = dedupeId && `<${dedupeId}@${domain}>`;
+      const info = await transport.sendMail({ from, to, subject, html, text, attachments, messageId });
       return { messageId: info.messageId };
     },
   };
