@@ -6,6 +6,11 @@ export function createTransport(env) {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
     secure: env.SMTP_SECURE,
+    // A send must end well before its claim expires (see notificationRepository.js),
+    // otherwise a retry could send the same email again. The defaults are 2 to 10 minutes.
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
     auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } : undefined,
   });
 }
