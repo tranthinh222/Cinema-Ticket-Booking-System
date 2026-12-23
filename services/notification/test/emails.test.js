@@ -176,6 +176,31 @@ describe('POST /api/notifications/emails', () => {
     assert.equal(mailer.sent.length, 0);
   });
 
+  test('sends once for parallel requests, whether new or retried', async () => {
+    const first = await Promise.all([post(ticketBody()), post(ticketBody()), post(ticketBody())]);
+    assert.equal(first.filter(({ status }) => status === 201).length, 1);
+    assert.equal(mailer.sent.length, 1);
+
+    repository.rows[0].status = 'failed';
+    const retries = await Promise.all([post(ticketBody()), post(ticketBody()), post(ticketBody())]);
+    assert.equal(retries.filter(({ status }) => status === 201).length, 1);
+    assert.equal(mailer.sent.length, 2);
+    assert.equal(mailer.sent[0].dedupeId, mailer.sent[1].dedupeId);
+  });
+
+  test('answers 202 during a send and takes over after a crash', async () => {
+    await post(ticketBody());
+    Object.assign(repository.rows[0], { status: 'queued', sent_at: null });
+    const busy = await post(ticketBody());
+    assert.equal(busy.status, 202);
+    assert.equal((await busy.json()).status, 'queued');
+    assert.equal(mailer.sent.length, 1);
+
+    repository.rows[0].stale = true;
+    assert.equal((await post(ticketBody())).status, 201);
+    assert.equal(mailer.sent.length, 2);
+  });
+
   test('validates the envelope', async () => {
     const res = await post(validBody({ type: 'sms', to: 'not-an-email' }));
     assert.equal(res.status, 400);
