@@ -7,7 +7,7 @@ import { landingPath } from "./landing-path";
  * Shows its children only to the roles in `handle.roles` of every matched route.
  * This is for navigation only: the API checks every request again.
  */
-export function RequireRole({ children }) {
+export function RequireRole({ children, deniedElement: DeniedElement = "main" }) {
   const { session, signOut } = useAuth();
   const matches = useMatches();
   const { pathname, search, hash } = useLocation();
@@ -20,7 +20,7 @@ export function RequireRole({ children }) {
   if (allowed) return children;
 
   return (
-    <main className="mx-auto flex max-w-xl flex-col items-start gap-4 px-5 py-16">
+    <DeniedElement className="mx-auto flex max-w-xl flex-col items-start gap-4 px-5 py-16">
       <title>Không có quyền truy cập | Cinema</title>
       <h1 className="text-2xl font-bold">Bạn không có quyền truy cập trang này</h1>
       <p className="text-muted-foreground">
@@ -32,6 +32,6 @@ export function RequireRole({ children }) {
         </Button>
         <Button variant="outline" onClick={signOut}>Đăng xuất</Button>
       </div>
-    </main>
+    </DeniedElement>
   );
 }
