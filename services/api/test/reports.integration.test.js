@@ -16,10 +16,12 @@ import { seed as seedMovies } from '../src/db/seeds/20261203000300_movie_catalog
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
 import { createSalesReportStore } from '../src/reports/store.js';
+import { createApp } from '../src/app.js';
+import { signAccessToken } from '../src/auth/tokens.js';
 
-const connection = process.env.REPORTS_TEST_DATABASE_URL;
+const connection = process.env.REPORTS_TEST_DATABASE_URL || process.env.DATABASE_URL;
 
-test('sales report counts successful payments and active tickets by local showtime date',
+test('guest cancellation and sales report preserve paid revenue by local showtime date',
   { skip: !connection && 'Set REPORTS_TEST_DATABASE_URL to a local test database' }, async (t) => {
     const target = new URL(connection);
     assert.match(target.hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/);
@@ -52,4 +54,48 @@ test('sales report counts successful payments and active tickets by local showti
     const filtered = await createSalesReportStore(trx)({ from: day, to: day, cinemaId: 2_147_483_647 });
     assert.equal(filtered.summary.revenue, 0);
     assert.equal(filtered.byDay.length, 0);
+
+    const previousSecret = process.env.JWT_ACCESS_SECRET;
+    process.env.JWT_ACCESS_SECRET = 'test-secret-for-guest-and-report-routes-123456';
+    t.after(() => {
+      if (previousSecret === undefined) delete process.env.JWT_ACCESS_SECRET;
+      else process.env.JWT_ACCESS_SECRET = previousSecret;
+    });
+    const token = (await signAccessToken({ id: 1, role: 'admin' })).accessToken;
+    const server = createApp({ database: trx }).listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${server.address().port}/api`;
+    try {
+      const lookup = await fetch(`${base}/guest-bookings/DEMOBK02`);
+      assert.equal(lookup.status, 200);
+      assert.equal(lookup.headers.get('cache-control'), 'no-store');
+      const guest = await lookup.json();
+      assert.equal(guest.status, 'pending');
+      assert.equal(guest.cancellation.eligible, true);
+      assert.equal(Object.hasOwn(guest, 'customer_phone'), false);
+
+      const cancel = (phone) => fetch(`${base}/guest-bookings/DEMOBK02/cancel`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone }),
+      });
+      assert.equal((await cancel('0900000000')).status, 404);
+      assert.equal((await trx('bookings').where({ code: 'DEMOBK02' }).first('status')).status, 'pending');
+      assert.equal((await cancel('0900000002')).status, 200);
+      assert.equal((await cancel('0900000002')).status, 409);
+      const cancelled = await (await fetch(`${base}/guest-bookings/DEMOBK02`)).json();
+      assert.equal(cancelled.status, 'cancelled');
+      assert.equal(cancelled.cancellation.eligible, false);
+      const rateLimited = await fetch(`${base}/guest-bookings/DEMOBK02`);
+      assert.equal(rateLimited.status, 429);
+      assert.ok(Number(rateLimited.headers.get('retry-after')) > 0);
+
+      const reportPath = `${base}/reports/sales?from=${day}&to=${day}`;
+      assert.equal((await fetch(reportPath)).status, 401);
+      const response = await fetch(reportPath, { headers: { authorization: `Bearer ${token}` } });
+      assert.equal(response.status, 200);
+      const afterCancellation = await response.json();
+      assert.equal(afterCancellation.summary.revenue, 260000);
+      assert.equal(afterCancellation.summary.soldTickets, 3);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });

@@ -1,6 +1,19 @@
 # Core API (`@cinema/api`)
 
-Express service for authentication, cinema setup, ticket prices, combos, movies, guest booking cancellation, and sales reports. It uses PostgreSQL through Knex. Run npm commands from the repository root; install dependencies there with `npm ci` (Node.js 22 or newer).
+Core REST API for authentication, cinema setup, pricing, movie catalog, scheduling, seat holds, admin booking reads, guest booking lookup and cancellation, and sales reports. It uses Express 5, Knex with PostgreSQL 17, Zod validation, JWT authentication, and OpenAPI 3.1. Run `npm ci` at the repository root with Node.js 22 or newer.
+
+## Module map
+
+| Location | Responsibility |
+| --- | --- |
+| `src/app.js` and `src/server.js` | Route mounting, access policies and process startup |
+| `src/auth/`, `src/middlewares/` | Account operations, authentication, roles, cinema scope, validation and pagination |
+| `src/cinema/`, `src/catalog/`, `src/movie-catalog/` | Cinemas, rooms, seats, ticket-price rules, combos, movies and genres |
+| `src/showtimes/`, `src/seat-holds/` | Screening schedules, seat snapshots and temporary inventory claims |
+| `src/admin-bookings/`, `src/guest-bookings/`, `src/reports/` | Scoped booking reads, guest operations and sales totals |
+| `src/db/`, `src/openapi/`, `test/` | Database migrations and seed data, API documentation, Node tests |
+
+The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers.
 
 ## Run with Docker Compose
 
@@ -43,11 +56,22 @@ curl 'http://localhost:3000/api/movies/hanh-trinh-bat-hao/share'
 
 The movie share endpoint returns HTML with Open Graph metadata. Set `CLIENT_ORIGIN` in `services/api/.env` to the public client URL so links from that page open the correct site.
 
-Guest lookup and cancellation are available at `GET /api/guest-bookings/:code` and `POST /api/guest-bookings/:code/cancel` with JSON `{ "phone": "0900000001" }`. Only guest bookings are returned, and cancellation checks the booking phone. Cancellation requires at least three hours before showtime. It marks the booking and tickets as cancelled and releases the seats; completed payments stay recorded. The pending demo booking `DEMOBK02` can be used for lookup.
+| Main API | Purpose and access |
+| --- | --- |
+| `/api/auth/*` | Register, verify, sign in and read the current profile. See [Auth API](../../docs/auth-api.md). |
+| `/api/cinemas` and nested room/seat routes | Public reads and admin writes. See [Cinema setup API](../../docs/cinema-room-seat-api.md). |
+| `/api/ticket-prices`, `/api/combos` | Read price rules and combos. Admin writes require a bearer token. See [Catalog API](../../docs/ticket-price-combo-api.md). |
+| `GET /api/showtimes`, `GET /api/showtimes/:id` | Read screenings. Admin and cinema-scoped Manager can create or update screenings. |
+| `GET /api/showtimes/:id/seats`, `POST /api/showtimes/:id/holds`, `DELETE /api/holds/:id` | Read seat inventory, create a hold and release it using its hold token. |
+| `GET /api/admin/bookings`, `GET /api/admin/bookings/:id` | Admin and cinema-scoped Manager reads. See [Admin Booking API](../../docs/admin-booking-api.md). |
+
+Guest lookup and cancellation are available at `GET /api/guest-bookings/:code` and `POST /api/guest-bookings/:code/cancel` with JSON `{ "phone": "0900000001" }`. Only guest bookings are returned, and cancellation checks the booking phone. The lookup response includes the cancellation deadline, showtime end, poster, seat prices and booking amounts without personal contact details or QR tokens. Cancellation requires at least three hours before showtime. It marks the whole booking and its tickets as cancelled and releases the seats; completed payments stay recorded without refunds. A new database seeds `DEMOBK02` as pending; reseeding does not reset it after it is cancelled. Both public endpoints allow five requests per minute per IP and booking code, returning `429` with `Retry-After` when exceeded. The limiter is per API process; a shared rate-limit store is needed for multiple replicas.
 
 `GET /api/reports/sales?from=2026-12-01&to=2026-12-31` requires an admin or manager bearer token. Optional `movie_id` and `cinema_id` filter the results; managers are restricted to their assigned cinema. Revenue follows the showtime's date in Asia/Ho_Chi_Minh and includes only applied `payment.succeeded` events. The response contains `summary`, `byDay`, `byMovie`, and `byCinema`. Each group includes `soldTickets` (tickets belonging to successfully paid bookings, including later cancellations), `tickets` (currently active tickets), `capacity`, and `occupancyPercent` (`tickets / capacity * 100`).
 
-The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It currently covers the registered auth, cinema setup and sales catalog operations; movie/genre endpoints are documented in the separate movie catalog guide above.
+The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It covers the registered auth, cinema setup, price/combo and Admin Booking operations. The route table above also lists mounted operations whose modules do not register OpenAPI operations in this checkout.
+
+The Core app mounts guest lookup and cancellation and the booking/report reads described above. It has no mounted checkout creation, payment webhook receiver, ticket issuance or customer history route in this baseline. Seeded booking, ticket and payment-event rows support demonstrations of reads and reporting.
 
 ## Tests
 
@@ -56,4 +80,4 @@ npm test -w @cinema/api
 npm run test:integration -w @cinema/api
 ```
 
-The first command runs the API's Node test suite. Database-dependent tests may skip when their test connection is not configured. `test:integration` runs the movie catalog integration test; it requires `DB_NAME` and `DB_USER`, a reachable PostgreSQL database and the migrations applied. That test performs writes inside a transaction and rolls them back. Use a development or test database, not production.
+The first command runs the API's Node test suite. `test:integration` runs only Movie Catalog. Movie Catalog, booking/cancellation and reports accept `MOVIE_CATALOG_TEST_DATABASE_URL`, `BOOKINGS_TEST_DATABASE_URL` and `REPORTS_TEST_DATABASE_URL` respectively, with `DATABASE_URL` as fallback. Login, registration and user schema tests use `AUTH_TEST_DATABASE_URL`. The [integration guide](../../docs/api-integration-testing.md) lists the dedicated cinema, authorization and Admin Booking variables. Database-dependent suites can skip when the corresponding URL is absent. Use separate local test databases and check the skip count.

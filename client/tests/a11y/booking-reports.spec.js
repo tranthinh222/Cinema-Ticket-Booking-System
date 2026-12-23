@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { openAdmin } from "./admin-login";
 
-const booking = { code: "GUEST123", status: "confirmed", movieTitle: "Phim thử nghiệm", cinemaName: "Rạp Sao Mai", roomName: "Phòng 1", startsAt: "2026-12-25T12:00:00Z", seats: [{ label: "A1", type: "standard" }], totalAmount: 120000, cancellation: { eligible: true } };
+const booking = { code: "GUEST123", status: "confirmed", movieTitle: "Phim thử nghiệm", cinemaName: "Rạp Sao Mai", roomName: "Phòng 1", startsAt: new Date(Date.now() + 48 * 3_600_000).toISOString(), seats: [{ label: "A1", type: "standard" }], totalAmount: 120000, cancellation: { eligible: true } };
 
 test("guest booking lookup and cancellation are keyboard accessible", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -13,7 +13,6 @@ test("guest booking lookup and cancellation are keyboard accessible", async ({ p
     sentPhone = route.request().postDataJSON().phone;
     return route.fulfill({ json: { ...booking, status: "cancelled", cancellation: { eligible: false } } });
   });
-  page.on("dialog", dialog => dialog.accept());
   await page.goto("/guest-bookings");
   await page.getByRole("textbox", { name: "Mã đặt vé" }).fill("GUEST123");
   await page.keyboard.press("Tab");
@@ -31,8 +30,61 @@ test("guest booking lookup and cancellation are keyboard accessible", async ({ p
   await page.keyboard.press("Tab");
   await expect(page.getByRole("button", { name: "Hủy vé" })).toBeFocused();
   await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Xác nhận hủy cả đơn vé?" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Giữ vé" })).toBeFocused();
+  await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
   expect(sentPhone).toBe("0900000001");
   await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé" })).toBeVisible();
+});
+
+test("invalid guest code clears a previous lookup error without calling the API", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/api/guest-bookings/*", (route) => {
+    requests += 1;
+    return route.fulfill({ status: 404, json: { code: "BOOKING_NOT_FOUND" } });
+  });
+  await page.goto("/guest-bookings");
+  const input = page.getByRole("textbox", { name: "Mã đặt vé" });
+  await input.fill("UNKNOWN1");
+  await page.getByRole("button", { name: "Tra cứu", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Không tìm thấy vé với mã này");
+  await input.fill("DEMO");
+  await page.getByRole("button", { name: "Tra cứu", exact: true }).click();
+  await expect(input).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Mã vé gồm 6–32 ký tự chữ, số hoặc dấu gạch nối.")).toBeVisible();
+  await expect(page.locator(`#${await input.getAttribute("aria-describedby")}`)).toContainText("Mã vé gồm 6–32 ký tự");
+  await expect(page.getByText("Không tìm thấy vé với mã này")).toHaveCount(0);
+  expect(requests).toBe(1);
+});
+
+test("guest ticket deep link normalizes the code and loads its result", async ({ page }) => {
+  await page.route("**/api/guest-bookings/GUEST123", (route) => route.fulfill({ json: booking }));
+  await page.goto("/tra-cuu-ve?ma=%20guest123%20");
+  await expect(page.getByRole("textbox", { name: "Mã đặt vé" })).toHaveValue("GUEST123");
+  await expect(page.getByRole("heading", { name: "Phim thử nghiệm" })).toBeVisible();
+});
+
+test("signed-in admin sees account actions in one keyboard-accessible menu on the guest page", async ({ page }) => {
+  await page.route("**/api/auth/login", (route) => route.fulfill({ json: {
+    access_token: "test-session", expires_in: 900,
+    user: { id: 1, email: "admin@example.invalid", full_name: "Quản trị viên mẫu", role: "admin" },
+  } }));
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("admin@example.invalid");
+  await page.getByLabel("Mật khẩu").fill("test-password");
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await page.getByRole("link", { name: "Trang khách" }).click();
+  await page.getByRole("link", { name: "Tra cứu vé" }).click();
+  await expect(page.getByRole("heading", { name: "Tra cứu vé" })).toBeVisible();
+  const account = page.getByLabel("Tài khoản của Quản trị viên mẫu");
+  await account.focus();
+  await expect(account).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(account).toBeFocused();
+  await expect(page.getByRole("link", { name: "Quản trị" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(account).toBeFocused();
 });
 
 test("manager report shows payment-based revenue and fits a phone", async ({ page }) => {
