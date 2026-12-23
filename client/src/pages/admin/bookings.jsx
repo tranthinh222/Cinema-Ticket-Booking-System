@@ -67,7 +67,7 @@ function BookingFilters({ cinemaQuery, onSubmit }) {
 function BookingTable({ rows, source, viewer }) {
   return (
     <div role="region" aria-label="Bảng đặt chỗ, có thể cuộn ngang" tabIndex={0}
-      className="overflow-x-auto rounded-xl border bg-card focus-visible:outline-ring">
+      className="overflow-x-auto rounded-xl border bg-card focus-visible:outline-2 focus-visible:outline-ring">
       <table className="w-full min-w-[48rem] text-left text-sm">
         <caption className="sr-only">Danh sách đặt chỗ</caption>
         <thead className="border-b bg-muted/50">
@@ -103,6 +103,8 @@ export function BookingWorkspace({ viewer, source = bookingSource }) {
   const cinemas = useBookingCinemas(source, viewer);
   const totalPages = Math.max(1, bookings.data?.totalPages ?? previousTotalPages);
   const showPager = totalPages > 1 || query.page > 1 || previousTotalPages > 1;
+  const emptyMessage = query.code || query.status || query.cinema ? "Không có đặt chỗ phù hợp" : "Chưa có đặt chỗ";
+  const isEmpty = bookings.isSuccess && bookings.data.rows.length === 0;
 
   function changePage(page) {
     setPreviousTotalPages(totalPages);
@@ -125,6 +127,7 @@ export function BookingWorkspace({ viewer, source = bookingSource }) {
           setPreviousTotalPages(0);
           setQuery({ ...initialQuery, ...filters });
         }} />
+      <span role="status" className="sr-only">{isEmpty ? "Số kết quả đặt chỗ: 0." : ""}</span>
       {bookings.isPending ? (
         <BookingLoading>Đang tải danh sách đặt chỗ…</BookingLoading>
       ) : bookings.isError ? (
@@ -133,7 +136,7 @@ export function BookingWorkspace({ viewer, source = bookingSource }) {
         <>
           {bookings.data.rows.length > 0 ? <BookingTable rows={bookings.data.rows} source={source} viewer={viewer} /> : (
             <Empty className="border bg-card">
-              <EmptyTitle>{query.code || query.status || query.cinema ? "Không có đặt chỗ phù hợp" : "Chưa có đặt chỗ"}</EmptyTitle>
+              <EmptyTitle>{emptyMessage}</EmptyTitle>
               {(query.code || query.status || query.cinema) && <EmptyDescription>Hãy kiểm tra mã đặt chỗ hoặc thay đổi bộ lọc.</EmptyDescription>}
             </Empty>
           )}
