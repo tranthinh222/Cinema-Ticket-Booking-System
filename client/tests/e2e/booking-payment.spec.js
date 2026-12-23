@@ -41,8 +41,8 @@ test.beforeAll(async () => {
       .orderBy(["row_label", "column_number", "id"])
       .select("id", "row_label", "column_number", "span", "seat_type");
 
-    if (seats.length < 2) {
-      throw new Error("The seeded room needs at least 2 active seats.");
+    if (seats.length < 3) {
+      throw new Error("The seeded room needs at least 3 active seats.");
     }
 
     const startsAt = new Date(Date.now() + 72 * 60 * 60 * 1000);
@@ -78,6 +78,7 @@ test.beforeAll(async () => {
       movieTitle: movie.title,
       seatSuccess: seats[0],
       seatFailure: seats[1],
+      seatCancel: seats[2],
     };
   });
 });
@@ -216,6 +217,56 @@ test("failed payment cancels booking and releases held seat back to available", 
 
   const releasedSeat = await database("showtime_seats")
     .where({ showtime_id: fixture.showtimeId, seat_id: fixture.seatFailure.id })
+    .first("status", "hold_id");
+  expect(releasedSeat).toEqual({ status: "available", hold_id: null });
+});
+
+test("customer books and pays for a ticket, then cancels it via guest-bookings and releases the seat", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const email = `e2e-cancel-${randomUUID().slice(0, 8)}@example.test`;
+  const phone = "0901234569";
+
+  await startBookingForSeat(page, fixture.showtimeId, fixture.seatCancel, {
+    fullName: "Khách Hủy Vé Sau Đặt",
+    email,
+    phone,
+  });
+
+  await page.getByRole("button", { name: "Xác nhận thanh toán thành công" }).click();
+  await expect(page).toHaveURL(/\/booking\/result/);
+  await expect(page.getByRole("heading", { name: "Thanh toán thành công" })).toBeVisible();
+
+  let booking;
+  await expect
+    .poll(async () => {
+      booking = await database("bookings")
+        .where({ showtime_id: fixture.showtimeId, customer_email: email })
+        .first("id", "code", "status");
+      return booking?.status;
+    })
+    .toBe("confirmed");
+
+  await page.goto("/guest-bookings");
+  await page.getByRole("textbox", { name: "Mã đặt vé" }).fill(booking.code);
+  await page.getByRole("button", { name: "Tra cứu", exact: true }).click();
+  await expect(page.getByText(booking.code, { exact: true })).toBeVisible();
+  await expect(page.getByText("Hiệu lực", { exact: true })).toBeVisible();
+
+  await page.getByRole("textbox", { name: "Số điện thoại đã đặt vé" }).fill(phone);
+  await page.getByRole("button", { name: "Hủy vé" }).click();
+  await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé" })).toBeVisible();
+
+  const dbBooking = await database("bookings").where({ id: booking.id }).first("status");
+  expect(dbBooking.status).toBe("cancelled");
+
+  const dbTickets = await database("tickets").where({ booking_id: booking.id }).select("status");
+  expect(dbTickets).toEqual([{ status: "cancelled" }]);
+
+  const releasedSeat = await database("showtime_seats")
+    .where({ showtime_id: fixture.showtimeId, seat_id: fixture.seatCancel.id })
     .first("status", "hold_id");
   expect(releasedSeat).toEqual({ status: "available", hold_id: null });
 });
