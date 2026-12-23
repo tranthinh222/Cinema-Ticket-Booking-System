@@ -51,6 +51,12 @@ function formatApiBookingError(error) {
     if (code && BOOKING_ERROR_MESSAGES[code]) {
       return BOOKING_ERROR_MESSAGES[code];
     }
+    if (error.status === 502) {
+      return BOOKING_ERROR_MESSAGES.PAYMENT_SERVICE_ERROR;
+    }
+    if (error.status === 503) {
+      return BOOKING_ERROR_MESSAGES.PAYMENT_SERVICE_UNAVAILABLE;
+    }
     if (typeof error.data?.error === "string" && error.data.error) {
       return error.data.error;
     }
