@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createQrAttachments } from '../mail/qrCode.js';
-import { renderTemplate } from '../templates/index.js';
+import { redactPayload, renderTemplate } from '../templates/index.js';
 
 export class IdempotencyConflictError extends Error {
   constructor() {
@@ -30,7 +30,7 @@ export function createEmailService({ repository, mailer }) {
         type,
         recipientEmail: to,
         referenceId,
-        payload: data,
+        payload: redactPayload(type, data),
         idempotencyKey,
       });
 
