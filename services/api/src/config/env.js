@@ -28,6 +28,14 @@ const paymentEnvSchema = z.object({
   CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
 });
 
+// Incoming webhooks from the payment service (HMAC-SHA256 verification).
+const webhookEnvSchema = z.object({
+  WEBHOOK_HMAC_SECRET: z
+    .string({ error: 'WEBHOOK_HMAC_SECRET is required' })
+    .min(16, 'WEBHOOK_HMAC_SECRET must be at least 16 characters'),
+  WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+});
+
 function parseEnv(schema, source) {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -66,9 +74,18 @@ export function loadPaymentConfig(source = process.env) {
   });
 }
 
+export function loadWebhookConfig(source = process.env) {
+  const env = parseEnv(webhookEnvSchema, source);
+  return Object.freeze({
+    secret: env.WEBHOOK_HMAC_SECRET,
+    toleranceSeconds: env.WEBHOOK_TOLERANCE_SECONDS,
+  });
+}
+
 let cached;
 let cachedNotification;
 let cachedPayment;
+let cachedWebhook;
 
 // Read lazily so that importing the app (tests, OpenAPI generation) does not
 // require secrets; server.js calls it at startup to fail fast instead.
@@ -85,4 +102,9 @@ export function getNotificationConfig() {
 export function getPaymentConfig() {
   cachedPayment ??= loadPaymentConfig();
   return cachedPayment;
+}
+
+export function getWebhookConfig() {
+  cachedWebhook ??= loadWebhookConfig();
+  return cachedWebhook;
 }
