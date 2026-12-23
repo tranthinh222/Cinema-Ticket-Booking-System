@@ -40,7 +40,11 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   }
 
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({
+    verify(req, _res, buf) {
+      req.rawBody = buf.toString('utf8');
+    },
+  }));
   app.get('/', (req, res) => {
     res.json({ message: 'Cinema API is running' });
   });
