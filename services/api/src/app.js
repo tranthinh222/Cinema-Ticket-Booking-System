@@ -15,6 +15,7 @@ import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
 import { createSeatHoldRouter } from './seat-holds/router.js';
 import { createShowtimeRouter } from './showtimes/router.js';
+import { createCheckInModule } from './check-in/router.js';
 import { createGuestBookingRouter } from './guest-bookings/router.js';
 import { createReportsRouter } from './reports/router.js';
 
@@ -22,6 +23,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   const app = express();
   const auth = createAuthModule(database, { sendVerificationEmail });
   const catalog = createCatalogModule(database, catalogWriteAccess);
+  const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database);
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
   const customerBookings = createCustomerBookingModule(database);
@@ -50,6 +52,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
   app.use('/api', createShowtimeRouter(database));
   app.use('/api', createSeatHoldRouter(database));
+  app.use('/api', checkIn.router);
   app.use('/api', bookings.router);
   app.use('/api', createGuestBookingRouter(database));
   app.use('/api', createReportsRouter(database));
