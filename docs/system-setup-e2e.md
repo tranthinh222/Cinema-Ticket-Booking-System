@@ -8,7 +8,7 @@ The Admin showtime route still renders a placeholder on the reviewed baseline. T
 
 Use Docker Compose **2.24.4 or later** for the test overlay's port override. Run from the repository root in a fresh PowerShell window. Run `npm.cmd ci` once if dependencies have not been installed. If Chromium is missing, run `npx.cmd playwright install chromium`.
 
-The existing [Compose stack](../docker-compose.yml) applies Core migrations and seeds on API startup. The [test overlay](../docker/compose.system-setup-e2e.yml) uses a dedicated Core database. A fresh Compose project also isolates the network and PostgreSQL volume. This command starts only Core and PostgreSQL. Payment and Notification are outside this scenario.
+The existing [Compose stack](../docker-compose.yml) applies Core migrations and seeds on API startup. The [test overlay](../docker/compose.system-setup-e2e.yml) creates the dedicated Core database through the PostgreSQL image's `POSTGRES_DB` setting and checks that database over TCP. The overlay mounts only its data volume, so Windows checkout line endings cannot affect a bind-mounted init script. A fresh Compose project isolates the network and PostgreSQL volume. This command starts only Core and PostgreSQL. Payment and Notification are outside this scenario.
 
 ```powershell
 & {

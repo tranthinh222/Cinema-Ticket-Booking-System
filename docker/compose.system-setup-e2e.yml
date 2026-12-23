@@ -3,8 +3,12 @@ services:
   postgres:
     ports: !override
       - "127.0.0.1:${POSTGRES_PORT:?Set the E2E PostgreSQL port}:5432"
+    volumes: !override
+      - postgres-data:/var/lib/postgresql/data
     environment:
-      POSTGRES_MULTIPLE_DATABASES: cinema_system_setup_e2e cinema_payment cinema_notification
+      POSTGRES_DB: cinema_system_setup_e2e
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$${POSTGRES_PASSWORD}\" psql -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -Atqc 'SELECT 1'"]
   api:
     ports: !override
       - "127.0.0.1:${API_PORT:?Set the E2E Core API port}:3000"

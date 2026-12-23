@@ -57,6 +57,7 @@ test("admin sets up a cinema, room, seats, ticket price, combo and movie against
   const updatedTitle = `${movieTitle} mới`;
   const email = `setup-${suffix}@example.test`;
   const password = randomBytes(24).toString("hex");
+  const adminNav = page.getByRole("navigation", { name: "Điều hướng quản trị" });
 
   try {
     await test.step("verify migrations and seed, then sign in through the real UI", async () => {
@@ -76,7 +77,7 @@ test("admin sets up a cinema, room, seats, ticket price, combo and movie against
     });
 
     await test.step("create the cinema, room and couple seat; confirm the saved layout after reload", async () => {
-      await page.getByRole("link", { name: "Cụm rạp", exact: true }).click();
+      await adminNav.getByRole("link", { name: "Cụm rạp", exact: true }).click();
       await page.getByRole("button", { name: "Thêm cụm rạp" }).click();
       await page.getByLabel("Tên rạp").fill(cinemaName);
       await page.getByLabel("Slug").fill(cinemaSlug);
@@ -108,7 +109,7 @@ test("admin sets up a cinema, room, seats, ticket price, combo and movie against
     });
 
     await test.step("create a cinema-specific price and a combo, then verify each after reload", async () => {
-      await page.getByRole("link", { name: "Bảng giá vé", exact: true }).click();
+      await adminNav.getByRole("link", { name: "Bảng giá vé", exact: true }).click();
       await page.getByRole("button", { name: "Thêm mức giá" }).click();
       const priceForm = page.getByRole("form", { name: "Thêm mức giá" });
       await priceForm.getByLabel("Áp dụng tại").selectOption({ label: cinemaName });
@@ -124,7 +125,7 @@ test("admin sets up a cinema, room, seats, ticket price, combo and movie against
       await expect(price).toContainText("2D · Ghế đôi · Ngày thường");
       await expect(price).toContainText(/125\.000\s*₫/);
 
-      await page.getByRole("link", { name: "Combo", exact: true }).click();
+      await adminNav.getByRole("link", { name: "Combo", exact: true }).click();
       await page.getByRole("button", { name: "Thêm combo" }).click();
       const comboForm = page.getByRole("form", { name: "Thêm combo" });
       await comboForm.getByLabel("Tên combo").fill(comboName);
@@ -141,7 +142,7 @@ test("admin sets up a cinema, room, seats, ticket price, combo and movie against
     });
 
     await test.step("add and edit a movie, then verify its saved title and runtime", async () => {
-      await page.getByRole("link", { name: "Phim", exact: true }).click();
+      await adminNav.getByRole("link", { name: "Phim", exact: true }).click();
       const table = page.getByRole("table", { name: "Danh sách phim trong hệ thống" });
       await expect(table.getByRole("row").nth(1)).toBeVisible();
       await page.getByRole("link", { name: "Thêm phim" }).click();
