@@ -11,8 +11,8 @@ function bookingPage(data, totalPages = 1) {
   return { data, pagination: { totalPages } };
 }
 
-test("manager can open and close booking detail on mobile without gaining other admin permissions", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
+for (const width of [360, 768, 1280]) test(`manager can open and close booking detail at ${width}px without gaining other admin permissions`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 });
   await page.route("**/api/admin/bookings?*", route => route.fulfill({ json: bookingPage([booking]) }));
   await page.route("**/api/admin/bookings/16", route => route.fulfill({ json: {
     ...booking,
@@ -36,7 +36,7 @@ test("manager can open and close booking detail on mobile without gaining other 
   await expect(page.getByRole("button", { name: "Áp dụng bộ lọc" })).toBeEnabled();
   await expect(page.getByLabel("Cụm rạp", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(result.violations).toEqual([]);
 
   const trigger = page.getByRole("button", { name: "Xem chi tiết DEMOBK01" });
@@ -48,13 +48,20 @@ test("manager can open and close booking detail on mobile without gaining other 
   await expect(dialog.getByText(/195\.000\s*₫/)).toBeVisible();
   await expect(dialog.getByText("Hoàn tiền", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  const detailResult = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
+  const detailResult = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   expect(detailResult.violations).toEqual([]);
+  const close = dialog.getByRole("button", { name: "Đóng" });
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(close).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
-  await page.getByRole("button", { name: "Mở menu quản trị" }).click();
+  const menu = page.getByRole("button", { name: "Mở menu quản trị" });
+  if (await menu.isVisible()) await menu.click();
   await expect(page.getByRole("link", { name: "Cụm rạp", exact: true })).toHaveCount(0);
   const paths = new Set(businessRequests.map(request => `${request.method()} ${new URL(request.url()).pathname}`));
   expect(paths).toEqual(new Set(["GET /api/admin/bookings", "GET /api/admin/bookings/16"]));
@@ -63,6 +70,47 @@ test("manager can open and close booking detail on mobile without gaining other 
     expect(request.headers().authorization).toBe("Bearer test-session");
   }
 });
+
+for (const width of [360, 768, 1280]) {
+  test(`admin filters bookings with the keyboard at ${width}px and gets an empty-result announcement`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.route("**/api/cinemas?*", route => route.fulfill({ json: bookingPage([booking.cinema]) }));
+    await page.route("**/api/admin/bookings?*", route => {
+      const code = new URL(route.request().url()).searchParams.get("code");
+      return route.fulfill({ json: bookingPage(code ? [] : [booking]) });
+    });
+    await openAdmin(page, "/admin/bookings");
+    await expect(page.getByRole("heading", { name: "Quản lý đặt chỗ", level: 1 })).toBeVisible();
+    await expect(page.getByRole("columnheader", { name: "Trạng thái" })).toBeVisible();
+    await expect(page.getByRole("cell", { name: "Đã xác nhận" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const region = page.getByRole("region", { name: "Bảng đặt chỗ, có thể cuộn ngang" });
+    const reset = page.getByRole("button", { name: "Xóa bộ lọc" });
+    const apply = page.getByRole("button", { name: "Áp dụng bộ lọc" });
+    await reset.focus();
+    await page.keyboard.press("Tab");
+    await expect(region).toBeFocused();
+    await expect(region).toHaveCSS("outline-width", "2px");
+    if (width === 360) {
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => region.evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+    }
+    await page.getByRole("searchbox", { name: "Mã đặt chỗ" }).fill("MISSING");
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Trạng thái")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Cụm rạp", { exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(apply).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(page.getByRole("heading", { name: "Không có đặt chỗ phù hợp", level: 2 })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Số kết quả đặt chỗ: 0." })).toHaveCount(1);
+    await expect(apply).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations).toEqual([]);
+  });
+}
 
 test("admin uses server filters and pagination and can close a missing detail", async ({ page }) => {
   const queries = [];
