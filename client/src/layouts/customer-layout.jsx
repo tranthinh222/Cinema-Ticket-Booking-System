@@ -33,6 +33,7 @@ function AccountMenu() {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2">
       <span className="max-w-40 truncate text-sm font-medium" title={name}>{name}</span>
+      {role === "customer" && <Button asChild variant="ghost"><NavLink to="/booking-history">Lịch sử đặt vé</NavLink></Button>}
       {adminAreaRoles.includes(role) && <Button asChild variant="ghost"><Link to={adminPath}>Quản trị</Link></Button>}
       <Button variant="outline" onClick={signOut}>Đăng xuất</Button>
     </div>
