@@ -2,7 +2,7 @@
 
 The [Playwright spec](../client/tests/e2e/system-setup.spec.js) drives the real Admin UI and Core API. It verifies the Core health response and existing seed data, creates a temporary verified Admin in the test database and signs in through the UI. One scenario creates a cinema, room, couple seat, cinema-specific ticket price, combo and movie. It edits the movie and verifies the saved views after a full reload and another sign-in. It also checks stored seat, combo and movie values in PostgreSQL. The test uses unique fixture names and removes its own rows in foreign-key order. It makes no HTTP fixture substitutions.
 
-The Admin showtime route still renders a placeholder on the reviewed baseline. The Core showtime API supports scheduling, room assignment and opening sales. The UI E2E for those actions is blocked until the Admin showtime screen is integrated.
+The scenario also uses the Admin showtime screen to schedule the edited movie in the newly created room and open it for sale. It checks the scheduled time and room in PostgreSQL, reloads the Admin page, and finds the showtime under the on-sale filter. PostgreSQL must retain the on-sale status and contain an available copy of the room's couple seat for that showtime. Cleanup deletes the test showtime and its seat snapshot before deleting the room and movie.
 
 ## Run on Windows PowerShell
 

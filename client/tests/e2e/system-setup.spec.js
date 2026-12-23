@@ -40,7 +40,7 @@ async function reloadAdmin(page, email, password) {
   await signIn(page, email, password);
 }
 
-test("admin sets up a cinema, room, seats, ticket price, combo and movie against Core API", async ({ page, request }) => {
+test("admin sets up a cinema and opens a showtime for sale against Core API", async ({ page, request }) => {
   test.setTimeout(120_000);
   const apiUrl = process.env.E2E_API_BASE_URL;
   const healthPath = apiUrl ? localUrl(apiUrl, ["http:", "https:"]).href.replace(/\/$/, "") + "/health" : "/api/health";
@@ -165,12 +165,62 @@ test("admin sets up a cinema, room, seats, ticket price, combo and movie against
       expect(await db("movies").where({ title: updatedTitle }).first("duration_minutes"))
         .toEqual({ duration_minutes: 115 });
     });
+
+    await test.step("schedule the movie in the new room, open sales and verify persistence", async () => {
+      await adminNav.getByRole("link", { name: "Suất chiếu", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Vận hành suất chiếu", exact: true })).toBeVisible();
+      const submit = page.getByRole("button", { name: "Thêm suất chiếu", exact: true });
+      const form = page.locator("form").filter({ has: submit });
+      const [movieId] = await form.getByLabel("Phim").selectOption({ label: updatedTitle });
+      const [cinemaId] = await form.getByLabel("Cụm rạp").selectOption({ label: cinemaName });
+      const [roomId] = await form.getByLabel("Phòng chiếu").selectOption({ label: `${roomName} (standard)` });
+      await form.getByLabel("Định dạng").selectOption("2D");
+      // datetime-local uses the browser timezone. Compare the saved instant in UTC.
+      const startsAt = new Date((Math.floor(Date.now() / 60_000) + 48 * 60) * 60_000);
+      const localStart = await page.evaluate((timestamp) => {
+        const date = new Date(timestamp);
+        return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+      }, startsAt.getTime());
+      await form.getByLabel("Giờ bắt đầu").fill(localStart);
+      await page.getByLabel("Lọc cụm rạp").selectOption(cinemaId);
+      await submit.click();
+
+      const row = page.getByRole("row").filter({
+        has: page.getByRole("rowheader", { name: updatedTitle, exact: true }),
+      });
+      await expect(row.getByRole("cell", { name: `${cinemaName} · ${roomName}`, exact: true })).toBeVisible();
+      await expect(row.getByRole("cell", { name: "2D", exact: true })).toBeVisible();
+      await expect(row.getByRole("cell", { name: "Đã lên lịch", exact: true })).toBeVisible();
+
+      const saved = await db("showtimes").where({ movie_id: Number(movieId) })
+        .first("id", "cinema_id", "room_id", "format", "starts_at", "ends_at", "status");
+      expect(saved).toMatchObject({
+        cinema_id: Number(cinemaId), room_id: Number(roomId), format: "2D",
+        starts_at: startsAt, ends_at: new Date(startsAt.getTime() + 115 * 60_000),
+        status: "scheduled",
+      });
+      await row.getByRole("button", { name: "Mở bán", exact: true }).click();
+      await expect(row.getByRole("cell", { name: "Đang mở bán", exact: true })).toBeVisible();
+      await reloadAdmin(page, email, password);
+      await page.getByLabel("Lọc cụm rạp").selectOption(cinemaId);
+      await page.getByLabel("Lọc trạng thái").selectOption("on_sale");
+      await expect(row.getByRole("cell", { name: "Đang mở bán", exact: true })).toBeVisible();
+      await expect(row.getByRole("cell", { name: `${cinemaName} · ${roomName}`, exact: true })).toBeVisible();
+      expect(await db("showtimes").where({ id: saved.id }).first("status")).toEqual({ status: "on_sale" });
+      expect(await db("showtime_seats").where({ showtime_id: saved.id })
+        .select("room_id", "row_label", "column_number", "seat_type", "span", "status")).toEqual([
+        { room_id: Number(roomId), row_label: "A", column_number: 1, seat_type: "couple", span: 2, status: "available" },
+      ]);
+    });
   } finally {
     try {
       await db.transaction(async trx => {
         const cinema = trx("cinemas").where({ slug: cinemaSlug }).select("id");
         const rooms = trx("rooms").whereIn("cinema_id", cinema).select("id");
         const movies = trx("movies").whereIn("title", [movieTitle, updatedTitle]).select("id");
+        const showtimes = trx("showtimes").whereIn("movie_id", movies).select("id");
+        await trx("showtime_seats").whereIn("showtime_id", showtimes).del();
+        await trx("showtimes").whereIn("movie_id", movies).del();
         await trx("seats").whereIn("room_id", rooms).del();
         await trx("rooms").whereIn("cinema_id", cinema).del();
         await trx("ticket_prices").whereIn("cinema_id", cinema).del();

@@ -30,7 +30,7 @@ function HistoryItem({ booking }) {
           {statusLabels[booking.status]}
         </span>
       </div>
-      <dl className="grid gap-4 text-sm sm:grid-cols-2">
+      <dl className="grid gap-4 text-sm wrap-anywhere sm:grid-cols-2">
         <div><dt className="text-muted-foreground">Mã đặt vé</dt><dd className="font-medium break-words">{booking.code}</dd></div>
         <div><dt className="text-muted-foreground">Ngày đặt</dt><dd><DateTime value={booking.created_at} /></dd></div>
         <div><dt className="text-muted-foreground">Rạp và phòng</dt><dd>{showtime.cinema_name} · {showtime.room_name}</dd></div>

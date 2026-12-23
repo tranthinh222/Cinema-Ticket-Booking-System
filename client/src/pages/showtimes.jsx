@@ -228,7 +228,7 @@ export function Component() {
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {cinema.showtimes.map((showtime) => (
-                        <Button key={showtime.id} asChild variant="outline" className="h-auto flex-col items-start px-3 py-2">
+                        <Button key={showtime.id} asChild variant="outline" className="h-auto max-w-full flex-col items-start px-3 py-2 text-left wrap-anywhere whitespace-normal">
                           <Link to={`/showtimes/${showtime.id}/seats`}>
                             <span className="text-sm font-semibold tabular-nums">
                               {timeFormatter.format(new Date(showtime.starts_at))}
