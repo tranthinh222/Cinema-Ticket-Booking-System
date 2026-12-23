@@ -17,7 +17,7 @@ import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
 import { createGuestBookingStore } from '../src/guest-bookings/store.js';
 
-const connection = process.env.BOOKINGS_TEST_DATABASE_URL;
+const connection = process.env.BOOKINGS_TEST_DATABASE_URL || process.env.DATABASE_URL;
 
 test(
   'booking, ticket, combo, and payment_events tables on PostgreSQL',
@@ -244,7 +244,9 @@ test(
     });
     const cancelledGuest = await createGuestBookingStore(trx).cancel(pending.code, '0900000002');
     assert.equal(cancelledGuest.status, 'cancelled');
-    assert.deepEqual(cancelledGuest.cancellation, { eligible: false });
+    assert.equal(cancelledGuest.cancellation.eligible, false);
+    assert.equal(new Date(cancelledGuest.cancellation.deadline).getTime(), new Date(cancelledGuest.startsAt).getTime() - 3 * 3_600_000);
+    assert.ok(cancelledGuest.cancelledAt);
     assert.equal((await trx('bookings').where({ id: pending.id }).first('status')).status, 'cancelled');
     assert.equal((await trx('tickets').where({ qr_token: 'guest-cancel-test-qr' }).first('status')).status, 'cancelled');
     assert.equal((await trx('showtime_seats').where({ showtime_id: pending.showtime_id, seat_id: pendingSeat.seat_id }).first('status')).status, 'available');

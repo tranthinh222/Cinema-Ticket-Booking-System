@@ -253,6 +253,60 @@ test('Core API authorization and resource relationships on PostgreSQL', {
       assert.deepEqual(await snapshot(trx), before);
     });
 
+    await t.test('validates room pagination and requires an existing parent cinema', async () => {
+      const invalidPage = await request('GET', a.cinemaPath + '/rooms?limit=0', 400);
+      assert.equal(invalidPage.code, 'VALIDATION_ERROR');
+      assert.ok(invalidPage.details.some(({ source }) => source === 'query'));
+      await request('GET', api + '/cinemas/2147483647/rooms', 404);
+
+      const { data, pagination } = await request('GET', a.cinemaPath + '/rooms?page=2&limit=1', 200);
+      assert.deepEqual(data.map(({ id, cinema_id }) => [id, cinema_id]), [[emptyRoom.id, a.cinema.id]]);
+      assert.deepEqual(pagination, { page: 2, limit: 1, offset: 1, total: 2, totalPages: 2 });
+    });
+
+    await t.test('rejects invalid ticket-price HTTP input and missing resources', async () => {
+      const prices = api + '/ticket-prices';
+      const before = await snapshot(trx);
+      for (const [method, path, source, body] of [
+        ['GET', prices + '?seat_type=regular', 'query'],
+        ['GET', prices + '/0', 'params'],
+        ['POST', prices, 'body', { ...priceInput, price: 1.5 }],
+        ['PATCH', prices + '/' + a.price.id, 'body', {}],
+      ]) {
+        const error = await request(method, path, 400, { token: admin, body });
+        assert.equal(error.code, 'VALIDATION_ERROR');
+        assert.ok(error.details.some(detail => detail.source === source), method + ' ' + path);
+      }
+      const missing = prices + '/2147483647';
+      await request('GET', missing, 404);
+      await request('PATCH', missing, 404, { token: admin, body: { price: 46000 } });
+      await request('DELETE', missing, 404, { token: admin });
+      assert.deepEqual(await snapshot(trx), before);
+    });
+
+    await t.test('maps PostgreSQL ticket-price conflicts to HTTP 409 for admins', async () => {
+      const prices = api + '/ticket-prices';
+      const before = await snapshot(trx);
+      for (const [method, path, body, message] of [
+        ['POST', prices, { ...priceInput, cinema_id: a.cinema.id },
+          'A price already exists for this scope, format, seat and day'],
+        ['PATCH', prices + '/' + b.price.id, { cinema_id: a.cinema.id },
+          'A price already exists for this scope, format, seat and day'],
+        ['POST', prices, { ...priceInput, cinema_id: 2147483647 }, 'Resource reference conflict'],
+      ]) {
+        // These SQL constraint failures abort the active savepoint.
+        // Recover it before sending another request on the fixture transaction.
+        await trx.raw('SAVEPOINT ticket_price_conflict');
+        try {
+          assert.deepEqual(await request(method, path, 409, { token: admin, body }), { error: message });
+        } finally {
+          await trx.raw('ROLLBACK TO SAVEPOINT ticket_price_conflict');
+          await trx.raw('RELEASE SAVEPOINT ticket_price_conflict');
+        }
+        assert.deepEqual(await snapshot(trx), before);
+      }
+    });
+
     await t.test('admin performs valid writes on all production mutation routes', async () => {
       for (const [method, path, status, body] of operations) {
         await request(method, path, status, { token: admin, body });
