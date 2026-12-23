@@ -6,7 +6,7 @@ const booking = {
   created_at: "2026-12-15T10:00:00.000Z",
   total_amount: 195000,
   showtime: {
-    cinema_name: "Rạp Sao Mai", room_name: "Phòng 1", movie_title: "Phim lịch sử đặt vé",
+    cinema_name: "Rạp Sao Mai", room_name: "Phòng" + "A".repeat(50), movie_title: "Phim lịch sử đặt vé",
     starts_at: "2026-12-20T12:30:00.000Z", format: "2D",
   },
   seats: [{ label: "A1", seat_type: "vip" }],
@@ -38,25 +38,32 @@ test("customer history is responsive and keeps keyboard focus across pages", asy
   await page.getByLabel("Tài khoản của Khách hàng thử nghiệm", { exact: true }).click();
   await expect(page.getByRole("link", { name: "Lịch sử đặt vé" })).toHaveAttribute("aria-current", "page");
   await page.keyboard.press("Escape");
+  await expect(page.getByLabel("Tài khoản của Khách hàng thử nghiệm", { exact: true })).toBeFocused();
   const next = page.getByRole("button", { name: "Trang sau" });
   const previous = page.getByRole("button", { name: "Trang trước" });
-  await expect(previous).toBeDisabled();
-  await next.focus();
-  await page.keyboard.press("Enter");
-  await expect(page.getByText("HISTORY-PAGE-2")).toBeVisible();
-  await expect(next).toBeFocused();
-  await expect(next).toBeDisabled();
-  await page.keyboard.press("Shift+Tab");
-  await expect(previous).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(page.getByText("HISTORY-PAGE-1")).toBeVisible();
-  await expect(previous).toBeFocused();
-  expect(requestedPages).toContain(2);
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    await expect(page.getByRole("article").getByRole("heading", { level: 2, name: booking.showtime.movie_title })).toBeVisible();
+    await expect(page.getByRole("article").getByText("Đã xác nhận", { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("img")).toHaveCount(0);
+    await expect(previous).toBeDisabled();
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("HISTORY-PAGE-2")).toBeVisible();
+    await expect(next).toBeFocused();
+    await expect(next).not.toHaveCSS("box-shadow", "none");
+    await expect(next).toBeDisabled();
+    await page.keyboard.press("Shift+Tab");
+    await expect(previous).toBeFocused();
+    await expect(previous).toBeEnabled();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("HISTORY-PAGE-1")).toBeVisible();
+    await expect(previous).toBeFocused();
+    await expect(next).toBeEnabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     const { violations } = await new AxeBuilder({ page })
-      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations).toEqual([]);
   }
+  expect(requestedPages).toContain(2);
 });
