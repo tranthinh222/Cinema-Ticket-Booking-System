@@ -11,7 +11,7 @@ export default defineConfig({
   webServer: {
     command: "npm run dev -- --host 127.0.0.1 --port 4174 --strictPort",
     url: "http://127.0.0.1:4174",
-    reuseExistingServer: !process.env.CI,
-    env: { VITE_API_BASE_URL: "/api" },
+    reuseExistingServer: !process.env.CI && !process.env.E2E_API_BASE_URL,
+    env: { VITE_API_BASE_URL: process.env.E2E_API_BASE_URL || "/api" },
   },
 });

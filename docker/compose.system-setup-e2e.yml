@@ -1,0 +1,12 @@
+# Apply after docker-compose.yml with a separate Compose project and host ports.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:?Set the E2E PostgreSQL port}:5432"
+    environment:
+      POSTGRES_MULTIPLE_DATABASES: cinema_system_setup_e2e cinema_payment cinema_notification
+  api:
+    ports: !override
+      - "127.0.0.1:${API_PORT:?Set the E2E Core API port}:3000"
+    environment:
+      DB_NAME: cinema_system_setup_e2e
