@@ -10,7 +10,8 @@ Core REST API for authentication, cinema setup, pricing, movie catalog, scheduli
 | `src/auth/`, `src/middlewares/` | Account operations, authentication, roles, cinema scope, validation and pagination |
 | `src/cinema/`, `src/catalog/`, `src/movie-catalog/` | Cinemas, rooms, seats, ticket-price rules, combos, movies and genres |
 | `src/showtimes/`, `src/seat-holds/` | Screening schedules, seat snapshots and temporary inventory claims |
-| `src/admin-bookings/`, `src/guest-bookings/`, `src/reports/` | Scoped booking reads, guest operations and sales totals |
+| `src/bookings/`, `src/webhooks/` | Booking creation, server-side pricing, HMAC payment webhooks and QR ticket issuance |
+| `src/admin-bookings/`, `src/customer-bookings/`, `src/guest-bookings/`, `src/check-in/`, `src/reports/` | Scoped booking reads, customer history, guest operations, QR check-in and sales totals |
 | `src/db/`, `src/openapi/`, `test/` | Database migrations and seed data, API documentation, Node tests |
 
 The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers.
@@ -39,7 +40,7 @@ npm run seed:run -w @cinema/api
 npm run dev -w @cinema/api
 ```
 
-Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes and `NOTIFICATION_API_KEY` to the key used by the notification service. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
+Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes and `NOTIFICATION_API_KEY` to the key used by the notification service. Set `PAYMENT_INTERNAL_API_KEY` (matching `INTERNAL_API_KEY_HASH` in `services/payment`) and `WEBHOOK_HMAC_SECRET` (matching `services/payment`, at least 16 characters) for booking checkout and webhook verification. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
 
 `npm run dev -w @cinema/api` watches source files. For a non-watching process, use `npm start -w @cinema/api`. Database creation is handled by the Compose PostgreSQL initialization script on a new volume; the migration command creates tables in an existing database, not the database itself.
 
@@ -63,6 +64,9 @@ The movie share endpoint returns HTML with Open Graph metadata. Set `CLIENT_ORIG
 | `/api/ticket-prices`, `/api/combos` | Read price rules and combos. Admin writes require a bearer token. See [Catalog API](../../docs/ticket-price-combo-api.md). |
 | `GET /api/showtimes`, `GET /api/showtimes/:id` | Read screenings. Admin and cinema-scoped Manager can create or update screenings. |
 | `GET /api/showtimes/:id/seats`, `POST /api/showtimes/:id/holds`, `DELETE /api/holds/:id` | Read seat inventory, create a hold and release it using its hold token. |
+| `POST /api/bookings` | Create a pending booking from held seats (authenticated customer or guest) and initiate payment checkout. |
+| `POST /api/webhooks/payment` | Receive HMAC-SHA256 signed payment outcomes (`payment.succeeded` / `payment.failed`) from `services/payment`. |
+| `GET /api/bookings/mine` | Authenticated customer booking history. |
 | `GET /api/admin/bookings`, `GET /api/admin/bookings/:id` | Admin and cinema-scoped Manager reads. See [Admin Booking API](../../docs/admin-booking-api.md). |
 
 Guest lookup and cancellation are available at `GET /api/guest-bookings/:code` and `POST /api/guest-bookings/:code/cancel` with JSON `{ "phone": "0900000001" }`. Only guest bookings are returned, and cancellation checks the booking phone. The lookup response includes the cancellation deadline, showtime end, poster, seat prices and booking amounts without personal contact details or QR tokens. Cancellation requires at least three hours before showtime. It marks the whole booking and its tickets as cancelled and releases the seats; completed payments stay recorded without refunds. A new database seeds `DEMOBK02` as pending; reseeding does not reset it after it is cancelled. Both public endpoints allow five requests per minute per IP and booking code, returning `429` with `Retry-After` when exceeded. The limiter is per API process; a shared rate-limit store is needed for multiple replicas.
@@ -71,7 +75,7 @@ Guest lookup and cancellation are available at `GET /api/guest-bookings/:code` a
 
 The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It covers the registered auth, cinema setup, price/combo and Admin Booking operations. The route table above also lists mounted operations whose modules do not register OpenAPI operations in this checkout.
 
-The Core app mounts guest lookup and cancellation and the booking/report reads described above. It has no mounted checkout creation, payment webhook receiver, ticket issuance or customer history route in this baseline. Seeded booking, ticket and payment-event rows support demonstrations of reads and reporting.
+`POST /api/webhooks/payment` verifies `x-webhook-signature`, `x-webhook-timestamp` (5-minute replay tolerance via `WEBHOOK_TOLERANCE_SECONDS`), and `x-webhook-id` against the raw request body using `WEBHOOK_HMAC_SECRET`, returning `401` on invalid or expired signatures. Processed events are deduplicated atomically in `payment_events`: `payment.succeeded` transitions the pending booking to `confirmed`, marks `showtime_seats` as `sold`, issues active `tickets` with URL-safe `qr_token` values, and triggers `e_ticket` email delivery via `services/notification` (keeping the booking confirmed even if email delivery fails); `payment.failed` cancels the booking (`payment_failed`) and releases held seats back to `available`.
 
 ## Tests
 

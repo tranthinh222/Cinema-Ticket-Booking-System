@@ -167,6 +167,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/health',
     '/api/ticket-prices',
     '/api/ticket-prices/{id}',
+    '/api/webhooks/payment',
   ]);
   for (const path of ['/api/admin/bookings', '/api/admin/bookings/{id}']) {
     assert.deepEqual(Object.keys(paths[path]), ['get']);
