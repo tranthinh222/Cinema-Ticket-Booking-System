@@ -15,7 +15,13 @@ Web Programming course project – an online movie ticket booking platform for a
     └── shared/            # Shared zod schemas and constants (frontend & backend)
 ```
 
-This project uses **npm workspaces**: run `npm install` once at the repository root.
+This project uses **npm workspaces**. Run `npm ci` once at the repository root.
+
+- [Frontend](client/README.md) provides the customer and admin SPA and calls Core over HTTP.
+- [Core API](services/api/README.md) owns the cinema catalog, identity, scheduling, holds, booking reads and sales reporting. It calls Notification for email verification.
+- [Payment](services/payment/README.md) owns simulated transactions and outgoing webhook delivery. Its configured destination is the Core payment webhook.
+- [Notification](services/notification/README.md) owns email delivery records and sends mail through SMTP. Local Compose uses Mailpit.
+- [Database design](docs/database-design.md) documents the current ERD, columns, constraints and indexes across all three databases.
 
 ## Requirements
 
@@ -25,7 +31,7 @@ This project uses **npm workspaces**: run `npm install` once at the repository r
 ## Getting started
 
 ```bash
-npm install        # install dependencies for all workspaces
+npm ci             # install dependencies from the lockfile
 npm run dev        # start the client at http://localhost:5173
 npm run build      # build all workspaces
 npm run lint       # lint all workspaces
@@ -37,12 +43,17 @@ npm test           # run tests in all workspaces
 The whole backend stack runs with Docker Compose: PostgreSQL (one server with three databases
 `cinema_api`, `cinema_payment`, `cinema_notification`), Mailpit and the three backend services.
 
-```bash
-cp .env.example .env               # local development values
-docker compose up -d --build       # start everything
-docker compose ps                  # check health status
-docker compose logs -f api         # follow logs of one service
-docker compose down                # stop (add -v to also delete the database volume)
+```powershell
+Copy-Item .env.example .env
+```
+
+Set local values for `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `NOTIFICATION_API_KEY` in `.env` before starting Compose. For Payment internal calls and outgoing signed delivery, configure `INTERNAL_API_KEY_HASH` and `WEBHOOK_HMAC_SECRET` as described in the [Payment README](services/payment/README.md). Keep all secret values in local environment configuration.
+
+```powershell
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs -f api
 ```
 
 | Service      | URL                          |
@@ -52,10 +63,12 @@ docker compose down                # stop (add -v to also delete the database vo
 | notification | http://localhost:3002        |
 | Mailpit UI   | http://localhost:8025        |
 | PostgreSQL   | `localhost:5432` (user/password from `.env`) |
+| Frontend (host process) | http://localhost:5173 |
+
+In a second terminal, run `npm.cmd ci` and `npm.cmd run dev -w client` on Windows. The SPA is outside Compose. Vite proxies `/api` to Core on port 3000 by default. If the published Core port changes, set `VITE_API_BASE_URL` in `client/.env` to the corresponding URL ending in `/api` and restart Vite. Only public values belong in `VITE_*`.
 
 Host ports can be changed in `.env` (e.g. `POSTGRES_PORT=5433` if a local PostgreSQL already uses 5432).
-The database init script in `docker/postgres/init/` only runs when the volume is first created;
-run `docker compose down -v` to recreate the databases from scratch.
+The [database init scripts](docker/postgres/init/) create the three databases on a fresh volume. Use `docker compose down` to stop the stack and preserve that volume.
 
 To run only the infrastructure and start the services with `npm run dev` on the host:
 
@@ -78,12 +91,19 @@ npx shadcn@latest add <component>
 
 ## Database migrations and demo data
 
-```bash
-npm run migrate:latest -w @cinema/api    # create/upgrade the cinema_api schema
-npm run seed:run -w @cinema/api          # demo cinemas, rooms, prices and accounts (idempotent)
+Compose runs migrations at startup for all three backends and demo seeds for Core and Payment. For host execution, create the databases first and configure the target in each service's local `.env`, using that service's `.env.example` as the template.
+
+```powershell
+npm.cmd run migrate:latest -w @cinema/api
+npm.cmd run seed:run -w @cinema/api
+npm.cmd run migrate:latest -w @cinema/payment
+npm.cmd run seed:run -w @cinema/payment
+npm.cmd run migrate:latest -w @cinema/notification
 ```
 
-Demo accounts (password `Cinema@123`, or `SEED_USER_PASSWORD` if set when seeding):
+Core seeds catalog data, accounts and booking scenarios. Payment seeds demo transactions with identifiers aligned to Core only on fresh demo databases. Notification has migrations and no seed command. For host seeding, set `SEED_USER_PASSWORD` before the first seed to choose the demo password. See [Auth API](docs/auth-api.md#demo-accounts) for the demo sign-in guide. Reseeding preserves existing account passwords.
+
+Demo accounts:
 
 | Role     | Email                              | Notes                                   |
 | -------- | ---------------------------------- | --------------------------------------- |
@@ -93,9 +113,11 @@ Demo accounts (password `Cinema@123`, or `SEED_USER_PASSWORD` if set when seedin
 | customer | `customer@cinema.local`            |                                         |
 | customer | `customer.unverified@cinema.local` | Email not verified (verification flow)  |
 
-Database integration tests are skipped unless a local test database URL is set, e.g.
-`AUTH_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_api npm test -w @cinema/api`
-(they run in a throwaway schema inside a rolled-back transaction).
+Run `npm.cmd test` for workspace tests. Before running PostgreSQL integration suites, configure dedicated local test databases using the [integration test guide](docs/api-integration-testing.md) and the service READMEs. Review the skip count because database-dependent suites can skip when their URL is missing.
+
+## Integration status
+
+This checkout supports cinema setup and pricing, movie catalog, scheduling and seat holds, guest lookup and cancellation, scoped Admin Booking, mock payments, transactional email and sales reporting. The checkout UI still uses a preview submission here. The Core checkout and webhook receiver, ticket issuance from live payment, and the customer booking history route are not mounted in this baseline. Demo seats, tickets and applied payment events come from seeds. See the [database design](docs/database-design.md) for the difference between persisted data and available workflows.
 
 ## Workflow
 

@@ -1,20 +1,29 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import knex from "knex";
-import knexConfig from "../knexfile.js";
 import { createApp } from "../src/app.js";
+import { up as createMovieCatalog } from "../src/db/migrations/20261203000300_create_movie_catalog.js";
 
-const configured = Boolean(process.env.DB_NAME && process.env.DB_USER);
-const db = configured ? knex(knexConfig.development) : null;
+const connection = process.env.MOVIE_CATALOG_TEST_DATABASE_URL || process.env.DATABASE_URL;
+const db = connection ? knex({ client: "pg", connection, pool: { min: 0, max: 2 } }) : null;
 after(async () => {
 	if (db) await db.destroy();
 });
 
 test(
 	"movie catalog reads, guarded writes, validation, and soft deletion",
-	{ skip: !configured },
-	async () => {
+	{ skip: !connection && "Set MOVIE_CATALOG_TEST_DATABASE_URL to a local test database" },
+	async (t) => {
+		assert.match(new URL(connection).hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/, "Only run against a local test database");
 		const trx = await db.transaction();
+		t.after(async () => {
+			if (!trx.isCompleted()) await trx.rollback();
+		});
+		const schema = `movie_catalog_${randomUUID().replaceAll("-", "")}`;
+		await trx.raw("CREATE SCHEMA ??", [schema]);
+		await trx.raw("SET LOCAL search_path TO ??, public", [schema]);
+		await createMovieCatalog(trx);
 		const token = `catalog-test-${Date.now()}`;
 		const app = createApp({
 			database: trx,
@@ -215,7 +224,7 @@ test(
 
 test(
 	"write routes are absent until admin middleware is supplied",
-	{ skip: !configured },
+	{ skip: !connection && "Set MOVIE_CATALOG_TEST_DATABASE_URL to a local test database" },
 	async () => {
 		const app = createApp({ database: db });
 		const server = app.listen(0, "127.0.0.1");

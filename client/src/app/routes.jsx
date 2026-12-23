@@ -15,6 +15,8 @@ export const routes = [
       { path: "showtimes", lazy: () => import("@/pages/showtimes") },
       { path: "showtimes/:id/seats", lazy: () => import("@/pages/seat-selection") },
       { path: "guest-bookings", lazy: () => import("@/pages/guest-bookings") },
+      { path: "tra-cuu-ve", lazy: () => import("@/pages/guest-bookings") },
+      { path: "booking-history", handle: { roles: ["customer"] }, lazy: () => import("@/pages/booking-history") },
       {
         path: "movies/:slug",
         lazy: () => import("@/pages/movie-detail"),

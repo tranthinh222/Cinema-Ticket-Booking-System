@@ -1,80 +1,157 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { useMutation } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { Ticket } from "lucide-react";
+import { Dialog } from "radix-ui";
+import { Copy, LoaderCircle, Ticket, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
 import { FormField } from "@/components/common/form-field";
 import { Button } from "@/components/ui/button";
 
-const lookupSchema = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9-]{6,32}$/, "Mã vé gồm 6–32 ký tự chữ, số hoặc dấu gạch nối.") });
+const lookupSchema = z.object({ code: z.string().regex(/^[A-Z0-9-]{6,32}$/, "Mã vé gồm 6–32 ký tự chữ, số hoặc dấu gạch nối.") });
 const cancelSchema = z.object({ phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/, "Nhập số điện thoại gồm 9–15 chữ số.") });
-const statusText = { pending: "Chờ thanh toán", confirmed: "Đã xác nhận", cancelled: "Đã hủy", expired: "Hết hạn" };
 const seatTypes = { standard: "Thường", vip: "VIP", couple: "Đôi" };
+const localTime = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const localDay = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" });
+
+const normalizeCode = (value) => value.replace(/\s+/g, "").toUpperCase();
+const cutoffOf = (booking) => booking.cancellation.deadline ?? new Date(new Date(booking.startsAt).getTime() - 3 * 3_600_000).toISOString();
+
+function statusOf(booking, now) {
+  if (booking.status === "cancelled") return { label: "Đã hủy", tone: "border-destructive/40 bg-destructive/10 text-red-800 dark:text-red-200" };
+  if (booking.checkedIn) return { label: "Đã soát vé", tone: "border-sky-300 bg-sky-50 text-sky-900 dark:bg-sky-950 dark:text-sky-200" };
+  if (booking.status === "expired" || new Date(booking.startsAt).getTime() <= now) return { label: "Đã qua suất chiếu", tone: "border-border bg-muted text-muted-foreground" };
+  if (booking.status === "pending") return { label: "Chờ thanh toán", tone: "border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200" };
+  return { label: "Hiệu lực", tone: "border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200" };
+}
 
 export function Component() {
   const [booking, setBooking] = useState(null);
   const [notice, setNotice] = useState("");
   const [lookupError, setLookupError] = useState("");
   const [cancelError, setCancelError] = useState("");
-  const lookupForm = useForm({ resolver: zodResolver(lookupSchema), defaultValues: { code: "" } });
-  const cancelForm = useForm({ resolver: zodResolver(cancelSchema), defaultValues: { phone: "" } });
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const bookingRef = useRef(null);
+  const keepRef = useRef(null);
+  const deepLinkHandled = useRef(false);
+  const lookupForm = useForm({ resolver: zodResolver(lookupSchema), defaultValues: { code: "" }, mode: "onSubmit" });
+  const cancelForm = useForm({ resolver: zodResolver(cancelSchema), defaultValues: { phone: "" }, mode: "onSubmit" });
   const lookup = useMutation({ mutationFn: ({ code }) => api(`/guest-bookings/${encodeURIComponent(code)}`) });
   const cancel = useMutation({ mutationFn: ({ code, phone }) => api(`/guest-bookings/${encodeURIComponent(code)}/cancel`, { method: "POST", body: { phone } }) });
+  const lookupRequest = lookup.mutateAsync;
+  const codeField = lookupForm.register("code");
 
-  async function find({ code }) {
+  const find = useCallback(async ({ code }) => {
     setBooking(null); setNotice(""); setLookupError(""); setCancelError("");
-    try { setBooking(await lookup.mutateAsync({ code })); }
+    try { setBooking(await lookupRequest({ code })); }
     catch (error) {
-      setLookupError(error.status === 404 ? "Không tìm thấy vé khách vãng lai với mã này." : "Không thể tra cứu vé. Vui lòng thử lại.");
+      setLookupError(error.status === 404 ? "Không tìm thấy vé với mã này. Vui lòng kiểm tra lại mã trong email hoặc tin nhắn xác nhận."
+        : error.status === 429 ? "Bạn đã tra cứu quá nhiều lần. Vui lòng thử lại sau ít phút."
+          : "Không thể tra cứu vé. Vui lòng thử lại.");
     }
-  }
+  }, [lookupRequest]);
 
-  async function requestCancel({ phone }) {
+  const invalidLookup = useCallback(() => {
+    setBooking(null); setNotice(""); setLookupError("");
+  }, []);
+
+  useEffect(() => {
+    if (deepLinkHandled.current) return;
+    deepLinkHandled.current = true;
+    const code = new URLSearchParams(window.location.search).get("ma");
+    if (!code) return;
+    lookupForm.setValue("code", normalizeCode(code));
+    void lookupForm.handleSubmit(find, invalidLookup)();
+  }, [lookupForm, find, invalidLookup]);
+
+  useEffect(() => { if (booking) bookingRef.current?.focus(); }, [booking]);
+  useEffect(() => {
     if (!booking) return;
-    const message = booking.status === "pending"
-      ? "Bạn có chắc muốn hủy đặt chỗ chưa thanh toán?"
-      : "Bạn có chắc muốn hủy vé đã thanh toán? Số tiền đã thanh toán sẽ không được trả lại.";
-    if (!window.confirm(message)) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [booking]);
+
+  async function requestCancel() {
+    if (!booking) return;
     setCancelError(""); setNotice("");
     try {
-      const result = await cancel.mutateAsync({ code: booking.code, phone });
-      setBooking(result);
-      cancelForm.reset();
-      setNotice("Đã hủy vé.");
+      const result = await cancel.mutateAsync({ code: booking.code, phone: cancelForm.getValues("phone").trim() });
+      setConfirmOpen(false); setBooking(result); cancelForm.reset();
+      setNotice("Đã hủy vé. Nếu đã thanh toán, số tiền sẽ không được hoàn lại.");
     } catch (error) {
-      setCancelError(error.status === 404 ? "Mã vé hoặc số điện thoại không khớp." : error.status === 409 ? "Vé không còn đủ điều kiện hủy." : "Chưa thể xác nhận yêu cầu hủy. Vui lòng thử lại hoặc liên hệ rạp.");
+      setConfirmOpen(false);
+      setCancelError(error.status === 404 ? "Mã vé hoặc số điện thoại không khớp."
+        : error.status === 409 ? "Vé không còn đủ điều kiện hủy. Hãy tra cứu lại để xem trạng thái mới nhất."
+          : error.status === 429 ? "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau ít phút."
+            : "Chưa thể xác nhận yêu cầu hủy. Vui lòng thử lại hoặc liên hệ rạp.");
     }
   }
+
+  const status = booking ? statusOf(booking, now) : null;
+  const cutoff = booking ? cutoffOf(booking) : null;
+  const canCancel = Boolean(booking?.cancellation.eligible && new Date(cutoff).getTime() > now);
+  const cancelWindowClosed = booking && ["pending", "confirmed"].includes(booking.status) && !booking.checkedIn
+    && new Date(booking.startsAt).getTime() > now && !canCancel;
+  const remaining = booking ? new Date(booking.startsAt).getTime() - now : 0;
 
   return <section className="mx-auto flex max-w-3xl flex-col gap-6">
     <title>Tra cứu vé | Cinema</title>
-    <header className="space-y-2"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tra cứu vé</h1><p className="text-muted-foreground">Nhập mã đặt vé để xem lịch chiếu và tình trạng vé của bạn.</p></header>
-    <form onSubmit={lookupForm.handleSubmit(find)} className="grid gap-3 rounded-2xl border bg-card p-5 sm:grid-cols-[1fr_auto] sm:items-end">
-      <FormField label="Mã đặt vé" autoComplete="off" placeholder="Ví dụ: DEMOBK02" error={lookupForm.formState.errors.code?.message} {...lookupForm.register("code")} />
-      <Button type="submit" disabled={lookup.isPending}>{lookup.isPending ? "Đang tra cứu…" : "Tra cứu"}</Button>
+    <header className="space-y-2"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tra cứu vé</h1><p className="text-muted-foreground">Nhập mã đặt vé để xem thông tin, tình trạng và hủy vé.</p></header>
+    <form onSubmit={lookupForm.handleSubmit(find, invalidLookup)} noValidate className="grid gap-3 rounded-2xl border bg-card p-5 sm:grid-cols-[1fr_auto] sm:items-start">
+      <FormField label="Mã đặt vé" autoComplete="off" autoCapitalize="characters" maxLength={32} placeholder="Nhập mã trên xác nhận đặt vé"
+        error={lookupForm.formState.errors.code?.message} {...codeField}
+        onChange={(event) => { event.target.value = normalizeCode(event.target.value); codeField.onChange(event); setBooking(null); setLookupError(""); setCancelError(""); setNotice(""); }} />
+      <Button type="submit" className="w-full sm:mt-6 sm:w-auto" disabled={lookup.isPending}>
+        {lookup.isPending && <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{lookup.isPending ? "Đang tra cứu…" : "Tra cứu"}
+      </Button>
     </form>
-    {lookupError && <p role="alert" className="rounded-xl border border-destructive p-4 text-destructive">{lookupError}</p>}
-    {notice && <p role="status" className="rounded-xl bg-secondary p-4 text-secondary-foreground">{notice}</p>}
-    {booking && <article className="overflow-hidden rounded-2xl border bg-card">
-      <div className="flex items-center gap-3 border-b bg-secondary p-5"><Ticket aria-hidden="true" className="size-6 text-primary" /><div><h2 className="text-xl font-bold">{booking.movieTitle}</h2><p className="text-sm">Mã {booking.code} · {statusText[booking.status] ?? booking.status}</p></div></div>
-      <dl className="grid gap-4 p-5 sm:grid-cols-2">
-        <div><dt className="text-sm text-muted-foreground">Suất chiếu</dt><dd className="font-medium">{formatVietnamDateTime(booking.startsAt)}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Rạp và phòng</dt><dd className="font-medium">{booking.cinemaName} · {booking.roomName}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Ghế</dt><dd className="font-medium">{booking.seats.map((seat) => `${seat.label} (${seatTypes[seat.type] ?? seat.type})`).join(", ") || "Chưa có ghế"}</dd></div>
-        <div><dt className="text-sm text-muted-foreground">Tổng tiền</dt><dd className="font-semibold tabular-nums">{formatVnd(Number(booking.totalAmount))}</dd></div>
-      </dl>
-      {booking.cancellation.eligible && <div className="border-t p-5">
-        <h3 className="font-semibold">Hủy vé</h3>
-        <p className="mt-1 text-sm text-muted-foreground">Có thể hủy trước giờ chiếu ít nhất 3 giờ. Số tiền đã thanh toán sẽ không được trả lại.</p>
-        <form onSubmit={cancelForm.handleSubmit(requestCancel)} className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+    {lookupError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-200"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{lookupError}</p>}
+    {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
+    {booking ? <article ref={bookingRef} tabIndex={-1} aria-live="polite" aria-label={`Thông tin vé ${booking.code}`} className="overflow-hidden rounded-2xl border bg-card focus:outline-2 focus:outline-ring">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b bg-secondary/60 p-5">
+        <div className="flex min-w-0 gap-4">
+          {booking.posterUrl ? <img src={booking.posterUrl} alt="" loading="lazy" width="72" height="108" className="h-[108px] w-[72px] shrink-0 rounded-md object-cover" /> : <div aria-hidden="true" className="flex h-[108px] w-[72px] shrink-0 items-center justify-center rounded-md bg-muted"><Ticket className="size-7" /></div>}
+          <div className="min-w-0"><h2 className="text-xl font-bold">{booking.movieTitle}</h2><p className="mt-1 text-sm text-muted-foreground">Mã đặt vé <span className="font-mono font-semibold text-foreground">{booking.code}</span></p>
+            <Button type="button" variant="ghost" className="mt-1" onClick={async () => { try { await navigator.clipboard.writeText(booking.code); setNotice("Đã sao chép mã đặt vé."); } catch { setNotice("Không thể sao chép mã tự động."); } }}><Copy aria-hidden="true" />Sao chép mã</Button>
+          </div>
+        </div>
+        <span className={`inline-flex min-h-9 items-center rounded-full border px-3 py-1 text-sm font-semibold ${status.tone}`}>{status.label}</span>
+      </div>
+      <div className="space-y-5 p-5">
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <div><dt className="text-sm text-muted-foreground">Suất chiếu</dt><dd className="font-medium">{localDay.format(new Date(booking.startsAt))} · {localTime.format(new Date(booking.startsAt))}{booking.endsAt ? ` – ${localTime.format(new Date(booking.endsAt))}` : ""}</dd>{remaining > 0 && remaining < 6 * 3_600_000 && <p className="text-sm text-muted-foreground">Còn {Math.floor(remaining / 3_600_000)} giờ {Math.floor(remaining % 3_600_000 / 60_000)} phút</p>}</div>
+          <div><dt className="text-sm text-muted-foreground">Rạp và phòng</dt><dd className="font-medium">{booking.cinemaName} · {booking.roomName}</dd></div>
+          <div className="sm:col-span-2"><dt className="text-sm text-muted-foreground">Ghế</dt><dd className="mt-2 flex flex-wrap gap-2">{booking.seats.length ? booking.seats.map((seat) => <span key={seat.label} className="rounded-lg border bg-muted/50 px-2.5 py-1.5 text-sm font-medium">{seat.label} · {seatTypes[seat.type] ?? seat.type}{seat.price != null ? ` · ${formatVnd(Number(seat.price))}` : ""}</span>) : "Chưa có ghế"}</dd></div>
+        </dl>
+        <dl className="space-y-2 border-t pt-4 text-sm">
+          {booking.seatsAmount != null && <div className="flex justify-between gap-4"><dt>Tiền vé</dt><dd className="tabular-nums">{formatVnd(Number(booking.seatsAmount))}</dd></div>}
+          {Number(booking.combosAmount) > 0 && <div className="flex justify-between gap-4"><dt>Combo</dt><dd className="tabular-nums">{formatVnd(Number(booking.combosAmount))}</dd></div>}
+          <div className="flex justify-between gap-4 font-semibold"><dt>Tổng tiền</dt><dd className="tabular-nums">{formatVnd(Number(booking.totalAmount))}</dd></div>
+        </dl>
+      </div>
+      <div className="space-y-4 border-t bg-muted/20 p-5">
+        <div><h3 className="font-semibold">Chính sách hủy</h3><p className="mt-1 text-sm text-muted-foreground">Hủy cả đơn trước giờ chiếu ít nhất 3 giờ. Nếu đã thanh toán, số tiền không được hoàn lại.</p><p className="mt-1 text-sm font-medium">Hạn hủy của vé này: {formatVietnamDateTime(cutoff)}</p></div>
+        {canCancel ? <form onSubmit={cancelForm.handleSubmit(() => setConfirmOpen(true))} noValidate className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
           <FormField label="Số điện thoại đã đặt vé" type="tel" autoComplete="tel" error={cancelForm.formState.errors.phone?.message} {...cancelForm.register("phone")} />
-          <Button type="submit" variant="destructive" className="bg-destructive text-white hover:bg-destructive/90" disabled={cancel.isPending}>{cancel.isPending ? "Đang hủy…" : "Hủy vé"}</Button>
-        </form>
-        {cancelError && <p role="alert" className="mt-3 text-sm text-destructive">{cancelError}</p>}
-      </div>}
-    </article>}
+          <Button type="submit" variant="destructive" className="w-full text-red-800 sm:mt-6 sm:w-auto dark:text-red-200">Hủy vé</Button>
+        </form> : cancelWindowClosed ? <div className="space-y-2"><Button type="button" variant="destructive" className="text-red-800 dark:text-red-200" disabled>Đã quá hạn hủy</Button><p className="text-sm text-muted-foreground">Đã quá hạn hủy lúc {formatVietnamDateTime(cutoff)}.</p></div>
+          : <p className="text-sm text-muted-foreground">{booking.status === "cancelled" ? `Vé đã hủy${booking.cancelledAt ? ` lúc ${formatVietnamDateTime(booking.cancelledAt)}` : ""}. Nếu đã thanh toán, số tiền không được hoàn lại.`
+            : booking.checkedIn ? "Vé đã được soát và không thể hủy." : "Suất chiếu hoặc đặt chỗ này không còn đủ điều kiện hủy."}</p>}
+        {cancelError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-200"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{cancelError}</p>}
+        {booking.status === "cancelled" && <Button asChild variant="outline"><Link to="/movies">Đặt vé khác</Link></Button>}
+      </div>
+    </article> : !lookup.isPending && !lookupError && <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground"><p>Mã đặt vé có 6–32 ký tự, được gửi trong xác nhận đặt vé.</p><p className="mt-2"><Link to="/login" className="font-medium text-primary underline-offset-4 hover:underline">Đã có tài khoản? Đăng nhập</Link> để xem vé của bạn. Nếu cần hỗ trợ, hãy liên hệ rạp nơi đặt vé.</p></div>}
+    <Dialog.Root open={confirmOpen} onOpenChange={(open) => { if (!cancel.isPending) setConfirmOpen(open); }}>
+      <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" /><Dialog.Content onOpenAutoFocus={(event) => { event.preventDefault(); keepRef.current?.focus(); }} className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card p-5 shadow-xl sm:p-6">
+        <Dialog.Title className="text-xl font-semibold">Xác nhận hủy cả đơn vé?</Dialog.Title>
+        <Dialog.Description className="mt-2 text-sm text-muted-foreground">Thao tác này không thể hoàn tác. Nếu đã thanh toán, số tiền không được hoàn lại.</Dialog.Description>
+        {booking && <dl className="mt-4 space-y-2 rounded-lg bg-muted/50 p-4 text-sm"><div><dt className="font-medium">Phim</dt><dd>{booking.movieTitle}</dd></div><div><dt className="font-medium">Suất chiếu</dt><dd>{formatVietnamDateTime(booking.startsAt)}</dd></div><div><dt className="font-medium">Ghế</dt><dd>{booking.seats.map((seat) => seat.label).join(", ")}</dd></div><div><dt className="font-medium">Số tiền hoàn</dt><dd>0 ₫</dd></div></dl>}
+        <div className="mt-5 flex flex-wrap justify-end gap-2"><Dialog.Close asChild><Button ref={keepRef} type="button" variant="outline" disabled={cancel.isPending}>Giữ vé</Button></Dialog.Close><Button type="button" variant="destructive" className="text-red-800 dark:text-red-200" disabled={cancel.isPending} onClick={requestCancel}>{cancel.isPending && <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{cancel.isPending ? "Đang hủy…" : "Xác nhận hủy vé"}</Button></div>
+      </Dialog.Content></Dialog.Portal>
+    </Dialog.Root>
   </section>;
 }

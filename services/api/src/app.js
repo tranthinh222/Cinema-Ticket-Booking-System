@@ -6,6 +6,7 @@ import { createAdminBookingModule } from './admin-bookings/router.js';
 import { createAuthModule } from './auth/router.js';
 import { createCatalogModule } from './catalog/router.js';
 import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations } from './cinema/router.js';
+import { createCustomerBookingModule } from './customer-bookings/router.js';
 import { authenticate } from './middlewares/authenticate.js';
 import { authorize } from './middlewares/authorize.js';
 import { errorHandler } from './middlewares/errorHandler.js';
@@ -23,7 +24,8 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database);
-  const documentation = [adminBookings.registerOperations, ...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
+  const customerBookings = createCustomerBookingModule(database);
+  const documentation = [adminBookings.registerOperations, customerBookings.registerOperations, ...auth.documentation, registerCinemaOperations(cinemaReads), ...catalog.documentation];
   if (cinemaWriteAccess !== undefined) {
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
   }
@@ -35,6 +37,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   });
   app.use('/api/auth', auth.router);
   app.use('/api', adminBookings.router);
+  app.use('/api', customerBookings.router);
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
   app.use('/api', catalog.router);
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));

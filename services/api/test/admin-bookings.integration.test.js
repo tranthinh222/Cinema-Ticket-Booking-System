@@ -252,6 +252,19 @@ test('admin booking reads on local PostgreSQL', {
         assert.equal(result.code, 'VALIDATION_ERROR', suffix);
       }
     });
+
+    await t.test('filters expired bookings and counts only the manager’s assigned cinema', async () => {
+      const updated = await trx('bookings').whereIn('id', [pending.id, bookingB.id]).update({ status: 'expired' });
+      assert.equal(updated, 2);
+
+      const global = await get(path + '?status=expired', { token: admin });
+      assert.equal(global.pagination.total, 2);
+      assert.deepEqual(global.data.map(row => row.id), [bookingB.id, pending.id]);
+
+      const scoped = await get(path + '?status=expired&limit=1', { token: manager });
+      assert.deepEqual(scoped.pagination, { page: 1, limit: 1, offset: 0, total: 1, totalPages: 1 });
+      assert.deepEqual(scoped.data.map(({ id, status }) => ({ id, status })), [{ id: pending.id, status: 'expired' }]);
+    });
   } finally {
     try {
       if (server) await new Promise(resolve => server.close(resolve));
