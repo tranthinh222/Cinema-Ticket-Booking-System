@@ -52,6 +52,7 @@ function AccountMenu() {
         <UserRound aria-hidden="true" className="size-4 shrink-0" /><span className="truncate">{name}</span><ChevronDown aria-hidden="true" className="size-4 shrink-0" />
       </summary>
       <div className="absolute right-0 z-50 mt-2 min-w-48 max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-1 text-sm shadow-lg">
+        {role === "customer" && <NavLink to="/booking-history" onClick={() => { menuRef.current.open = false; }} className="flex min-h-11 items-center rounded-md px-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Lịch sử đặt vé</NavLink>}
         {adminAreaRoles.includes(role) && <Link to={adminPath} onClick={() => { menuRef.current.open = false; }} className="flex min-h-11 items-center rounded-md px-3 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Quản trị</Link>}
         <button type="button" onClick={signOut} className="flex min-h-11 w-full cursor-pointer items-center rounded-md px-3 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">Đăng xuất</button>
       </div>
