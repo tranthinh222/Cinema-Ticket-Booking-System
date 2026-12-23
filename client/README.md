@@ -17,13 +17,15 @@ npm run build -w client
 npm run preview -w client
 ```
 
-The customer shell and movie-detail placeholder work without a backend. Home,
-movie list and admin movie management read data from the movie catalog REST API.
-Start the API and PostgreSQL with migrations/seed applied to see real movies.
+The customer shell can render while the backend is offline. Home, movie list,
+movie detail and admin movie management read from Core. Start Core and PostgreSQL
+with migrations and seeds applied to see real data. The client runs on the host
+when using the [Compose backend](../README.md#running-with-docker-compose).
 
 `VITE_API_BASE_URL` includes the API prefix, for example
 `http://localhost:3000/api`. Without it, requests use `/api` on the SPA origin;
-configure a reverse proxy in that case. Vite reads env changes at startup, so
+Vite proxies this path to port 3000 during development. Configure a reverse proxy
+for the same-origin path on a deployed SPA. Vite reads env changes at startup, so
 restart the dev server after editing `.env`. All `VITE_*` values are public.
 The API must allow the configured client origin through CORS.
 
@@ -44,7 +46,10 @@ The API must allow the configured client origin through CORS.
 | --------------- | --------------------------------------------------------------- |
 | `/`             | Home with now-showing and coming-soon movies from API           |
 | `/movies`       | Search, filters and paginated movie list from API               |
-| `/movies/:slug` | Movie detail placeholder; does not validate movie existence yet |
+| `/movies/:slug` | Movie detail from Core                                          |
+| `/guest-bookings`, `/tra-cuu-ve` | Guest lookup and cancellation                        |
+| `/booking/:showtimeId` | Seat and concession selection with preview confirmation          |
+| `/admin/bookings` | Read-only booking management for Admin and Manager             |
 | `/admin/movies` | Admin movie table and add/edit form (admin login required)      |
 | `/login`        | Sign in; returns to the page that asked for it                  |
 | `/register`     | Customer sign-up, then a "check your email" message             |
@@ -79,13 +84,10 @@ const query = useQuery({
 Use `URLSearchParams` for user-entered filters and `encodeURIComponent` for path values.
 
 ```js
-await api("/bookings", {
-	method: "POST",
-	body: bookingInput,
-	token: accessToken, // supplied from in-memory auth state
-	signal,
-});
+await api("/admin/bookings?page=1&limit=20", { token: accessToken, signal });
 ```
+
+Checkout preview does not create a Core booking in this checkout. Payment, webhook handling and ticket issuance need end-to-end integration. Consult the [Core route inventory](../services/api/README.md#check-the-api) before wiring business requests.
 
 The wrapper serializes JSON, sets Accept/Content-Type, returns parsed data (or
 `null` for an empty response), and throws `ApiError` for non-2xx HTTP responses.
@@ -184,3 +186,19 @@ checks the four customer routes at 360/768/1280px, keyboard navigation, 320px re
 reduced motion, console errors and axe WCAG 2.2 AA rules. Screenshots and axe
 attachments are in `client/test-results/`. CI runs this suite independently of
 backend Docker Compose. See `docs/accessibility.md` for verification limits.
+
+### Guest-flow E2E and performance
+
+Start the local Docker Compose stack and set `E2E_DATABASE_URL` to its local
+`cinema_api` database before running `npm run test:e2e` from the repository root.
+The Playwright test starts a separate Vite server on port 4174, creates a unique
+paid guest booking fixture, visits the real movie catalog and ticket lookup UI,
+tests wrong-phone rejection and successful cancellation, then removes its fixture.
+It uses the real API and PostgreSQL, without intercepted responses. CI supplies
+the database URL automatically. Booking creation and payment checkout are not in
+this browser test yet because Core API has no booking-creation endpoint.
+
+After `npm run build -w client`, run `npm run perf:budget -w client` to check the
+250 KiB gzip budget for initial JS/CSS. The reports page loads Recharts only
+when a report has chart data, so an empty report no longer downloads the chart
+library. This budget check does not replace a Lighthouse desktop audit.
