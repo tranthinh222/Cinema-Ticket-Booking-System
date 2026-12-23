@@ -33,7 +33,7 @@ test("customer history is responsive and keeps keyboard focus across pages", asy
   await page.getByLabel("Email").fill("test@example.invalid");
   await page.getByLabel("Mật khẩu").fill("fixture-input");
   await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(page.getByRole("heading", { name: "Lịch sử đặt vé" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Lịch sử đặt vé", level: 1, exact: true })).toBeVisible();
   await expect(page.getByText("HISTORY-PAGE-1")).toBeVisible();
   await page.getByLabel("Tài khoản của Khách hàng thử nghiệm", { exact: true }).click();
   await expect(page.getByRole("link", { name: "Lịch sử đặt vé" })).toHaveAttribute("aria-current", "page");
