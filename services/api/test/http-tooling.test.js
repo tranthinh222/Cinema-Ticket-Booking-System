@@ -154,6 +154,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/auth/register',
     '/api/auth/resend-verification',
     '/api/auth/verify-email',
+    '/api/bookings',
     '/api/bookings/mine',
     '/api/cinemas',
     '/api/cinemas/{cinemaId}',

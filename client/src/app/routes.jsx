@@ -29,6 +29,10 @@ export const routes = [
         lazy: () => import("@/pages/booking"),
       },
       {
+        path: "booking/result",
+        lazy: () => import("@/pages/booking-result"),
+      },
+      {
         path: "booking/:showtimeId",
         lazy: () => import("@/pages/booking"),
       },

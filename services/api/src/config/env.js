@@ -19,6 +19,15 @@ const notificationEnvSchema = z.object({
   CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
 });
 
+// Calls to the payment service (server-to-server transaction creation).
+const paymentEnvSchema = z.object({
+  PAYMENT_SERVICE_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3001'),
+  PAYMENT_INTERNAL_API_KEY: z
+    .string({ error: 'PAYMENT_INTERNAL_API_KEY is required' })
+    .min(8, 'PAYMENT_INTERNAL_API_KEY must be at least 8 characters'),
+  CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+});
+
 function parseEnv(schema, source) {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -48,8 +57,18 @@ export function loadNotificationConfig(source = process.env) {
   });
 }
 
+export function loadPaymentConfig(source = process.env) {
+  const env = parseEnv(paymentEnvSchema, source);
+  return Object.freeze({
+    url: env.PAYMENT_SERVICE_URL.replace(/\/+$/, ''),
+    apiKey: env.PAYMENT_INTERNAL_API_KEY,
+    clientOrigin: env.CLIENT_ORIGIN.replace(/\/+$/, ''),
+  });
+}
+
 let cached;
 let cachedNotification;
+let cachedPayment;
 
 // Read lazily so that importing the app (tests, OpenAPI generation) does not
 // require secrets; server.js calls it at startup to fail fast instead.
@@ -61,4 +80,9 @@ export function getAuthConfig() {
 export function getNotificationConfig() {
   cachedNotification ??= loadNotificationConfig();
   return cachedNotification;
+}
+
+export function getPaymentConfig() {
+  cachedPayment ??= loadPaymentConfig();
+  return cachedPayment;
 }
