@@ -2,11 +2,13 @@ import { z } from 'zod';
 import { button, escapeHtml, formatCurrency, formatDateTime, layout } from './layout.js';
 
 const url = z.url({ protocol: /^https?$/ });
+const REDACTED = '[redacted]';
 
 /**
  * One entry per notification_type. `schema` validates the `data` sent by the caller;
  * `render` returns the subject plus HTML and plain-text bodies, and optionally the
- * `qrCodes` whose images the HTML refers to by cid.
+ * `qrCodes` whose images the HTML refers to by cid. `redact` hides one-time links and
+ * QR tokens from the copy kept in the database.
  */
 export const templates = {
   verify_email: {
@@ -15,6 +17,7 @@ export const templates = {
       verifyUrl: url,
       expiresInHours: z.number().int().positive().default(24),
     }),
+    redact: (data) => ({ ...data, verifyUrl: REDACTED }),
     render: ({ fullName, verifyUrl, expiresInHours }) => {
       const subject = 'Xác thực địa chỉ email của bạn';
       const html = layout({
@@ -35,6 +38,7 @@ export const templates = {
       resetUrl: url,
       expiresInMinutes: z.number().int().positive().default(30),
     }),
+    redact: (data) => ({ ...data, resetUrl: REDACTED }),
     render: ({ fullName, resetUrl, expiresInMinutes }) => {
       const subject = 'Đặt lại mật khẩu';
       const html = layout({
@@ -65,6 +69,11 @@ export const templates = {
         .refine((tickets) => new Set(tickets.map(({ qrToken }) => qrToken)).size === tickets.length, 'QR tokens must be unique'),
       totalAmount: z.number().int().nonnegative(),
       manageUrl: url.optional(),
+    }),
+    redact: ({ manageUrl, ...data }) => ({
+      ...data,
+      ...(manageUrl && { manageUrl: REDACTED }),
+      tickets: data.tickets.map((ticket) => ({ ...ticket, qrToken: REDACTED })),
     }),
     render: (data) => {
       const subject = `Vé xem phim ${data.movieTitle} – Mã đặt chỗ ${data.bookingCode}`;
@@ -134,4 +143,10 @@ export function renderTemplate(type, data) {
   const template = templates[type];
   if (!template) throw new Error(`Unknown notification type: ${type}`);
   return template.render(template.schema.parse(data));
+}
+
+/** The part of `data` that may be stored: validated, without links or QR tokens that grant access. */
+export function redactPayload(type, data) {
+  const { schema, redact = (value) => value } = templates[type];
+  return redact(schema.parse(data));
 }

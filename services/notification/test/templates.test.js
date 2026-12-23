@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { ZodError } from 'zod';
 import { escapeHtml } from '../src/templates/layout.js';
-import { notificationTypes, renderTemplate } from '../src/templates/index.js';
+import { notificationTypes, redactPayload, renderTemplate } from '../src/templates/index.js';
 import { createMailer } from '../src/mail/transport.js';
 
 const samples = {
@@ -61,6 +61,15 @@ describe('email templates', () => {
       assert.ok(html.includes(`src="cid:${cid}"`));
       assert.ok(!html.includes(value) && !text.includes(value));
     }
+  });
+
+  test('the stored payload has no links or QR tokens', () => {
+    for (const type of notificationTypes) {
+      const data = type === 'e_ticket' ? { ...samples[type], manageUrl: 'http://localhost:5173/b?token=abc' } : samples[type];
+      assert.doesNotMatch(JSON.stringify(redactPayload(type, data)), /token=|qr-token/, type);
+    }
+    assert.equal(redactPayload('e_ticket', samples.e_ticket).bookingCode, 'BK7Q2M');
+    assert.equal(redactPayload('e_ticket', samples.e_ticket).tickets[1].seat, 'A2');
   });
 
   test('user-supplied values are HTML-escaped', () => {
