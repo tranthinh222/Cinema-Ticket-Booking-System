@@ -18,8 +18,18 @@ import { createShowtimeRouter } from './showtimes/router.js';
 import { createCheckInModule } from './check-in/router.js';
 import { createGuestBookingRouter } from './guest-bookings/router.js';
 import { createReportsRouter } from './reports/router.js';
+import { createPaymentWebhookModule } from './webhooks/router.js';
 
-export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess, movieWriteAccess, sendVerificationEmail, bookingStore } = {}) {
+export function createApp({
+  database = db,
+  cinemaWriteAccess,
+  catalogWriteAccess,
+  movieWriteAccess,
+  sendVerificationEmail,
+  bookingStore,
+  paymentWebhookStore,
+  webhookConfig,
+} = {}) {
   const app = express();
   const auth = createAuthModule(database, { sendVerificationEmail });
   const catalog = createCatalogModule(database, catalogWriteAccess);
@@ -27,10 +37,15 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   const adminBookings = createAdminBookingModule(database);
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
   const customerBookings = createCustomerBookingModule(database);
+  const paymentWebhooks = createPaymentWebhookModule(database, {
+    ...(paymentWebhookStore ? { store: paymentWebhookStore } : {}),
+    ...(webhookConfig !== undefined ? { webhookConfig } : {}),
+  });
   const documentation = [
     adminBookings.registerOperations,
     bookings.registerOperations,
     customerBookings.registerOperations,
+    paymentWebhooks.registerOperations,
     ...auth.documentation,
     registerCinemaOperations(cinemaReads),
     ...catalog.documentation,
@@ -58,6 +73,7 @@ export function createApp({ database = db, cinemaWriteAccess, catalogWriteAccess
   app.use('/api', createSeatHoldRouter(database));
   app.use('/api', checkIn.router);
   app.use('/api', bookings.router);
+  app.use('/api', paymentWebhooks.router);
   app.use('/api', createGuestBookingRouter(database));
   app.use('/api', createReportsRouter(database));
   app.use(createDocumentationRouter(documentation));
