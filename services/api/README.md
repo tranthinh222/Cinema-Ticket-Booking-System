@@ -14,7 +14,7 @@ Core REST API for authentication, cinema setup, pricing, movie catalog, scheduli
 | `src/admin-bookings/`, `src/customer-bookings/`, `src/guest-bookings/`, `src/check-in/`, `src/reports/` | Scoped booking reads, customer history, guest operations, QR check-in and sales totals |
 | `src/db/`, `src/openapi/`, `scripts/`, `test/` | Database migrations (including showtime/hold indexes), seed data, API documentation, benchmark script, Node tests |
 
-The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers, and the [showtimes/API performance report](../../docs/showtimes-api-performance.md) for OpenAPI excerpts, DoS limits, and benchmark commands.
+The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers, and the [Core API performance report](../../docs/api-performance.md) for OpenAPI excerpts, DoS limits, full-API N+1/index audit, and benchmark commands.
 
 ## Run with Docker Compose
 
@@ -92,7 +92,7 @@ The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/
 ```bash
 npm test -w @cinema/api
 npm run test:integration -w @cinema/api
-node services/api/scripts/benchmark-showtimes.mjs --base http://localhost:3000 --showtime 1 --concurrency 20 --requests 200
+node services/api/scripts/benchmark-api.mjs --base http://localhost:3000 --showtime 1 --concurrency 20 --requests 200
 ```
 
 The first command runs the API's Node test suite. `test:integration` runs only Movie Catalog. Movie Catalog, booking/cancellation and reports accept `MOVIE_CATALOG_TEST_DATABASE_URL`, `BOOKINGS_TEST_DATABASE_URL` and `REPORTS_TEST_DATABASE_URL` respectively, with `DATABASE_URL` as fallback. Login, registration and user schema tests use `AUTH_TEST_DATABASE_URL`. Check-in and showtimes/seat-holds integration tests use `CHECK_IN_TEST_DATABASE_URL` and `SHOWTIMES_TEST_DATABASE_URL`. The [integration guide](../../docs/api-integration-testing.md) lists the dedicated cinema, authorization and Admin Booking variables. Database-dependent suites can skip when the corresponding URL is absent. Use separate local test databases and check the skip count.
