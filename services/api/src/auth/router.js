@@ -1,7 +1,10 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import cookieParser from 'cookie-parser';
+import { getHttpConfig } from '../config/env.js';
+import { HttpError } from '../errors/httpError.js';
 import { createAuthenticate } from '../middlewares/authenticate.js';
+import { requireTrustedOrigin } from '../middlewares/requireTrustedOrigin.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
 import {
@@ -20,7 +23,9 @@ function noStore(req, res, next) {
   next();
 }
 
-export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail } = {}) {
+export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail,
+  allowedOrigins = getHttpConfig().allowedOrigins,
+} = {}) {
   const service = createAuthService({ store, tokenOptions, sendVerificationEmail });
   const router = Router();
   router.use(noStore);
@@ -44,6 +49,21 @@ export function createAuthModule(database, { store = createAuthStore(database), 
     const body = await service.login(res.locals.validated.body);
     setRefreshCookie(res, await service.startSession(body.user.id, sessionMeta(req)));
     res.json(body);
+  });
+
+  const trustedOrigin = requireTrustedOrigin(allowedOrigins);
+  const clearRefreshCookie = (res) => res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+
+  router.post('/refresh', trustedOrigin, async (req, res) => {
+    try {
+      const { body, refreshToken } = await service.refresh(req.cookies[REFRESH_COOKIE], sessionMeta(req));
+      setRefreshCookie(res, refreshToken);
+      res.json(body);
+    } catch (error) {
+      // A refused session cannot be used again: let the browser drop the cookie.
+      if (error instanceof HttpError) clearRefreshCookie(res);
+      throw error;
+    }
   });
 
   router.get('/me', createAuthenticate(tokenOptions), async (req, res) => {

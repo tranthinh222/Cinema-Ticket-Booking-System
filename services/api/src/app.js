@@ -33,7 +33,7 @@ export function createApp({
   allowedOrigins = getHttpConfig().allowedOrigins,
 } = {}) {
   const app = express();
-  const auth = createAuthModule(database, { sendVerificationEmail });
+  const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database);
