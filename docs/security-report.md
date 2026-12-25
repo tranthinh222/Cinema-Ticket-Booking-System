@@ -93,18 +93,19 @@ Trong hệ thống CTBS, giao tiếp giữa 3 dịch vụ backend sử dụng c�
 
 ## 4. Tổng hợp kết quả kiểm thử & rà soát thực tế
 
-Các kết quả dưới đây được chạy trực tiếp trên nhánh `docs/ctbs-137-security-report` (tách từ `dev` `4ee1696`, sau `npm ci`). Lưu ý tại thời điểm chạy trên máy Windows chưa bật container PostgreSQL nên các bài integration test phụ thuộc DB được test runner skip theo thiết kế; trong CI GitHub Actions (`.github/workflows/ci.yml`), job `Test` cung cấp `postgres:17` qua `DATABASE_URL` và job `E2E` chạy đầy đủ Docker Compose.
+Các kết quả dưới đây được chạy trực tiếp trên nhánh `docs/ctbs-137-security-report` (tách từ `dev` `4ee1696`) với stack Docker Compose (`postgres:17`, `mailpit`, `api`, `payment`, `notification`) đang chạy thật ở local.
 
-| Hạng mục kiểm tra | Lệnh thực thi | Pass | Fail | Skip | Ghi chú kết quả |
+| Hạng mục kiểm tra | Lệnh / Biến DB | Pass | Fail | Skip | Ghi chú kết quả |
 | --- | --- | ---: | ---: | ---: | --- |
 | `@cinema/shared` (Security & Pricing unit) | `npm test -w @cinema/shared` | 26 | 0 | 0 | Phủ HMAC, API key timing-safe, Ed25519 `aud`/`scope`/`exp` và tính giá |
-| `@cinema/api` (Coverage & Unit/Security guards) | `npm run test:coverage -w @cinema/api` | 114 | 0 | 19 | Coverage `src/**`: **71.67% lines** (đạt `>= 60%`), **91.88% branches**, **51.37% functions**; 19 suite DB skip do chưa set DB URL local |
-| `@cinema/payment` | `npm test -w @cinema/payment` | 29 | 0 | 1 | 1 integration test DB (`test/db.integration.test.js`) skip do chưa set `PAYMENT_TEST_DATABASE_URL` |
-| `@cinema/notification` | `npm test -w @cinema/notification` | 35 | 0 | 1 | 1 integration test DB (`duplicate protection on PostgreSQL`) skip do chưa set `NOTIFICATION_TEST_DATABASE_URL` |
+| `@cinema/api` (PostgreSQL + Coverage) | `DATABASE_URL` (`cinema_api`) + `npm run test:coverage -w @cinema/api` | 120 | 0 | 13 | Coverage `src/**`: **89.52% lines** (đạt `>= 60%`), **88.62% branches**, **71.11% functions**; 13 suite DB của module khác skip do yêu cầu biến DB chuyên biệt riêng |
+| `@cinema/payment` (gồm PostgreSQL schema & idempotency) | `PAYMENT_TEST_DATABASE_URL` (`cinema_payment`) + `npm test -w @cinema/payment` | 30 | 0 | 0 | Chạy đủ 5 file test kể cả `db.integration.test.js` |
+| `@cinema/notification` (gồm PostgreSQL duplicate guard & QR) | `NOTIFICATION_TEST_DATABASE_URL` (`cinema_notification`) + `npm test -w @cinema/notification` | 36 | 0 | 0 | Chạy đủ 6 suite kể cả `notifications.integration.test.js` |
+| Playwright E2E trên Docker Compose | `E2E_DATABASE_URL` (`cinema_api`) — `booking-payment.spec.js` & `guest-flow.spec.js` | 4 | 0 | 0 | Phủ chọn ghế → đặt vé → cổng thanh toán → webhook HMAC → email QR Mailpit → tra cứu/hủy vé & rate limit; `system-setup.spec.js` chỉ chạy trên DB riêng / CI (`cinema_system_setup_e2e`) |
 | Kiểm tra lỗ hổng phụ thuộc | `npm audit --audit-level=high` | — | 0 | — | `found 0 vulnerabilities` (trên 637 packages) |
 | Quét bí mật bundle client (`client/dist`) | `npm run build -w client` + 9 regex trong `scripts/scan-dist-secrets.sh` | 60 files | 0 | 0 | Không phát hiện khóa riêng tư, JWT, DB URL hay biến môi trường bí mật trong `client/dist` |
 
-> **Chạy đầy đủ với PostgreSQL (khớp CI):** khởi động PostgreSQL (`docker compose up -d postgres`), thiết lập `DATABASE_URL` (cùng các biến DB kiểm thử riêng nếu cần) và chạy lại `npm run test:coverage -w @cinema/api`; sau đó chạy `docker compose up -d --build --wait` và `npm run test:e2e` để kiểm chứng E2E Playwright toàn luồng.
+> **Chạy đầy đủ mọi suite ở CI:** GitHub Actions (`.github/workflows/ci.yml`) dựng `postgres:17` cho job `Test` và khởi động toàn bộ Docker Compose cho job `E2E` (chạy cả `system-setup.spec.js`) trên mọi Pull Request vào `dev` và `main`.
 
 ---
 
