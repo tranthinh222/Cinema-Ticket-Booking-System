@@ -1,5 +1,8 @@
 const COLUMNS = ['id', 'type', 'recipient_email', 'reference_id', 'status', 'attempts', 'error', 'idempotency_key', 'sent_at', 'created_at'];
 
+// Longer than any SMTP attempt (see the timeouts in mail/transport.js).
+export const CLAIM_TIMEOUT_MINUTES = 5;
+
 export function createNotificationRepository(db) {
   return {
     /**
@@ -22,6 +25,23 @@ export function createNotificationRepository(db) {
 
       const existing = await db('notifications').where({ idempotency_key: idempotencyKey }).first(COLUMNS);
       return { notification: existing, created: false };
+    },
+
+    /**
+     * Takes the right to send a failed email, or one whose sender crashed. A single
+     * UPDATE, so of several parallel requests only one gets the row; the others get undefined.
+     */
+    async claim(id) {
+      const [row] = await db('notifications')
+        .where({ id })
+        .andWhere((query) => query
+          .where({ status: 'failed' })
+          .orWhere((stale) => stale
+            .where({ status: 'queued' })
+            .andWhere('claimed_at', '<', db.raw('now() - make_interval(mins => ?)', [CLAIM_TIMEOUT_MINUTES]))))
+        .update({ status: 'queued', claimed_at: db.fn.now() })
+        .returning(COLUMNS);
+      return row;
     },
 
     async markSent(id) {

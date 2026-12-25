@@ -2,10 +2,13 @@ import { z } from 'zod';
 import { button, escapeHtml, formatCurrency, formatDateTime, layout } from './layout.js';
 
 const url = z.url({ protocol: /^https?$/ });
+const REDACTED = '[redacted]';
 
 /**
  * One entry per notification_type. `schema` validates the `data` sent by the caller;
- * `render` returns the subject plus HTML and plain-text bodies.
+ * `render` returns the subject plus HTML and plain-text bodies, and optionally the
+ * `qrCodes` whose images the HTML refers to by cid. `redact` hides one-time links and
+ * QR tokens from the copy kept in the database.
  */
 export const templates = {
   verify_email: {
@@ -14,6 +17,7 @@ export const templates = {
       verifyUrl: url,
       expiresInHours: z.number().int().positive().default(24),
     }),
+    redact: (data) => ({ ...data, verifyUrl: REDACTED }),
     render: ({ fullName, verifyUrl, expiresInHours }) => {
       const subject = 'Xác thực địa chỉ email của bạn';
       const html = layout({
@@ -34,6 +38,7 @@ export const templates = {
       resetUrl: url,
       expiresInMinutes: z.number().int().positive().default(30),
     }),
+    redact: (data) => ({ ...data, resetUrl: REDACTED }),
     render: ({ fullName, resetUrl, expiresInMinutes }) => {
       const subject = 'Đặt lại mật khẩu';
       const html = layout({
@@ -56,9 +61,19 @@ export const templates = {
       cinemaName: z.string().min(1).max(200),
       roomName: z.string().min(1).max(100),
       startsAt: z.iso.datetime({ offset: true }),
-      seats: z.array(z.string().min(1).max(10)).min(1).max(20),
+      // One ticket per seat; qrToken is tickets.qr_token, the only content of the QR code.
+      tickets: z.array(z.object({
+        seat: z.string().min(1).max(10),
+        qrToken: z.string().regex(/^[A-Za-z0-9._-]{16,128}$/, 'Invalid QR token'),
+      })).min(1).max(20)
+        .refine((tickets) => new Set(tickets.map(({ qrToken }) => qrToken)).size === tickets.length, 'QR tokens must be unique'),
       totalAmount: z.number().int().nonnegative(),
       manageUrl: url.optional(),
+    }),
+    redact: ({ manageUrl, ...data }) => ({
+      ...data,
+      ...(manageUrl && { manageUrl: REDACTED }),
+      tickets: data.tickets.map((ticket) => ({ ...ticket, qrToken: REDACTED })),
     }),
     render: (data) => {
       const subject = `Vé xem phim ${data.movieTitle} – Mã đặt chỗ ${data.bookingCode}`;
@@ -67,22 +82,34 @@ export const templates = {
         ['Phim', data.movieTitle],
         ['Rạp', `${data.cinemaName} – ${data.roomName}`],
         ['Suất chiếu', formatDateTime(data.startsAt)],
-        ['Ghế', data.seats.join(', ')],
+        ['Ghế', data.tickets.map(({ seat }) => seat).join(', ')],
         ['Tổng tiền', formatCurrency(data.totalAmount)],
       ];
       const table = rows
         .map(([label, value]) => `<tr><td style="padding:6px 12px 6px 0;color:#71717a">${label}</td><td style="padding:6px 0;font-weight:600">${escapeHtml(value)}</td></tr>`)
+        .join('');
+      const qrCodes = data.tickets.map(({ qrToken }, index) => ({
+        cid: `ticket-${index + 1}@cinema`,
+        filename: `ve-${index + 1}.png`,
+        value: qrToken,
+      }));
+      const ticketBlocks = data.tickets
+        .map(({ seat }, index) => `<div style="margin:16px 0;padding:16px;border:1px dashed #a1a1aa;border-radius:8px;text-align:center">
+      <p style="margin:0 0 8px;font-weight:600">Ghế ${escapeHtml(seat)}</p>
+      <img src="cid:${qrCodes[index].cid}" width="200" height="200" alt="Mã QR của vé ghế ${escapeHtml(seat)}" style="display:block;margin:0 auto">
+    </div>`)
         .join('');
       const html = layout({
         title: 'Đặt vé thành công',
         body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
     <p>Cảm ơn bạn đã đặt vé. Thông tin vé của bạn:</p>
     <table style="border-collapse:collapse">${table}</table>
-    <p>Vui lòng xuất trình mã đặt chỗ tại quầy soát vé.</p>
+    <p>Vui lòng đưa mã QR của từng vé cho nhân viên soát vé. Không chia sẻ mã QR cho người khác.</p>
+    ${ticketBlocks}
     ${data.manageUrl ? button(data.manageUrl, 'Xem chi tiết đặt chỗ') : ''}`,
       });
-      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
-      return { subject, html, text };
+      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}\n\nMã QR nằm trong phần hình ảnh của email. Nếu không xem được, hãy đọc mã đặt chỗ ${data.bookingCode} cho nhân viên tại quầy.${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
+      return { subject, html, text, qrCodes };
     },
   },
 
@@ -114,4 +141,10 @@ export function renderTemplate(type, data) {
   const template = templates[type];
   if (!template) throw new Error(`Unknown notification type: ${type}`);
   return template.render(template.schema.parse(data));
+}
+
+/** The part of `data` that may be stored: validated, without links or QR tokens that grant access. */
+export function redactPayload(type, data) {
+  const { schema, redact = (value) => value } = templates[type];
+  return redact(schema.parse(data));
 }
