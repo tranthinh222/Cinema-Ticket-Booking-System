@@ -148,6 +148,8 @@ test(
 			assert.equal(list.status, 200);
 			assert.equal(list.data.pagination.total, 1);
 			assert.equal(list.data.data[0].slug, token);
+			assert.equal((await request(`/movies?genre=${genre.slug}&genre=${genre.slug}&q=${encodeURIComponent(token)}`)).data.pagination.total, 1);
+			assert.equal((await request(`/movies?genre=${genre.slug}&genre=${alphaGenre.slug}&q=${encodeURIComponent(token)}`)).data.pagination.total, 0);
 			assert.equal(
 				(await request("/movies?q=%25")).data.pagination.total,
 				0,
