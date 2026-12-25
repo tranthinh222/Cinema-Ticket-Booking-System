@@ -64,13 +64,15 @@ function movieFilter(db, { status, genre, age_rating, q }) {
 	if (age_rating) query.where("movies.age_rating", age_rating);
 	if (q) query.whereILike("movies.title", `%${escapeLike(q)}%`);
 	if (genre) {
-		query.whereExists(function () {
-			this.select(db.raw("1"))
-				.from("movie_genres as mg")
-				.join("genres as g", "g.id", "mg.genre_id")
-				.whereRaw("mg.movie_id = movies.id")
-				.where("g.slug", genre);
-		});
+		for (const selected of new Set(Array.isArray(genre) ? genre : [genre])) {
+			query.whereExists(function () {
+				this.select(db.raw("1"))
+					.from("movie_genres as mg")
+					.join("genres as g", "g.id", "mg.genre_id")
+					.whereRaw("mg.movie_id = movies.id")
+					.where("g.slug", selected);
+			});
+		}
 	}
 	return query;
 }

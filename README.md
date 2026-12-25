@@ -117,7 +117,7 @@ Run `npm.cmd test` for workspace tests. Before running PostgreSQL integration su
 
 ## Integration status
 
-This checkout supports cinema setup and pricing, movie catalog, scheduling and seat holds, guest lookup and cancellation, scoped Admin Booking, mock payments, transactional email and sales reporting. The checkout UI still uses a preview submission here. The Core checkout and webhook receiver, ticket issuance from live payment, and the customer booking history route are not mounted in this baseline. Demo seats, tickets and applied payment events come from seeds. See the [database design](docs/database-design.md) for the difference between persisted data and available workflows.
+This checkout supports cinema setup and pricing, movie catalog, scheduling and seat holds, guest checkout, lookup and cancellation, scoped Admin Booking, mock payments, transactional email, customer booking history and sales reporting. The checkout UI creates a booking through the Core API, then the mock gateway reports the outcome through a webhook; a successful payment confirms the booking and issues an e-ticket. Demo data is also provided by seeds. See the [database design](docs/database-design.md) for the persisted data and workflow details.
 
 ## Workflow
 

@@ -4,6 +4,12 @@ export const movieStatuses = {
   ended: "Đã kết thúc",
 };
 
+export const movieStatusClasses = {
+  now_showing: "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100",
+  coming_soon: "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100",
+  ended: "bg-muted text-foreground",
+};
+
 export const ageRatings = ["P", "K", "T13", "T16", "T18"];
 
 export function movieSharePath(slug) {

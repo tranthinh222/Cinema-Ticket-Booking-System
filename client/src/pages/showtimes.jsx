@@ -71,8 +71,8 @@ function todayVietnam() {
 export function Component() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCinema = searchParams.get("cinema_id") ?? "";
-  const initialDate = searchParams.get("date") ?? todayVietnam();
   const movieId = searchParams.get("movie_id") ?? "";
+  const initialDate = searchParams.get("date") ?? (movieId ? "" : todayVietnam());
 
   const [selectedCinema, setSelectedCinema] = useState(initialCinema);
   const [selectedDate, setSelectedDate] = useState(initialDate);
@@ -99,7 +99,11 @@ export function Component() {
 
   const showtimesQuery = useQuery({
     queryKey: ["public", "showtimes", queryString],
-    queryFn: ({ signal }) => api(`/showtimes?${queryString}`, { signal }),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams(queryString);
+      if (!selectedDate) params.set("from", new Date().toISOString());
+      return api(`/showtimes?${params}`, { signal });
+    },
   });
 
   const grouped = useMemo(

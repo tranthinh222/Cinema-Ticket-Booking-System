@@ -190,15 +190,22 @@ backend Docker Compose. See `docs/accessibility.md` for verification limits.
 ### Guest-flow E2E and performance
 
 Start the local Docker Compose stack and set `E2E_DATABASE_URL` to its local
-`cinema_api` database before running `npm run test:e2e` from the repository root.
-The Playwright test starts a separate Vite server on port 4174, creates a unique
-paid guest booking fixture, visits the real movie catalog and ticket lookup UI,
-tests wrong-phone rejection and successful cancellation, then removes its fixture.
-It uses the real API and PostgreSQL, without intercepted responses. CI supplies
-the database URL automatically. Booking creation and payment checkout are not in
-this browser test yet because Core API has no booking-creation endpoint.
+`cinema_api` database before running
+`npm run test:e2e -- guest-flow.spec.js booking-payment.spec.js` from the
+repository root. The separate system-setup E2E requires its dedicated database
+when run locally; CI runs the full suite against its disposable Compose database.
+The Playwright test starts a separate Vite server on port 4174 and creates a
+unique showtime fixture. It finds the movie, selects a seat, books and pays as a
+guest through the UI, then uses the displayed booking code to look up and cancel
+the ticket. It checks wrong-phone rejection and seat release, then removes the
+fixture. It uses the real API and PostgreSQL, without intercepted responses. CI
+supplies the database URL automatically.
 
 After `npm run build -w client`, run `npm run perf:budget -w client` to check the
 250 KiB gzip budget for initial JS/CSS. The reports page loads Recharts only
 when a report has chart data, so an empty report no longer downloads the chart
 library. This budget check does not replace a Lighthouse desktop audit.
+To audit the production build, serve it with
+`npm run preview -w client -- --host 127.0.0.1 --port 4175 --strictPort`, then
+run `npm exec --yes --package=lighthouse -- lighthouse http://127.0.0.1:4175/ --preset=desktop --only-categories=performance --chrome-flags='--headless --no-sandbox --disable-gpu' --output=html --output-path=/tmp/cinema-lighthouse-home.html`.
+Keep the API running so the home page loads real movie and cinema data.
