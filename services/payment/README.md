@@ -22,6 +22,7 @@ Compose reads the [root environment template](../../.env.example). For a host pr
 
 - `API_WEBHOOK_URL` — Core API webhook receiver (default `http://localhost:3000/api/webhooks/payment`).
 - `PUBLIC_PAYMENT_URL` — Public base URL used to build `checkoutUrl` (default `http://localhost:3001`).
+- `ALLOWED_RETURN_ORIGINS` — Comma-separated allowed origins for `returnUrl` redirects and Helmet `form-action` CSP (default `http://localhost:5173`; `.env.example` also includes `http://127.0.0.1:4174` for Playwright E2E).
 - `WEBHOOK_MAX_ATTEMPTS` — Max immediate delivery attempts per webhook run (default `3`).
 - `WEBHOOK_MAX_TOTAL_ATTEMPTS` — Lifetime max delivery attempts per `webhook_deliveries` row (default `8`).
 - `WEBHOOK_RETRY_INTERVAL_MS` — Background retry polling interval in ms; `0` disables polling (default `30000`).
@@ -52,4 +53,4 @@ docker compose logs -f payment
 
 Compose applies migrations and loads demo data before starting Payment on port 3001 by default. For host execution, configure a pre-created database, run `npm run migrate:latest -w @cinema/payment` and `npm run seed:run -w @cinema/payment`, then start the service. Run PostgreSQL tests with `PAYMENT_TEST_DATABASE_URL` pointing to a separate local test database.
 
-Payment receives a logical Core booking ID and owns the payment state. The Core webhook destination is configurable, and this checkout does not mount that receiver. Mock transaction completion alone does not confirm a Core booking or issue a ticket.
+Payment receives a logical Core booking ID and owns the payment state. Core mounts `POST /api/webhooks/payment` to verify incoming HMAC-SHA256 webhooks, transition bookings (`confirmed` / `cancelled`), issue QR tickets, and trigger e-ticket emails via the Notification Service. See the [Security Report](../../docs/security-report.md) for verification details and the server-to-server security comparison.
