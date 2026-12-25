@@ -27,6 +27,41 @@ export function createAuthStore(database) {
       });
     },
 
+    // Swaps a refresh token for a new one of the same family. A token that was already
+    // swapped must have been copied, so its whole family is revoked (spec 3.1).
+    // Answers { status: 'rotated', user } or 'invalid', 'reused', 'disabled'.
+    rotateRefreshToken(tokenHash, { tokenHash: nextHash, ...meta }) {
+      return database.transaction(async (trx) => {
+        // The row lock makes a parallel rotation of the same token wait, then count as reuse.
+        const row = await trx('refresh_tokens as t')
+          .join('users as u', 'u.id', 't.user_id')
+          .where('t.token_hash', tokenHash)
+          .forUpdate()
+          .first('t.id as token_id', 't.family_id', 't.revoked_at',
+            trx.raw('t.expires_at > now() AS active'), ...SIGN_IN_COLUMNS.map((column) => `u.${column}`));
+        if (!row) return { status: 'invalid' };
+        const { token_id: tokenId, family_id: familyId, revoked_at: revokedAt, active, ...user } = row;
+        const revokeFamily = () => trx('refresh_tokens').where({ family_id: familyId }).whereNull('revoked_at')
+          .update({ revoked_at: trx.fn.now() });
+
+        if (revokedAt) {
+          await revokeFamily();
+          return { status: 'reused' };
+        }
+        if (!active) return { status: 'invalid' };
+        if (user.disabled_at) {
+          await revokeFamily();
+          return { status: 'disabled' };
+        }
+        await trx('refresh_tokens').where({ id: tokenId }).update({ revoked_at: trx.fn.now() });
+        await trx('refresh_tokens').insert({
+          user_id: user.id, token_hash: nextHash, family_id: familyId, previous_token_id: tokenId,
+          expires_at: refreshExpiry(trx), ...sessionMeta(meta),
+        });
+        return { status: 'rotated', user };
+      });
+    },
+
     // Creates the customer and its first verification token together.
     // Returns undefined when the email is already registered.
     createCustomer({ email, passwordHash, fullName, phone }, tokenHash) {
