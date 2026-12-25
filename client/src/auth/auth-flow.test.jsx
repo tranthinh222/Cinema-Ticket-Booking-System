@@ -22,7 +22,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
-  answers = {};
+  answers = { "/auth/refresh": failure(401, "REFRESH_TOKEN_MISSING") };
   api.mockImplementation(async (path) => {
     const answer = answers[path];
     if (answer instanceof Error) throw answer;
@@ -37,9 +37,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const failure = (status, code) => new ApiError(status, { code });
 const calls = (path) => api.mock.calls.filter(([called]) => called === path);
 const account = (role) => ({ access_token: "token", expires_in: 900, user: { id: 1, email: "a@example.com", full_name: "Người dùng thử", role } });
-const failure = (status, code) => new ApiError(status, { code });
 
 function open(path) {
   router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -53,6 +53,14 @@ async function signIn() {
   type("Mật khẩu", "Cinema@123");
   fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
 }
+
+it("restores the session after a reload with a single refresh, even under StrictMode", async () => {
+  answers["/auth/refresh"] = account("admin");
+  open("/admin");
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+  expect(calls("/auth/refresh")).toHaveLength(1);
+  expect(calls("/auth/login")).toHaveLength(0);
+});
 
 it("returns an admin to the page that required signing in, then signs out", async () => {
   answers["/auth/login"] = account("admin");

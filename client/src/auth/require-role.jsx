@@ -1,4 +1,5 @@
 import { Link, Navigate, useLocation, useMatches } from "react-router";
+import { LoadingPage } from "@/components/common/loading-page";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/session";
 import { landingPath } from "./landing-path";
@@ -8,10 +9,11 @@ import { landingPath } from "./landing-path";
  * This is for navigation only: the API checks every request again.
  */
 export function RequireRole({ children, deniedElement: DeniedElement = "main" }) {
-  const { session, signOut } = useAuth();
+  const { session, restoring, signOut } = useAuth();
   const matches = useMatches();
   const { pathname, search, hash } = useLocation();
 
+  if (restoring) return <LoadingPage />;
   if (!session) {
     return <Navigate to="/login" replace state={{ from: `${pathname}${search}${hash}` }} />;
   }
