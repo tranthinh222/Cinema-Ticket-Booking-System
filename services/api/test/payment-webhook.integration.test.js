@@ -22,7 +22,7 @@ import { seed as seedCinemaSetup } from '../src/db/seeds/20261203000100_cinema_s
 import { seed as seedMovieCatalog } from '../src/db/seeds/20261203000300_movie_catalog.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 
-const connection = process.env.BOOKINGS_TEST_DATABASE_URL;
+const connection = process.env.BOOKINGS_TEST_DATABASE_URL || process.env.DATABASE_URL;
 const WEBHOOK_SECRET = 'pg-integration-webhook-secret-32-bytes';
 
 async function serve(application, t) {
