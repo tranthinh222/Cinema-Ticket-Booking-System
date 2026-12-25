@@ -26,6 +26,7 @@ async function ensureDemoShowtime(trx) {
 
   const existingShowtime = await trx('showtimes')
     .where({ cinema_id: cinema.id, status: 'on_sale' })
+    .where('starts_at', '>=', new Date(Date.now() + 24 * 60 * 60 * 1000))
     .whereRaw('(SELECT count(*) FROM showtime_seats ss WHERE ss.showtime_id = showtimes.id) >= 4')
     .orderBy('id', 'asc')
     .first('id', 'room_id', 'cinema_id');

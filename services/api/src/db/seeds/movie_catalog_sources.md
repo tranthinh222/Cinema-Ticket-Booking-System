@@ -2,6 +2,20 @@
 
 Mốc tham chiếu: 08/12/2026 (Việt Nam). Dữ liệu dùng cho demo, không phải hệ thống kiểm duyệt hoặc lịch chiếu trực tiếp.
 
+## Ngày và trạng thái dùng khi seed database mới
+
+Từ bản cập nhật 25/12/2026, ngày/trạng thái trong database là **giả lập để kiểm thử**, thay cho mốc nguồn bên dưới. Lấy ngày chạy seed theo Asia/Ho_Chi_Minh làm D, chia 51 phim theo thứ tự nguồn thành ba nhóm 17 phim:
+
+- Đã kết thúc: khởi chiếu D−45 đến D−29; 2 suất/phim, lịch D−14 đến D−10.
+- Đang chiếu: khởi chiếu D−7 đến D−2; 4 suất/phim, lịch D đến D+8.
+- Sắp chiếu: khởi chiếu D+7 đến D+12; 2 suất/phim, mở bán trước cho lịch D+14 đến D+18.
+
+Seed `20261205000200_demo_showtimes.js` tạo 136 suất ở hai phòng/rạp mẫu, khung giờ 09:00, 12:00, 15:00, 18:00; có snapshot ghế và thời gian dọn phòng tối thiểu 20 phút. Suất đã qua có trạng thái `completed`; suất tương lai `on_sale`. Seed booking chọn suất còn cách ít nhất 24 giờ để demo hủy vé.
+
+Chạy lại seed giữ nguyên phim/suất đã tồn tại, không tự dời lịch có vé. Các mốc tương đối chỉ được áp dụng khi tạo dữ liệu mới. Không cần migration schema mới; Compose chạy migration và seed tự động khi khởi động. Poster, trailer và các thông tin nội dung được giữ nguyên.
+
+## Snapshot nguồn ban đầu
+
 - 51 phim, 15 thể loại, 90 quan hệ.
 - `now_showing`: dựa trên danh mục đang chiếu Moveek ngày 08/12/2026: https://moveek.com/dang-chieu/ . `ended`: giả định demo cho các phim cũ không xuất hiện trong danh mục này, không xác nhận đã ngừng chiếu ở mọi rạp.
 - `coming_soon`: ngày phát hành dự kiến sau 08/12/2026.
