@@ -16,7 +16,12 @@ const cinemaPages = {
 const catalogRoutes = {
 	"ticket-prices": async () => ({ Component: (await import("@/pages/admin/catalog")).TicketPricesPage }),
 	combos: async () => ({ Component: (await import("@/pages/admin/catalog")).CombosPage }),
+	genres: () => import("@/pages/admin/genres"),
 	movies: () => import("@/pages/admin/movies"),
+	showtimes: () => import("@/pages/admin/showtimes"),
+	bookings: () => import("@/pages/admin/bookings"),
+	"check-in": () => import("@/pages/admin/check-in"),
+	reports: () => import("@/pages/admin/reports"),
 };
 
 export const adminRoute = {
@@ -44,6 +49,16 @@ export const adminRoute = {
 				handle: { breadcrumb: label, roles },
 			})),
 		),
+		{
+			path: "movies/new",
+			lazy: () => import("@/pages/admin/movie-editor-page"),
+			handle: { breadcrumb: "Thêm phim", roles: ["admin"] },
+		},
+		{
+			path: "movies/:slug/edit",
+			lazy: () => import("@/pages/admin/movie-editor-page"),
+			handle: { breadcrumb: "Sửa phim", roles: ["admin"] },
+		},
 		{
 			path: "*",
 			lazy: async () => {

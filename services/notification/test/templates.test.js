@@ -23,7 +23,6 @@ const samples = {
     bookingCode: 'BK7Q2M',
     movieTitle: 'Phim mẫu',
     startsAt: '2026-12-20T19:30:00+07:00',
-    refundAmount: 130000,
   },
 };
 

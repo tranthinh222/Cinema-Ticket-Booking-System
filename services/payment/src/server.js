@@ -1,20 +1,85 @@
 import 'dotenv/config';
+import pino from 'pino';
 import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
+import { createDb } from './db/knex.js';
+import { createPaymentStore } from './repositories/paymentStore.js';
+import { createWebhookRetryWorker } from './services/webhookRetryWorker.js';
 
 const env = loadEnv();
-const app = createApp();
-
-const server = app.listen(env.PORT, () => {
-  console.log(`Payment service running on http://localhost:${env.PORT}`);
+const db = createDb();
+const store = createPaymentStore(db);
+const logger = pino({
+  level: env.LOG_LEVEL,
+  base: { service: 'payment' },
 });
 
-function shutdown(signal) {
-  console.log(`${signal} received, shutting down`);
-  server.close(() => {
-    process.exit(0);
-  });
+const app = createApp({
+  db,
+  store,
+  webhookUrl: env.API_WEBHOOK_URL,
+  webhookSecret: env.WEBHOOK_HMAC_SECRET,
+  internalApiKeyHash: env.INTERNAL_API_KEY_HASH,
+  publicBaseUrl: env.PUBLIC_PAYMENT_URL,
+  allowedReturnOrigins: env.ALLOWED_RETURN_ORIGINS,
+  webhookMaxAttempts: env.WEBHOOK_MAX_ATTEMPTS,
+  webhookMaxTotalAttempts: env.WEBHOOK_MAX_TOTAL_ATTEMPTS,
+});
+
+const webhookRetryWorker = createWebhookRetryWorker({
+  store,
+  targetUrl: env.API_WEBHOOK_URL,
+  webhookSecret: env.WEBHOOK_HMAC_SECRET,
+  intervalMs: env.WEBHOOK_RETRY_INTERVAL_MS,
+  limit: env.WEBHOOK_RETRY_BATCH_SIZE,
+  maxAttempts: env.WEBHOOK_MAX_ATTEMPTS,
+  maxTotalAttempts: env.WEBHOOK_MAX_TOTAL_ATTEMPTS,
+  logger,
+});
+
+if (env.WEBHOOK_HMAC_SECRET && env.WEBHOOK_RETRY_INTERVAL_MS > 0) {
+  webhookRetryWorker.start();
 }
 
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+const server = app.listen(env.PORT, () => {
+  logger.info({ port: env.PORT }, `Payment service running on http://localhost:${env.PORT}`);
+});
+
+let isShuttingDown = false;
+
+async function shutdown(signal) {
+  if (isShuttingDown) {
+    return;
+  }
+  isShuttingDown = true;
+  logger.info({ signal }, 'Shutting down payment service');
+
+  const forceTimer = setTimeout(() => {
+    logger.error('Forced exit after shutdown timeout');
+    process.exit(1);
+  }, 10_000);
+  forceTimer.unref?.();
+
+  try {
+    await Promise.all([
+      webhookRetryWorker.stop(),
+      new Promise((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+      }),
+    ]);
+    await db.destroy();
+    clearTimeout(forceTimer);
+    process.exit(0);
+  } catch (error) {
+    logger.error({ err: error }, 'Error during graceful shutdown');
+    clearTimeout(forceTimer);
+    process.exit(1);
+  }
+}
+
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM');
+});
+process.on('SIGINT', () => {
+  void shutdown('SIGINT');
+});

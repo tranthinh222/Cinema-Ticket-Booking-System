@@ -75,7 +75,7 @@ describe('Webhook HMAC signing & verification', () => {
       signature,
       timestamp: baseTime,
       eventId,
-      body: { bookingCode: 'CTBS-999', status: 'refunded' },
+      body: { bookingCode: 'CTBS-999', status: 'cancelled' },
       nowSeconds: baseTime,
     });
     const tamperedEvent = verifyWebhookSignature({

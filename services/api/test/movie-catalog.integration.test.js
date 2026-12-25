@@ -1,20 +1,29 @@
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import knex from "knex";
-import knexConfig from "../knexfile.js";
 import { createApp } from "../src/app.js";
+import { up as createMovieCatalog } from "../src/db/migrations/20261203000300_create_movie_catalog.js";
 
-const configured = Boolean(process.env.DB_NAME && process.env.DB_USER);
-const db = configured ? knex(knexConfig.development) : null;
+const connection = process.env.MOVIE_CATALOG_TEST_DATABASE_URL || process.env.DATABASE_URL;
+const db = connection ? knex({ client: "pg", connection, pool: { min: 0, max: 2 } }) : null;
 after(async () => {
 	if (db) await db.destroy();
 });
 
 test(
 	"movie catalog reads, guarded writes, validation, and soft deletion",
-	{ skip: !configured },
-	async () => {
+	{ skip: !connection && "Set MOVIE_CATALOG_TEST_DATABASE_URL to a local test database" },
+	async (t) => {
+		assert.match(new URL(connection).hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/, "Only run against a local test database");
 		const trx = await db.transaction();
+		t.after(async () => {
+			if (!trx.isCompleted()) await trx.rollback();
+		});
+		const schema = `movie_catalog_${randomUUID().replaceAll("-", "")}`;
+		await trx.raw("CREATE SCHEMA ??", [schema]);
+		await trx.raw("SET LOCAL search_path TO ??, public", [schema]);
+		await createMovieCatalog(trx);
 		const token = `catalog-test-${Date.now()}`;
 		const app = createApp({
 			database: trx,
@@ -81,6 +90,25 @@ test(
 			);
 			assert.equal(genres.data.pagination.total, 1);
 			assert.equal(genres.data.data[0].id, genre.id);
+			const sortPrefix = `Sort ${token}`;
+			const alphaGenre = (await request("/genres", "POST", {
+				name: `${sortPrefix} Alpha`, slug: `${token}-sort-alpha`,
+			})).data;
+			const zuluGenre = (await request("/genres", "POST", {
+				name: `${sortPrefix} Zulu`, slug: `${token}-sort-zulu`,
+			})).data;
+			for (const [name, slug] of [["Hoạt hình", "hoat-hinh"], ["Hài", "hai"], ["Hành động", "hanh-dong"], ["Hình sự", "hinh-su"]]) {
+				await request("/genres", "POST", { name: `${sortPrefix} ${name}`, slug: `${token}-${slug}` });
+			}
+			const sortQuery = `q=${encodeURIComponent(sortPrefix)}&limit=1`;
+			assert.equal((await request(`/genres?${sortQuery}&order=asc`)).data.data[0].id, alphaGenre.id);
+			const descending = await request(`/genres?${sortQuery}&order=desc`);
+			assert.equal(descending.data.data[0].id, zuluGenre.id);
+			assert.equal(descending.data.pagination.totalPages, 6);
+			const vietnameseOrder = (await request(`/genres?q=${encodeURIComponent(sortPrefix)}&limit=10`)).data.data.map(({ name }) => name.slice(sortPrefix.length + 1));
+			assert.deepEqual(vietnameseOrder, ["Alpha", "Hài", "Hành động", "Hình sự", "Hoạt hình", "Zulu"]);
+			assert.equal((await request(`/genres?q=${encodeURIComponent(`${sortPrefix} hanh dong`)}`)).data.pagination.total, 1);
+			assert.equal((await request("/genres?order=invalid")).status, 400);
 			const movieInput = {
 				title: `Phim ${token}`,
 				slug: token,
@@ -111,6 +139,7 @@ test(
 			const created = await request("/movies", "POST", movieInput);
 			assert.equal(created.status, 201);
 			assert.equal(created.data.genres[0].id, genre.id);
+			assert.equal((await request(`/genres?q=${encodeURIComponent(token)}&limit=100`)).data.data.find((row) => row.id === genre.id).movie_count, 1);
 			assert.equal(created.data.release_date, "2026-12-10");
 
 			const list = await request(
@@ -195,7 +224,7 @@ test(
 
 test(
 	"write routes are absent until admin middleware is supplied",
-	{ skip: !configured },
+	{ skip: !connection && "Set MOVIE_CATALOG_TEST_DATABASE_URL to a local test database" },
 	async () => {
 		const app = createApp({ database: db });
 		const server = app.listen(0, "127.0.0.1");

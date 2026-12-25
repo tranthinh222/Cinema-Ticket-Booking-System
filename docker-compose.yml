@@ -76,6 +76,8 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
       PAYMENT_SERVICE_URL: http://payment:3001
+      PAYMENT_INTERNAL_API_KEY: ${PAYMENT_INTERNAL_API_KEY:-dev-payment-key}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
       NOTIFICATION_SERVICE_URL: http://notification:3002
       NOTIFICATION_API_KEY: ${NOTIFICATION_API_KEY}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
@@ -90,6 +92,8 @@ services:
       args:
         SERVICE_DIR: services/payment
         WORKSPACE: "@cinema/payment"
+    # Apply pending migrations and idempotent demo seeds for cinema_payment before starting the server.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/payment && npm run seed:run --workspace=@cinema/payment && npm start --workspace=@cinema/payment"]
     environment:
       PORT: 3001
       DB_HOST: postgres
@@ -98,6 +102,10 @@ services:
       DB_USER: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       API_WEBHOOK_URL: http://api:3000/api/webhooks/payment
+      PUBLIC_PAYMENT_URL: ${PUBLIC_PAYMENT_URL:-http://localhost:3001}
+      ALLOWED_RETURN_ORIGINS: ${ALLOWED_RETURN_ORIGINS:-http://localhost:5173}
+      INTERNAL_API_KEY_HASH: ${INTERNAL_API_KEY_HASH}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
     ports:
       - "${PAYMENT_PORT:-3001}:3001"
 

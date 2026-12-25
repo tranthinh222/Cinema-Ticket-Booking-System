@@ -57,15 +57,17 @@ test('an admin token passes the guards and reaches validation', async (t) => {
   }
 });
 
-test('protected writes are marked with the bearer scheme in OpenAPI', async (t) => {
+test('protected operations are marked with the bearer scheme in OpenAPI', async (t) => {
   const server = app.listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
   const document = await (await fetch(`http://127.0.0.1:${server.address().port}/openapi.json`)).json();
+  const protectedReads = new Set(['/api/auth/me', '/api/admin/bookings', '/api/admin/bookings/{id}', '/api/bookings/mine']);
   for (const [path, operations] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(operations)) {
-      const protectedWrite = method !== 'get' && !path.startsWith('/api/auth/');
-      assert.equal(Boolean(operation.security), protectedWrite || path === '/api/auth/me', `${method} ${path}`);
+      const protectedWrite = method !== 'get' && !path.startsWith('/api/auth/') && !path.startsWith('/api/webhooks/');
+      const protectedRead = method === 'get' && protectedReads.has(path);
+      assert.equal(Boolean(operation.security), protectedWrite || protectedRead, `${method} ${path}`);
     }
   }
 });

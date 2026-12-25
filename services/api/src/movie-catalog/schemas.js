@@ -74,6 +74,7 @@ export const genreListQuery = z.strictObject({
 	page: z.coerce.number().int().min(1).default(1),
 	limit: z.coerce.number().int().min(1).max(100).default(20),
 	q: z.string().trim().min(1).max(100).optional(),
+	order: z.enum(["asc", "desc"]).default("asc"),
 });
 export const idParam = id;
 export const slugParam = slug;

@@ -1,0 +1,16 @@
+# Apply after docker-compose.yml with a separate Compose project and host ports.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:?Set the E2E PostgreSQL port}:5432"
+    volumes: !override
+      - postgres-data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: cinema_system_setup_e2e
+    healthcheck:
+      test: ["CMD-SHELL", "PGPASSWORD=\"$${POSTGRES_PASSWORD}\" psql -h 127.0.0.1 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\" -Atqc 'SELECT 1'"]
+  api:
+    ports: !override
+      - "127.0.0.1:${API_PORT:?Set the E2E Core API port}:3000"
+    environment:
+      DB_NAME: cinema_system_setup_e2e

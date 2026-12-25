@@ -19,6 +19,23 @@ const notificationEnvSchema = z.object({
   CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
 });
 
+// Calls to the payment service (server-to-server transaction creation).
+const paymentEnvSchema = z.object({
+  PAYMENT_SERVICE_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:3001'),
+  PAYMENT_INTERNAL_API_KEY: z
+    .string({ error: 'PAYMENT_INTERNAL_API_KEY is required' })
+    .min(8, 'PAYMENT_INTERNAL_API_KEY must be at least 8 characters'),
+  CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+});
+
+// Incoming webhooks from the payment service (HMAC-SHA256 verification).
+const webhookEnvSchema = z.object({
+  WEBHOOK_HMAC_SECRET: z
+    .string({ error: 'WEBHOOK_HMAC_SECRET is required' })
+    .min(16, 'WEBHOOK_HMAC_SECRET must be at least 16 characters'),
+  WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
+});
+
 function parseEnv(schema, source) {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -48,8 +65,27 @@ export function loadNotificationConfig(source = process.env) {
   });
 }
 
+export function loadPaymentConfig(source = process.env) {
+  const env = parseEnv(paymentEnvSchema, source);
+  return Object.freeze({
+    url: env.PAYMENT_SERVICE_URL.replace(/\/+$/, ''),
+    apiKey: env.PAYMENT_INTERNAL_API_KEY,
+    clientOrigin: env.CLIENT_ORIGIN.replace(/\/+$/, ''),
+  });
+}
+
+export function loadWebhookConfig(source = process.env) {
+  const env = parseEnv(webhookEnvSchema, source);
+  return Object.freeze({
+    secret: env.WEBHOOK_HMAC_SECRET,
+    toleranceSeconds: env.WEBHOOK_TOLERANCE_SECONDS,
+  });
+}
+
 let cached;
 let cachedNotification;
+let cachedPayment;
+let cachedWebhook;
 
 // Read lazily so that importing the app (tests, OpenAPI generation) does not
 // require secrets; server.js calls it at startup to fail fast instead.
@@ -61,4 +97,14 @@ export function getAuthConfig() {
 export function getNotificationConfig() {
   cachedNotification ??= loadNotificationConfig();
   return cachedNotification;
+}
+
+export function getPaymentConfig() {
+  cachedPayment ??= loadPaymentConfig();
+  return cachedPayment;
+}
+
+export function getWebhookConfig() {
+  cachedWebhook ??= loadWebhookConfig();
+  return cachedWebhook;
 }
