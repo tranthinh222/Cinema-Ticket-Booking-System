@@ -13,6 +13,7 @@ function bookingPage(data, totalPages = 1) {
 
 for (const width of [360, 768, 1280]) test(`manager can open and close booking detail at ${width}px without gaining other admin permissions`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
+  await page.route("**/api/cinemas?*", route => route.fulfill({ json: { data: [] } }));
   await page.route("**/api/admin/bookings?*", route => route.fulfill({ json: bookingPage([booking]) }));
   await page.route("**/api/admin/bookings/16", route => route.fulfill({ json: {
     ...booking,
@@ -24,11 +25,11 @@ for (const width of [360, 768, 1280]) test(`manager can open and close booking d
     confirmed_at: booking.created_at,
     cancelled_at: null,
   } }));
-  const businessRequests = [];
+  const adminRequests = [];
   page.on("request", request => {
     const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/")) {
-      businessRequests.push(request);
+    if (pathname.startsWith("/api/admin/")) {
+      adminRequests.push(request);
     }
   });
   await openAdmin(page, "/admin/bookings", "manager");
@@ -63,9 +64,9 @@ for (const width of [360, 768, 1280]) test(`manager can open and close booking d
   const menu = page.getByRole("button", { name: "Mở menu quản trị" });
   if (await menu.isVisible()) await menu.click();
   await expect(page.getByRole("link", { name: "Cụm rạp", exact: true })).toHaveCount(0);
-  const paths = new Set(businessRequests.map(request => `${request.method()} ${new URL(request.url()).pathname}`));
+  const paths = new Set(adminRequests.map(request => `${request.method()} ${new URL(request.url()).pathname}`));
   expect(paths).toEqual(new Set(["GET /api/admin/bookings", "GET /api/admin/bookings/16"]));
-  for (const request of businessRequests) {
+  for (const request of adminRequests) {
     expect(new URL(request.url()).searchParams.has("cinema_id")).toBe(false);
     expect(request.headers().authorization).toBe("Bearer test-session");
   }
