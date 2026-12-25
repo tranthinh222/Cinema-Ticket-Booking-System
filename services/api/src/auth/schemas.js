@@ -4,7 +4,7 @@ import { ROLES } from './roles.js';
 
 export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email());
 
-const loginPasswordSchema = z.string().min(1)
+export const loginPasswordSchema = z.string().min(1)
   .refine((value) => Buffer.byteLength(value, 'utf8') <= MAX_PASSWORD_BYTES, 'Password is too long');
 
 // Unknown fields are rejected, like every other request body of the API.
