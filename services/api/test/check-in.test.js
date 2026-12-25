@@ -133,3 +133,30 @@ test('check-in routes enforce JWT, role, cinema assignment and input', async () 
   }
 });
 
+test('OpenAPI documents showtimes, attendees, seat holds and check-in', async () => {
+  const database = knex({ client: 'pg' });
+  const server = createApp({ database, logLevel: 'silent' }).listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/openapi.json`);
+    assert.equal(response.status, 200);
+    const { paths } = await response.json();
+    for (const [path, method] of [
+      ['/api/showtimes', 'get'],
+      ['/api/showtimes', 'post'],
+      ['/api/showtimes/{id}', 'get'],
+      ['/api/showtimes/{id}', 'patch'],
+      ['/api/showtimes/{id}/attendees', 'get'],
+      ['/api/showtimes/{id}/seats', 'get'],
+      ['/api/showtimes/{id}/holds', 'post'],
+      ['/api/holds/{id}', 'delete'],
+      ['/api/check-in/lookup', 'post'],
+      ['/api/check-in', 'post'],
+    ]) {
+      assert.ok(paths[path]?.[method], `${method.toUpperCase()} ${path} is documented`);
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await database.destroy();
+  }
+});
