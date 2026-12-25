@@ -5,6 +5,86 @@ import { openAdmin } from "./admin-login";
 const movie = { id: 1, title: "Chuyến tàu bình minh", slug: "chuyen-tau-binh-minh", status: "now_showing", age_rating: "T13", duration_minutes: 108, release_date: "2026-12-01", poster_url: null, genres: [{ id: 2, name: "Hành động", slug: "hanh-dong" }] };
 const pagination = (data) => ({ data, pagination: { page: 1, limit: 12, total: data.length, totalPages: data.length ? 1 : 0 } });
 
+for (const width of [360, 768, 1280]) {
+  test(`khách mở lịch chiếu từ chi tiết phim bằng bàn phím ở ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    const queries = [];
+    await page.route("**/api/**", (route) => route.abort());
+    await page.route("**/api/movies/chuyen-tau-binh-minh", (route) => route.fulfill({ json: movie }));
+    await page.route("**/api/cinemas?*", (route) => route.fulfill({ json: { data: [] } }));
+    await page.route("**/api/showtimes?*", (route) => {
+      queries.push(new URL(route.request().url()).searchParams.get("movie_id"));
+      return route.fulfill({ json: { data: [{ id: 11, movie_id: 1, starts_at: "2030-12-28T03:00:00.000Z", status: "on_sale", cinema_id: 1, cinema_name: "Rạp Sao Mai" }] } });
+    });
+    await page.goto(`/movies/${movie.slug}`);
+    const link = page.getByRole("link", { name: "Xem lịch chiếu", exact: true });
+    await expect(link).toHaveAttribute("href", `/showtimes?movie_id=${movie.id}&date=2030-12-28`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/showtimes\?movie_id=1&date=2030-12-28$/);
+    await expect.poll(() => queries).toContain("1");
+    const date = page.getByLabel("Ngày chiếu");
+    await date.fill("2026-12-28");
+    await expect(page).toHaveURL(/movie_id=1/);
+    await expect.poll(() => queries.length).toBeGreaterThan(1);
+    expect(queries.every((id) => id === "1")).toBe(true);
+    const navigation = page.getByRole("navigation", { name: "Điều hướng chính" });
+    const allShowtimes = navigation.getByRole("link", { name: "Lịch chiếu", exact: true });
+    await expect(allShowtimes).toHaveAttribute("aria-current", "page");
+    await allShowtimes.focus();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/showtimes$/);
+    await expect.poll(() => queries.at(-1)).toBeNull();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
+
+test("lọc nhiều thể loại giữ URL và vô hiệu hóa đặt vé khi chưa mở bán", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const requests = [];
+  await page.route("**/api/**", (route) => route.abort());
+  await page.route("**/api/genres?*", (route) => route.fulfill({ json: pagination([
+    { id: 2, name: "Hoạt hình", slug: "hoat-hinh" },
+    { id: 3, name: "Hành động", slug: "hanh-dong" },
+  ]) }));
+  await page.route("**/api/movies?*", (route) => {
+    requests.push(new URL(route.request().url()).searchParams.getAll("genre"));
+    return route.fulfill({ json: pagination([movie]) });
+  });
+  await page.route("**/api/movies/chuyen-tau-binh-minh", (route) => route.fulfill({ json: { ...movie, status: "coming_soon" } }));
+  await page.route("**/api/showtimes?*", (route) => route.fulfill({ json: { data: [] } }));
+  await page.goto("/movies");
+  await page.getByText("Tất cả thể loại").click();
+  await page.getByRole("checkbox", { name: "Hành động" }).click();
+  await expect(page).toHaveURL(/genre=hanh-dong/);
+  await page.getByRole("checkbox", { name: "Hoạt hình" }).click();
+  await expect(page).toHaveURL(/genre=hanh-dong&genre=hoat-hinh/);
+  await expect.poll(() => requests.at(-1)).toEqual(["hanh-dong", "hoat-hinh"]);
+  await page.getByRole("button", { name: /Hành động/ }).click();
+  await expect(page).toHaveURL(/genre=hoat-hinh/);
+  await page.goto(`/movies/${movie.slug}`);
+  await expect(page.getByRole("button", { name: "Chưa mở bán vé" })).toBeDisabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const audit = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(audit.violations).toEqual([]);
+});
+
+test("liên kết chia sẻ mở các suất sắp tới của đúng phim", async ({ page }) => {
+  let requested;
+  await page.route("**/api/cinemas?*", (route) => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/showtimes?*", (route) => {
+    requested = new URL(route.request().url()).searchParams;
+    return route.fulfill({ json: { data: [{ id: 11, movie_id: 1, movie_title: movie.title, movie_slug: movie.slug, duration_minutes: movie.duration_minutes, age_rating: movie.age_rating, cinema_id: 1, cinema_name: "Rạp Sao Mai", starts_at: "2030-12-28T03:00:00.000Z", format: "2D", room_name: "Phòng 1" }] } });
+  });
+  await page.goto("/showtimes?movie_id=1");
+  await expect(page.getByLabel("Ngày chiếu")).toHaveValue("");
+  await expect(page.getByRole("heading", { name: movie.title })).toBeVisible();
+  expect(requested.get("movie_id")).toBe("1");
+  expect(requested.has("from")).toBe(true);
+  expect(requested.has("to")).toBe(false);
+});
+
 test("khách xem phim từ API, tìm autocomplete và lọc trên mobile", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.route("**/api/genres?*", (route) => route.fulfill({ json: pagination([{ id: 2, name: "Hành động", slug: "hanh-dong" }]) }));
