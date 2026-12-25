@@ -74,6 +74,8 @@ it("returns an admin to the page that required signing in, then signs out", asyn
 
   fireEvent.click(screen.getByRole("button", { name: "Đăng xuất" }));
   await screen.findByRole("heading", { name: "Đăng nhập" });
+  expect(calls("/auth/logout")).toHaveLength(1);
+  expect(calls("/auth/login")[0][1].credentials).toBe("include");
   expect(screen.queryByText(/Phiên đã hết hạn/)).toBeNull();
   await expect(adminRequest("/combos", {})).rejects.toMatchObject({ status: 403 });
 });

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AuthContext, bindSession } from "@/lib/session";
 import { authReducer, initialAuthState } from "./auth-reducer";
-import { refreshSession, requestLogin, toSession } from "./session-api";
+import { refreshSession, requestLogin, revokeSession, toSession } from "./session-api";
 
 // Renew a minute early, so that requests never carry an expired token.
 const RENEW_BEFORE_MS = 60_000;
@@ -48,6 +48,8 @@ export function AuthProvider({ children }) {
 
   const signOut = useCallback(() => {
     attempt.current++;
+    // The local sign-out does not wait: the API revokes the cookie in the background.
+    revokeSession().catch(() => {});
     dispatch({ type: "signed_out" });
   }, []);
 
