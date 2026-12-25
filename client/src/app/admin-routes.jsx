@@ -20,6 +20,7 @@ const catalogRoutes = {
 	movies: () => import("@/pages/admin/movies"),
 	showtimes: () => import("@/pages/admin/showtimes"),
 	bookings: () => import("@/pages/admin/bookings"),
+	attendees: () => import("@/pages/admin/attendees"),
 	"check-in": () => import("@/pages/admin/check-in"),
 	reports: () => import("@/pages/admin/reports"),
 };
