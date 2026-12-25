@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import cookieParser from 'cookie-parser';
 import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
@@ -7,6 +8,7 @@ import {
   loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
   registerBody, registerResponseSchema, resendVerificationBody, verifyEmailBody,
 } from './schemas.js';
+import { REFRESH_COOKIE, refreshCookieMaxAge, refreshCookieOptions } from './refreshTokens.js';
 import { createAuthService } from './service.js';
 import { createAuthStore } from './store.js';
 
@@ -22,6 +24,9 @@ export function createAuthModule(database, { store = createAuthStore(database), 
   const service = createAuthService({ store, tokenOptions, sendVerificationEmail });
   const router = Router();
   router.use(noStore);
+  router.use(cookieParser());
+  const sessionMeta = (req) => ({ userAgent: req.get('user-agent'), ip: req.ip });
+  const setRefreshCookie = (res, token) => res.cookie(REFRESH_COOKIE, token, { ...refreshCookieOptions, maxAge: refreshCookieMaxAge });
 
   router.post('/register', validate({ body: registerBody }), async (req, res) => {
     res.status(201).json(await service.register(res.locals.validated.body));
@@ -36,7 +41,9 @@ export function createAuthModule(database, { store = createAuthStore(database), 
   });
 
   router.post('/login', validate({ body: loginBody }), async (req, res) => {
-    res.json(await service.login(res.locals.validated.body));
+    const body = await service.login(res.locals.validated.body);
+    setRefreshCookie(res, await service.startSession(body.user.id, sessionMeta(req)));
+    res.json(body);
   });
 
   router.get('/me', createAuthenticate(tokenOptions), async (req, res) => {

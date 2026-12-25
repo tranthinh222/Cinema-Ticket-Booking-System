@@ -2,6 +2,7 @@ import { HttpError } from '../errors/httpError.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { toPublicUser } from './store.js';
 import { signAccessToken } from './tokens.js';
+import { createRefreshToken, isRefreshToken, newFamilyId } from './refreshTokens.js';
 import { createVerificationMailer, createVerificationToken, hashToken } from './verification.js';
 
 // Same answer for an unknown email and a wrong password (no user enumeration).
@@ -30,6 +31,13 @@ export function createAuthService({
   }
 
   return {
+    // Returns the raw refresh token to put in the cookie.
+    async startSession(userId, meta = {}) {
+      const { token, tokenHash } = createRefreshToken();
+      await store.insertRefreshToken({ userId, tokenHash, familyId: newFamilyId(), ...meta });
+      return token;
+    },
+
     async register({ email, password, full_name: fullName, phone }) {
       const { token, tokenHash } = createVerificationToken();
       const passwordHash = await hashPassword(password);
