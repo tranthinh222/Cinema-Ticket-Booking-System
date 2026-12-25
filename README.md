@@ -18,6 +18,7 @@ Web Programming course project – an online movie ticket booking platform for a
 This project uses **npm workspaces**. Run `npm ci` once at the repository root.
 
 - [Frontend](client/README.md) provides the customer and admin SPA and calls Core over HTTP.
+- [Frontend architecture report](client/docs/frontend-architecture.md) documents its rendering flow and CSR/SSR tradeoffs.
 - [Core API](services/api/README.md) owns the cinema catalog, identity, scheduling, holds, booking reads and sales reporting. It calls Notification for email verification.
 - [Payment](services/payment/README.md) owns simulated transactions and outgoing webhook delivery. Its configured destination is the Core payment webhook.
 - [Notification](services/notification/README.md) owns email delivery records and sends mail through SMTP. Local Compose uses Mailpit.
