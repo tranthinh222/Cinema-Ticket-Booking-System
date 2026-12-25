@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MovieCard } from "@/components/movies/movie-card";
 import { MovieSearch } from "@/components/movies/movie-search";
+import { safeMovieImageUrl } from "@/lib/movie-catalog";
 
 function MovieShelf({ title, status, query }) {
   return <section aria-label={title} className="flex flex-col gap-5">
@@ -23,19 +24,21 @@ function MovieShelf({ title, status, query }) {
 export function Component() {
   const showing = useQuery({ queryKey: ["movies", "home", "now_showing"], queryFn: ({ signal }) => api("/movies?status=now_showing&sort=release_date&order=desc&limit=4", { signal }) });
   const upcoming = useQuery({ queryKey: ["movies", "home", "coming_soon"], queryFn: ({ signal }) => api("/movies?status=coming_soon&sort=release_date&order=asc&limit=4", { signal }) });
+  const featuredPoster = safeMovieImageUrl(showing.data?.data?.[0]?.poster_url);
 
   return <div className="flex flex-col gap-12 sm:gap-16">
     <title>Cinema — Trang chủ</title>
     <section className="relative overflow-hidden rounded-3xl bg-primary px-6 py-10 text-primary-foreground sm:px-10 sm:py-14 lg:px-14">
+      {featuredPoster && <img src={featuredPoster} alt="" width="320" height="480" fetchPriority="high" decoding="async" className="pointer-events-none absolute inset-0 size-full object-cover opacity-25" />}
       <div className="relative z-10 flex max-w-2xl flex-col items-start gap-5">
         <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-widest"><Clapperboard aria-hidden="true" className="size-5" /> Khám phá điện ảnh</p>
         <h1 className="text-4xl leading-tight font-bold tracking-tight sm:text-5xl lg:text-6xl">Hẹn bạn tại rạp chiếu phim.</h1>
         <p className="max-w-lg text-lg leading-8 text-primary-foreground/90">Tìm bộ phim phù hợp cho buổi hẹn điện ảnh tiếp theo của bạn.</p>
-        <Button variant="secondary" size="lg" asChild><Link to="/movies">Khám phá phim <ArrowRight aria-hidden="true" data-icon="inline-end" /></Link></Button>
+        <div className="w-full rounded-xl bg-card p-4 text-card-foreground shadow-lg"><MovieSearch /></div>
+        <Button variant="secondary" size="lg" asChild><Link to="/showtimes">Xem lịch chiếu <ArrowRight aria-hidden="true" data-icon="inline-end" /></Link></Button>
       </div>
       <div aria-hidden="true" className="pointer-events-none absolute -right-20 -bottom-28 size-80 rounded-full border-[3rem] border-primary-foreground/10 sm:size-[30rem]" />
     </section>
-    <MovieSearch />
     <MovieShelf title="Phim đang chiếu" status="now_showing" query={showing} />
     <MovieShelf title="Phim sắp chiếu" status="coming_soon" query={upcoming} />
   </div>;

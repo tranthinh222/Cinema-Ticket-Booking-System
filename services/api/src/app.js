@@ -1,5 +1,8 @@
+import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
+import pino from 'pino';
+import pinoHttp from 'pino-http';
 import routes from './routes/index.js';
 import db from './db/knex.js';
 import { createAdminBookingModule } from './admin-bookings/router.js';
@@ -7,19 +10,31 @@ import { getHttpConfig } from './config/env.js';
 import { createAuthModule } from './auth/router.js';
 import { createBookingModule } from './bookings/router.js';
 import { createCatalogModule } from './catalog/router.js';
+import { createCheckInModule } from './check-in/router.js';
 import { cinemaReads, cinemaWrites, createCinemaRouter, registerCinemaOperations } from './cinema/router.js';
 import { createCustomerBookingModule } from './customer-bookings/router.js';
 import { authenticate } from './middlewares/authenticate.js';
 import { authorize } from './middlewares/authorize.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { applyRateLimits, rateLimitsFromEnv } from './middlewares/rateLimit.js';
 import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
+import { registerSeatHoldOperations } from './seat-holds/openapi.js';
 import { createSeatHoldRouter } from './seat-holds/router.js';
+import { registerShowtimeOperations } from './showtimes/openapi.js';
 import { createShowtimeRouter } from './showtimes/router.js';
-import { createCheckInModule } from './check-in/router.js';
 import { createGuestBookingRouter } from './guest-bookings/router.js';
 import { createReportsRouter } from './reports/router.js';
 import { createPaymentWebhookModule } from './webhooks/router.js';
+
+// TRUST_PROXY=1 when the API runs behind one reverse proxy (Render, Nginx) so that
+// req.ip, and therefore rate limiting, uses the real client IP.
+function trustProxySetting(value) {
+  if (value === undefined || value === '' || value === 'false') return false;
+  if (value === 'true') return true;
+  const hops = Number(value);
+  return Number.isSafeInteger(hops) ? hops : value;
+}
 
 export function createApp({
   database = db,
@@ -30,9 +45,18 @@ export function createApp({
   bookingStore,
   paymentWebhookStore,
   webhookConfig,
+  rateLimits = null,
+  jsonLimit = '100kb',
+  trustProxy = process.env.TRUST_PROXY,
+  logLevel = process.env.NODE_ENV === 'test' ? 'silent' : (process.env.LOG_LEVEL || 'info'),
   allowedOrigins = getHttpConfig().allowedOrigins,
 } = {}) {
   const app = express();
+  const logger = pino({
+    level: logLevel,
+    base: { service: 'api' },
+    redact: ['req.headers.authorization', 'req.headers["x-hold-token"]'],
+  });
   const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
@@ -51,14 +75,35 @@ export function createApp({
     ...auth.documentation,
     registerCinemaOperations(cinemaReads),
     ...catalog.documentation,
+    registerShowtimeOperations,
+    registerSeatHoldOperations,
+    checkIn.registerOperations,
   ];
   if (cinemaWriteAccess !== undefined) {
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
   }
 
+  app.disable('x-powered-by');
+  app.set('trust proxy', trustProxySetting(trustProxy));
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId(req, res) {
+        const incoming = req.headers['x-request-id'];
+        const id = typeof incoming === 'string' && incoming.trim() ? incoming.trim() : crypto.randomUUID();
+        res.setHeader('x-request-id', id);
+        return id;
+      },
+      customProps(req) {
+        return { requestId: req.id };
+      },
+    }),
+  );
   // Never `*`: the refresh cookie needs credentials, so only listed origins may read responses.
   app.use(cors({ origin: [...allowedOrigins], credentials: true }));
+  applyRateLimits(app, rateLimits);
   app.use(express.json({
+    limit: jsonLimit,
     verify(req, _res, buf) {
       req.rawBody = buf.toString('utf8');
     },
@@ -88,4 +133,9 @@ export function createApp({
 // Managers will get access to their own cinema through scopeToCinema.
 export const adminWriteAccess = Object.freeze({ authenticate, authorize: authorize('admin') });
 
-export default createApp({ cinemaWriteAccess: adminWriteAccess, catalogWriteAccess: adminWriteAccess, movieWriteAccess: adminWriteAccess });
+export default createApp({
+  cinemaWriteAccess: adminWriteAccess,
+  catalogWriteAccess: adminWriteAccess,
+  movieWriteAccess: adminWriteAccess,
+  rateLimits: rateLimitsFromEnv(),
+});

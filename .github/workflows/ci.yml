@@ -118,6 +118,8 @@ jobs:
         if: steps.compose.outputs.enabled == 'true'
         run: |
           cp .env.example .env
+          PAYMENT_HASH=$(node -e "import('node:crypto').then(c => console.log(c.createHash('sha256').update('dev-payment-key').digest('hex')))")
+          sed -i "s/^INTERNAL_API_KEY_HASH=.*/INTERNAL_API_KEY_HASH=${PAYMENT_HASH}/" .env
           docker compose up -d --build --wait
       - if: steps.compose.outputs.enabled == 'true'
         run: npx playwright install --with-deps chromium

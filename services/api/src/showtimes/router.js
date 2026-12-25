@@ -7,10 +7,17 @@ import { validate } from '../middlewares/validate.js';
 import { showtimeInput, showtimeListQuery, showtimeParams, showtimePatch } from './schemas.js';
 import { createShowtimeStore } from './store.js';
 
+function noStore(req, res, next) {
+  res.set('Cache-Control', 'no-store');
+  next();
+}
+
 export function createShowtimeRouter(database, { store = createShowtimeStore(database), tokenOptions } = {}) {
   const router = Router();
   const targets = cinemaScopeTargets(database);
-  const manage = [createAuthenticate(tokenOptions), authorize('admin', 'manager')];
+  const authenticate = createAuthenticate(tokenOptions);
+  const manage = [authenticate, authorize('admin', 'manager')];
+  const operations = [noStore, authenticate, authorize('admin', 'manager', 'staff')];
 
   router.get('/showtimes', paginate, validate({ query: showtimeListQuery }), async (req, res) => {
     res.json(await store.listShowtimes(res.locals.validated.query, res.locals.pagination));
@@ -19,6 +26,17 @@ export function createShowtimeRouter(database, { store = createShowtimeStore(dat
   router.get('/showtimes/:id', validate({ params: showtimeParams }), async (req, res) => {
     res.json(await store.getShowtime(res.locals.validated.params.id));
   });
+
+  // Confirmed, active tickets for door operations (scoped to the caller's cinema).
+  router.get(
+    '/showtimes/:id/attendees',
+    ...operations,
+    validate({ params: showtimeParams }),
+    scopeToCinema(),
+    async (req, res) => {
+      res.json(await store.listAttendees(res.locals.validated.params.id, res.locals.cinemaScope));
+    },
+  );
 
   // Managers can only use rooms of their own cinema; admins can use any room.
   router.post(
@@ -31,7 +49,7 @@ export function createShowtimeRouter(database, { store = createShowtimeStore(dat
     },
   );
 
-  // Edits fields, opens the sale (status on_sale) or cancels (status cancelled).
+  // Edits fields, opens the sale (status on_sale), transitions to started/completed, or cancels.
   router.patch(
     '/showtimes/:id',
     ...manage,

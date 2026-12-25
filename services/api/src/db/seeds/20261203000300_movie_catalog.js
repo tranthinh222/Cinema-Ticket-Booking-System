@@ -1,5 +1,5 @@
 // Movie catalog demo — supplied snapshot 2026-12-08 (Vietnam).
-// Status is a static demo snapshot, not a live showtime feed.
+// Dates/statuses below document the source snapshot; seed() replaces them with demo dates.
 // Language is original/likely audio language, inferred where not explicitly published.
 // Missing optional metadata remains null. See movie_catalog_sources.md for caveats.
 // Non-destructive: existing slugs are preserved; old demo records are NOT removed.
@@ -1063,9 +1063,21 @@ const movieGenreSlugs = [
 ];
 
 export async function seed(knex) {
+	// Demo dates, not theatrical release dates: keep three equally sized groups
+	// around the day a fresh database is seeded (Asia/Ho_Chi_Minh).
+	const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+	const groupSize = Math.ceil(movies.length / 3);
+	const demoMovies = movies.map((movie, index) => {
+		const group = Math.floor(index / groupSize);
+		const position = index % groupSize;
+		const offsets = [-45 + position, -7 + Math.floor(position / 3), 7 + Math.floor(position / 3)];
+		const date = new Date(`${today}T00:00:00Z`);
+		date.setUTCDate(date.getUTCDate() + offsets[group]);
+		return { ...movie, status: ["ended", "now_showing", "coming_soon"][group], release_date: date.toISOString().slice(0, 10) };
+	});
 	await knex.transaction(async (trx) => {
 		await trx("genres").insert(genres).onConflict("slug").ignore();
-		await trx("movies").insert(movies).onConflict("slug").ignore();
+		await trx("movies").insert(demoMovies).onConflict("slug").ignore();
 
 		const seededGenres = await trx("genres")
 			.whereIn(

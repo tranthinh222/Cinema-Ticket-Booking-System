@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { ZodError } from 'zod';
 import { escapeHtml } from '../src/templates/layout.js';
-import { notificationTypes, renderTemplate } from '../src/templates/index.js';
+import { notificationTypes, redactPayload, renderTemplate } from '../src/templates/index.js';
 import { createMailer } from '../src/mail/transport.js';
 
 const samples = {
@@ -15,7 +15,7 @@ const samples = {
     cinemaName: 'Rạp mẫu Sao Mai',
     roomName: 'Phòng 01',
     startsAt: '2026-12-20T19:30:00+07:00',
-    seats: ['A1', 'A2'],
+    tickets: [{ seat: 'A1', qrToken: 'qr-token-seat-a1-0001' }, { seat: 'A2', qrToken: 'qr-token-seat-a2-0001' }],
     totalAmount: 130000,
   },
   booking_cancelled: {
@@ -44,6 +44,31 @@ describe('email templates', () => {
     const { text } = renderTemplate('e_ticket', samples.e_ticket);
     assert.match(text, /19:30/);
     assert.match(text, /130\.000\s?₫/);
+  });
+
+  test('e_ticket needs one valid, distinct QR token per seat', () => {
+    const [first, second] = samples.e_ticket.tickets;
+    for (const tickets of [[], [{ seat: 'A1' }], [{ ...first, qrToken: 'short' }], [first, { ...second, qrToken: first.qrToken }]]) {
+      assert.throws(() => renderTemplate('e_ticket', { ...samples.e_ticket, tickets }), ZodError);
+    }
+  });
+
+  test('e_ticket shows one QR image per seat and never prints the token', () => {
+    const { html, text, qrCodes } = renderTemplate('e_ticket', samples.e_ticket);
+    assert.deepEqual(qrCodes.map(({ value }) => value), samples.e_ticket.tickets.map(({ qrToken }) => qrToken));
+    for (const { cid, value } of qrCodes) {
+      assert.ok(html.includes(`src="cid:${cid}"`));
+      assert.ok(!html.includes(value) && !text.includes(value));
+    }
+  });
+
+  test('the stored payload has no links or QR tokens', () => {
+    for (const type of notificationTypes) {
+      const data = type === 'e_ticket' ? { ...samples[type], manageUrl: 'http://localhost:5173/b?token=abc' } : samples[type];
+      assert.doesNotMatch(JSON.stringify(redactPayload(type, data)), /token=|qr-token/, type);
+    }
+    assert.equal(redactPayload('e_ticket', samples.e_ticket).bookingCode, 'BK7Q2M');
+    assert.equal(redactPayload('e_ticket', samples.e_ticket).tickets[1].seat, 'A2');
   });
 
   test('user-supplied values are HTML-escaped', () => {
@@ -79,5 +104,13 @@ describe('mailer', () => {
     assert.equal(result.messageId, '<id@test>');
     assert.equal(sent[0].from, 'Cinema <no-reply@cinema.local>');
     assert.equal(sent[0].to, 'a@example.com');
+  });
+
+  test('keeps the Message-ID stable for the same email', async () => {
+    const sent = [];
+    const transport = { sendMail: async (message) => { sent.push(message); return { messageId: message.messageId }; } };
+    const mailer = createMailer({ transport, from: 'Cinema <no-reply@cinema.local>' });
+    const { messageId } = await mailer.send({ to: 'a@example.com', subject: 'S', html: 'H', text: 'T', dedupeId: 'abc' });
+    assert.equal(messageId, '<abc@cinema.local>');
   });
 });

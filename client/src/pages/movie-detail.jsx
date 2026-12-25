@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api-client";
-import { movieSharePath, movieStatuses, safeMovieImageUrl } from "@/lib/movie-catalog";
+import { movieSharePath, movieStatusClasses, movieStatuses, safeMovieImageUrl } from "@/lib/movie-catalog";
 
 function releaseDate(value) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value ?? "")
@@ -29,9 +29,16 @@ function trailerEmbed(value) {
 
 function MovieDetails({ movie }) {
   const [shareStatus, setShareStatus] = useState("");
+  const showtimes = useQuery({
+    queryKey: ["movies", "showtimes", movie.id],
+    queryFn: ({ signal }) => api(`/showtimes?${new URLSearchParams({ movie_id: movie.id, status: "on_sale", from: new Date().toISOString() })}`, { signal }),
+    enabled: movie.status !== "ended",
+  });
   const sharePath = movieSharePath(movie.slug);
   const poster = safeMovieImageUrl(movie.poster_url);
   const embed = trailerEmbed(movie.trailer_url);
+  const nextShowtime = showtimes.data?.data?.reduce((first, item) => !first || item.starts_at < first.starts_at ? item : first, null);
+  const showtimeDate = nextShowtime && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date(nextShowtime.starts_at));
 
   async function copyLink() {
     try {
@@ -56,7 +63,7 @@ function MovieDetails({ movie }) {
         </div>
         <div className="flex flex-col gap-5">
           <div className="flex flex-wrap gap-2 text-sm font-medium">
-            <span className="rounded-full bg-primary/10 px-3 py-1 text-primary">{movieStatuses[movie.status] ?? movie.status}</span>
+            <span className={`rounded-full px-3 py-1 ${movieStatusClasses[movie.status] ?? movieStatusClasses.ended}`}>{movieStatuses[movie.status] ?? movie.status}</span>
             {movie.age_rating && <span className="rounded-full border px-3 py-1">{movie.age_rating}</span>}
           </div>
           <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{movie.title}</h1>
@@ -75,10 +82,14 @@ function MovieDetails({ movie }) {
           </dl>
           {movie.cast_members && <div><h2 className="font-semibold">Diễn viên</h2><p className="mt-1 text-sm text-muted-foreground">{movie.cast_members}</p></div>}
           {movie.description && <div><h2 className="font-semibold">Nội dung phim</h2><p className="mt-2 whitespace-pre-line text-sm leading-7 text-muted-foreground">{movie.description}</p></div>}
-          <div className="flex flex-wrap gap-3">
-            <Button type="button" onClick={copyLink}><Share2 aria-hidden="true" /> Sao chép liên kết</Button>
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+            {nextShowtime ? <Button asChild><Link to={`/showtimes?movie_id=${movie.id}&date=${showtimeDate}`}><CalendarDays aria-hidden="true" /> Xem lịch chiếu</Link></Button>
+              : <Button disabled><CalendarDays aria-hidden="true" />{movie.status === "ended" ? "Phim đã kết thúc chiếu" : showtimes.isPending ? "Đang kiểm tra lịch chiếu…" : "Chưa mở bán vé"}</Button>}
+            <Button type="button" variant="outline" onClick={copyLink}><Share2 aria-hidden="true" /> Sao chép liên kết</Button>
             <Button asChild variant="outline"><a href={sharePath} target="_blank" rel="noopener noreferrer">Trang chia sẻ <ExternalLink aria-hidden="true" /></a></Button>
           </div>
+          {showtimes.isError && <p role="alert" className="text-sm text-destructive">Chưa kiểm tra được lịch chiếu. <Button variant="link" onClick={() => showtimes.refetch()}>Thử lại</Button></p>}
+          {!showtimes.isPending && !showtimes.isError && !nextShowtime && movie.status !== "ended" && <p className="text-sm text-muted-foreground">Phim chưa có suất mở bán. Vui lòng quay lại sau.</p>}
           {shareStatus && <p role="status" className="text-sm text-muted-foreground">{shareStatus}</p>}
         </div>
       </div>

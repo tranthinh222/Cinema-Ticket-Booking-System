@@ -15,7 +15,7 @@ export const movieListQuery = z.strictObject({
 	page: z.coerce.number().int().min(1).default(1),
 	limit: z.coerce.number().int().min(1).max(100).default(20),
 	status: status.optional(),
-	genre: slug.optional(),
+	genre: z.union([slug, z.array(slug).min(1).max(10)]).optional(),
 	age_rating: ageRating.optional(),
 	q: z.string().trim().min(1).max(100).optional(),
 	sort: z

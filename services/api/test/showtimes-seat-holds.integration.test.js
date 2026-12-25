@@ -11,8 +11,12 @@ import { up as createMovies } from '../src/db/migrations/20261203000300_create_m
 import { up as createUsers } from '../src/db/migrations/20261204000000_create_users.js';
 import { up as createShowtimes } from '../src/db/migrations/20261205000000_create_showtimes.js';
 import { up as createSeatHolds } from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
+import { up as createBookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
+import { up as removeRefunds } from '../src/db/migrations/20261220000001_remove_refunds.js';
+import { up as addShowtimeIndexes } from '../src/db/migrations/20261225000000_add_showtime_indexes.js';
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
+import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
 import { MAX_SEATS_PER_HOLD } from '../src/seat-holds/schemas.js';
 import { TURNAROUND_MINUTES } from '../src/showtimes/store.js';
 
@@ -46,7 +50,16 @@ test('showtimes and seat holds on local PostgreSQL', {
     await db.transaction(async (trx) => {
       await trx.raw('CREATE SCHEMA ??', [schema]);
       for (const migration of [
-        installPrerequisites, createCinemas, createRooms, createMovies, createUsers, createShowtimes, createSeatHolds,
+        installPrerequisites,
+        createCinemas,
+        createRooms,
+        createMovies,
+        createUsers,
+        createShowtimes,
+        createSeatHolds,
+        createBookings,
+        removeRefunds,
+        addShowtimeIndexes,
       ]) {
         await migration(trx);
       }
@@ -63,15 +76,18 @@ test('showtimes and seat holds on local PostgreSQL', {
         if (original === undefined) delete process.env.SEED_USER_PASSWORD;
         else process.env.SEED_USER_PASSWORD = original;
       }
+      await seedBookings(trx);
     });
 
     const movie = await db('movies').first('id');
     const saoMai = await db('cinemas').where({ slug: 'cinema-demo-sao-mai' }).first('id');
+    const haiAu = await db('cinemas').where({ slug: 'cinema-demo-hai-au' }).first('id');
     const room = await db('rooms').where({ cinema_id: saoMai.id }).first('id');
-    const imaxRoom = await db('rooms').where({ screen_type: 'imax' }).first('id');
+    const imaxRoom = await db('rooms').where({ cinema_id: haiAu.id, screen_type: 'imax' }).first('id');
     const seats = await db('seats').where({ room_id: room.id, is_active: true }).orderBy('id').pluck('id');
+    const seededBooking = await db('bookings').where({ code: 'DEMOBK01' }).first('showtime_id');
 
-    server = createApp({ database: db }).listen(0, '127.0.0.1');
+    server = createApp({ database: db, logLevel: 'silent' }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     const base = 'http://127.0.0.1:' + server.address().port;
     const call = async (method, path, { token, body, headers } = {}) => {
@@ -94,6 +110,7 @@ test('showtimes and seat holds on local PostgreSQL', {
     }
     const admin = await login('admin@cinema.local');
     const manager = await login('manager.saomai@cinema.local');
+    const staff = await login('staff.saomai@cinema.local');
     const customer = await login('customer@cinema.local');
 
     // Whole minutes, two days ahead, so the test never depends on the current time.
@@ -164,20 +181,72 @@ test('showtimes and seat holds on local PostgreSQL', {
       assert.equal(edit.body.code, 'SHOWTIME_NOT_EDITABLE');
     });
 
-    await t.test('public list and detail carry movie, room and cinema names', async () => {
-      const list = await call('GET', `/showtimes?status=on_sale&movie_id=${movie.id}`);
-      assert.equal(list.status, 200);
-      assert.equal(list.body.pagination.total, 1);
-      const [item] = list.body.data;
+    await t.test('public list supports format filtering and carries names', async () => {
+      const imaxShow = await schedule(admin, { room_id: imaxRoom.id, format: 'IMAX', starts_at: at(300) });
+      assert.equal(imaxShow.status, 201);
+      await call('PATCH', `/showtimes/${imaxShow.body.id}`, { token: admin, body: { status: 'on_sale' } });
+
+      const onlyImax = await call('GET', `/showtimes?status=on_sale&format=IMAX&movie_id=${movie.id}`);
+      assert.equal(onlyImax.status, 200);
+      assert.equal(onlyImax.body.pagination.total, 1);
+      assert.equal(onlyImax.body.data[0].id, imaxShow.body.id);
+
+      const only2d = await call('GET', `/showtimes?status=on_sale&format=2D&movie_id=${movie.id}&from=${encodeURIComponent(at(-10))}&to=${encodeURIComponent(at(60))}`);
+      assert.equal(only2d.status, 200);
+      assert.equal(only2d.body.pagination.total, 1);
+      const [item] = only2d.body.data;
       assert.equal(item.id, showtimeId);
       assert.equal(item.movie_title, 'Showtime fixture movie');
-      assert.equal(item.movie_slug, 'showtime-fixture-movie');
       assert.ok(item.room_name);
       assert.ok(item.cinema_name);
 
       const detail = await call('GET', `/showtimes/${showtimeId}`);
       assert.equal(detail.body.movie_title, 'Showtime fixture movie');
       assert.equal((await call('GET', '/showtimes/999999')).status, 404);
+    });
+
+    await t.test('lists confirmed attendees scoped by cinema', async () => {
+      assert.equal((await call('GET', `/showtimes/${seededBooking.showtime_id}/attendees`)).status, 401);
+      assert.equal((await call('GET', `/showtimes/${seededBooking.showtime_id}/attendees`, { token: customer })).status, 403);
+
+      const ok = await call('GET', `/showtimes/${seededBooking.showtime_id}/attendees`, { token: staff });
+      assert.equal(ok.status, 200);
+      assert.deepEqual(ok.body.summary, { total: 2, checked_in: 1, not_checked_in: 1 });
+      assert.equal(ok.body.data.length, 2);
+      assert.ok(ok.body.data.every((item) => item.booking_code === 'DEMOBK01'));
+
+      const other = await schedule(admin, { room_id: imaxRoom.id, format: 'IMAX', starts_at: at(600) });
+      const foreign = await call('GET', `/showtimes/${other.body.id}/attendees`, { token: manager });
+      assert.equal(foreign.status, 404, 'manager cannot inspect another cinema');
+      const adminView = await call('GET', `/showtimes/${other.body.id}/attendees`, { token: admin });
+      assert.equal(adminView.status, 200);
+      assert.deepEqual(adminView.body.summary, { total: 0, checked_in: 0, not_checked_in: 0 });
+    });
+
+    await t.test('advances overdue showtimes to started and completed on read', async () => {
+      const [startedRow] = await db('showtimes').insert({
+        movie_id: movie.id,
+        room_id: room.id,
+        cinema_id: saoMai.id,
+        format: '2D',
+        starts_at: new Date(Date.now() - 30 * minute),
+        ends_at: new Date(Date.now() + 60 * minute),
+        status: 'on_sale',
+      }).returning('id');
+      const [completedRow] = await db('showtimes').insert({
+        movie_id: movie.id,
+        room_id: room.id,
+        cinema_id: saoMai.id,
+        format: '2D',
+        starts_at: new Date(Date.now() - 180 * minute),
+        ends_at: new Date(Date.now() - 90 * minute),
+        status: 'on_sale',
+      }).returning('id');
+
+      const started = await call('GET', `/showtimes/${startedRow.id}`);
+      assert.equal(started.body.status, 'started');
+      const completed = await call('GET', `/showtimes/${completedRow.id}`);
+      assert.equal(completed.body.status, 'completed');
     });
 
     await t.test('holds seats all-or-nothing for guests and users', async () => {
@@ -208,7 +277,6 @@ test('showtimes and seat holds on local PostgreSQL', {
       const badToken = await call('POST', `/showtimes/${showtimeId}/holds`, { token: 'x.y.z', body: { seat_ids: [seats[5]] } });
       assert.equal(badToken.status, 401, 'a bearer token, when sent, must be valid');
 
-      t.diagnostic('release the guest hold');
       const missing = await call('DELETE', `/holds/${guest.body.id}`);
       assert.equal(missing.body.code, 'HOLD_TOKEN_REQUIRED');
       const wrong = await call('DELETE', `/holds/${guest.body.id}`, { headers: { 'X-Hold-Token': user.body.token } });

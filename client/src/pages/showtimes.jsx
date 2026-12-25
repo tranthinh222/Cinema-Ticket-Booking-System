@@ -7,6 +7,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api-client";
 
+const FORMAT_OPTIONS = ["2D", "3D", "IMAX"];
+
 const dateFormatter = new Intl.DateTimeFormat("vi-VN", {
   timeZone: "Asia/Ho_Chi_Minh",
   weekday: "short",
@@ -71,11 +73,14 @@ function todayVietnam() {
 export function Component() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCinema = searchParams.get("cinema_id") ?? "";
-  const initialDate = searchParams.get("date") ?? todayVietnam();
   const movieId = searchParams.get("movie_id") ?? "";
+  const initialDate = searchParams.get("date") ?? (movieId ? "" : todayVietnam());
+  const rawFormat = searchParams.get("format") ?? "";
+  const initialFormat = FORMAT_OPTIONS.includes(rawFormat) ? rawFormat : "";
 
   const [selectedCinema, setSelectedCinema] = useState(initialCinema);
   const [selectedDate, setSelectedDate] = useState(initialDate);
+  const [selectedFormat, setSelectedFormat] = useState(initialFormat);
 
   const cinemasQuery = useQuery({
     queryKey: ["public", "cinemas"],
@@ -85,6 +90,7 @@ export function Component() {
   const queryString = useMemo(() => {
     const params = new URLSearchParams({ status: "on_sale", limit: "100" });
     if (selectedCinema) params.set("cinema_id", selectedCinema);
+    if (selectedFormat) params.set("format", selectedFormat);
     if (movieId) params.set("movie_id", movieId);
     if (selectedDate) {
       const from = new Date(`${selectedDate}T00:00:00+07:00`);
@@ -95,11 +101,15 @@ export function Component() {
       }
     }
     return params.toString();
-  }, [selectedCinema, selectedDate, movieId]);
+  }, [selectedCinema, selectedDate, selectedFormat, movieId]);
 
   const showtimesQuery = useQuery({
     queryKey: ["public", "showtimes", queryString],
-    queryFn: ({ signal }) => api(`/showtimes?${queryString}`, { signal }),
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams(queryString);
+      if (!selectedDate) params.set("from", new Date().toISOString());
+      return api(`/showtimes?${params}`, { signal });
+    },
   });
 
   const grouped = useMemo(
@@ -107,12 +117,14 @@ export function Component() {
     [showtimesQuery.data],
   );
 
-  function applyFilter(nextCinema, nextDate) {
+  function applyFilter(nextCinema, nextDate, nextFormat) {
     setSelectedCinema(nextCinema);
     setSelectedDate(nextDate);
+    setSelectedFormat(nextFormat);
     const next = new URLSearchParams();
     if (nextCinema) next.set("cinema_id", nextCinema);
     if (nextDate) next.set("date", nextDate);
+    if (nextFormat) next.set("format", nextFormat);
     if (movieId) next.set("movie_id", movieId);
     setSearchParams(next, { replace: true });
   }
@@ -123,7 +135,7 @@ export function Component() {
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Lịch chiếu</h1>
         <p className="text-sm text-muted-foreground">
-          Chọn cụm rạp và ngày chiếu, sau đó nhấn vào khung giờ để chọn ghế và đặt vé.
+          Chọn cụm rạp, ngày chiếu và định dạng, sau đó nhấn vào khung giờ để chọn ghế và đặt vé.
         </p>
       </div>
 
@@ -132,7 +144,7 @@ export function Component() {
           Cụm rạp
           <select
             value={selectedCinema}
-            onChange={(event) => applyFilter(event.target.value, selectedDate)}
+            onChange={(event) => applyFilter(event.target.value, selectedDate, selectedFormat)}
             className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
           >
             <option value="">Tất cả cụm rạp</option>
@@ -148,17 +160,33 @@ export function Component() {
           <input
             type="date"
             value={selectedDate}
-            onChange={(event) => applyFilter(selectedCinema, event.target.value)}
+            onChange={(event) => applyFilter(selectedCinema, event.target.value, selectedFormat)}
             className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
           />
         </label>
-        {(selectedCinema || selectedDate || movieId) && (
+        <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
+          Định dạng
+          <select
+            value={selectedFormat}
+            onChange={(event) => applyFilter(selectedCinema, selectedDate, event.target.value)}
+            className="h-11 rounded-lg border border-input bg-background px-3 text-sm"
+          >
+            <option value="">Tất cả định dạng</option>
+            {FORMAT_OPTIONS.map((fmt) => (
+              <option key={fmt} value={fmt}>
+                {fmt}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(selectedCinema || selectedDate || selectedFormat || movieId) && (
           <Button
             type="button"
             variant="outline"
             onClick={() => {
               setSelectedCinema("");
               setSelectedDate("");
+              setSelectedFormat("");
               setSearchParams({}, { replace: true });
             }}
           >
@@ -187,7 +215,7 @@ export function Component() {
             </EmptyMedia>
             <EmptyTitle>Chưa có suất chiếu phù hợp</EmptyTitle>
             <EmptyDescription>
-              Hãy thử chọn ngày khác hoặc xem tất cả cụm rạp.
+              Hãy thử chọn ngày khác, định dạng khác hoặc xem tất cả cụm rạp.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

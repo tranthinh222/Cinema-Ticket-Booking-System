@@ -1,20 +1,20 @@
 # Core API (`@cinema/api`)
 
-Core REST API for authentication, cinema setup, pricing, movie catalog, scheduling, seat holds, admin booking reads, guest booking lookup and cancellation, and sales reports. It uses Express 5, Knex with PostgreSQL 17, Zod validation, JWT authentication, and OpenAPI 3.1. Run `npm ci` at the repository root with Node.js 22 or newer.
+Core REST API for authentication, cinema setup, pricing, movie catalog, scheduling, seat holds, check-in, attendee lists, admin booking reads, guest booking lookup and cancellation, and sales reports. It uses Express 5, Knex with PostgreSQL 17, Zod validation, `pino-http` structured JSON logging, JWT authentication, and OpenAPI 3.1. Run `npm ci` at the repository root with Node.js 22 or newer.
 
 ## Module map
 
 | Location | Responsibility |
 | --- | --- |
-| `src/app.js` and `src/server.js` | Route mounting, access policies and process startup |
-| `src/auth/`, `src/middlewares/` | Account operations, authentication, roles, cinema scope, validation and pagination |
+| `src/app.js` and `src/server.js` | Route mounting, structured logging (`x-request-id`), rate limits, JSON size cap (`100kb`), access policies and process startup |
+| `src/auth/`, `src/middlewares/` | Account operations, authentication, roles, cinema scope, rate limiting, validation and pagination |
 | `src/cinema/`, `src/catalog/`, `src/movie-catalog/` | Cinemas, rooms, seats, ticket-price rules, combos, movies and genres |
-| `src/showtimes/`, `src/seat-holds/` | Screening schedules, seat snapshots and temporary inventory claims |
+| `src/showtimes/`, `src/seat-holds/` | Screening schedules, format filtering, automatic `started`/`completed` transitions, attendee lists, seat snapshots and temporary inventory claims |
 | `src/bookings/`, `src/webhooks/` | Booking creation, server-side pricing, HMAC payment webhooks and QR ticket issuance |
 | `src/admin-bookings/`, `src/customer-bookings/`, `src/guest-bookings/`, `src/check-in/`, `src/reports/` | Scoped booking reads, customer history, guest operations, QR check-in and sales totals |
-| `src/db/`, `src/openapi/`, `test/` | Database migrations and seed data, API documentation, Node tests |
+| `src/db/`, `src/openapi/`, `scripts/`, `test/` | Database migrations (including showtime/hold indexes), seed data, API documentation, benchmark script, Node tests |
 
-The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers.
+The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers, and the [Core API performance report](../../docs/api-performance.md) for OpenAPI excerpts, DoS limits, full-API N+1/index audit, and benchmark commands.
 
 ## Run with Docker Compose
 
@@ -40,7 +40,14 @@ npm run seed:run -w @cinema/api
 npm run dev -w @cinema/api
 ```
 
-Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes and `NOTIFICATION_API_KEY` to the key used by the notification service. Set `PAYMENT_INTERNAL_API_KEY` (matching `INTERNAL_API_KEY_HASH` in `services/payment`) and `WEBHOOK_HMAC_SECRET` (matching `services/payment`, at least 16 characters) for booking checkout and webhook verification. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Never commit either `.env` file.
+Before running the npm commands, set `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` and `DB_PASSWORD` in `services/api/.env` to the database you intend to use. When using Compose PostgreSQL from the host, use the published host port and the credentials from the root `.env`; the default database is `cinema_api`. Set `JWT_ACCESS_SECRET` to a value of at least 32 bytes and `NOTIFICATION_API_KEY` to the key used by the notification service. Set `PAYMENT_INTERNAL_API_KEY` (matching `INTERNAL_API_KEY_HASH` in `services/payment`) and `WEBHOOK_HMAC_SECRET` (matching `services/payment`, at least 16 characters) for booking checkout and webhook verification. `PORT` defaults to `3000`; `SEED_USER_PASSWORD` optionally replaces the demo account password. Optional runtime controls:
+
+- `DB_STATEMENT_TIMEOUT_MS` (default `5000`): PostgreSQL `statement_timeout` applied to every pooled connection in `knexfile.js`.
+- `LOG_LEVEL` (default `info`, `silent` under `NODE_ENV=test`): `pino-http` structured log verbosity. Requests include `x-request-id` and redact `Authorization` and `X-Hold-Token` headers.
+- `TRUST_PROXY`: set to `1` behind a single reverse proxy (Render/Nginx) so rate limiting uses the real client IP.
+- `RATE_LIMIT_DISABLED=true` or per-bucket overrides `RATE_LIMIT_GLOBAL_MAX` (`300`/min), `RATE_LIMIT_AUTH_MAX` (`40`/15 min), `RATE_LIMIT_HOLDS_MAX` (`30`/min), `RATE_LIMIT_CHECK_IN_MAX` (`120`/min). Rate limiting is automatically disabled under `NODE_ENV=test`.
+
+Never commit either `.env` file.
 
 `npm run dev -w @cinema/api` watches source files. For a non-watching process, use `npm start -w @cinema/api`. Database creation is handled by the Compose PostgreSQL initialization script on a new volume; the migration command creates tables in an existing database, not the database itself.
 
@@ -51,6 +58,7 @@ curl http://localhost:3000/api/health
 curl 'http://localhost:3000/api/movies?limit=5'
 curl 'http://localhost:3000/api/movies/autocomplete?q=phim'
 curl 'http://localhost:3000/api/movies/hanh-trinh-bat-hao/share'
+curl 'http://localhost:3000/api/showtimes?status=on_sale&format=2D&limit=10'
 ```
 
 `GET /api/health` returns `{"status":"ok"}` to confirm the server responds; it does not query PostgreSQL. The movie list responds with `data` and `pagination`. Movie and genre reads are public; POST/PATCH/DELETE require an admin access token. See [movie catalog API](docs/movie-catalog-api.md) for query parameters, payloads and error codes.
@@ -62,8 +70,10 @@ The movie share endpoint returns HTML with Open Graph metadata. Set `CLIENT_ORIG
 | `/api/auth/*` | Register, verify, sign in and read the current profile. See [Auth API](../../docs/auth-api.md). |
 | `/api/cinemas` and nested room/seat routes | Public reads and admin writes. See [Cinema setup API](../../docs/cinema-room-seat-api.md). |
 | `/api/ticket-prices`, `/api/combos` | Read price rules and combos. Admin writes require a bearer token. See [Catalog API](../../docs/ticket-price-combo-api.md). |
-| `GET /api/showtimes`, `GET /api/showtimes/:id` | Read screenings. Admin and cinema-scoped Manager can create or update screenings. |
-| `GET /api/showtimes/:id/seats`, `POST /api/showtimes/:id/holds`, `DELETE /api/holds/:id` | Read seat inventory, create a hold and release it using its hold token. |
+| `GET /api/showtimes`, `GET /api/showtimes/:id` | Public screening reads with `movie_id`, `cinema_id`, `format` (`2D`/`3D`/`IMAX`), `status`, `from` and `to` filters. Automatically advances overdue `on_sale`/`started` screenings to `started`/`completed`. Admin and cinema-scoped Manager can `POST` or `PATCH` (15-minute turnaround overlap check, past-start rejection). |
+| `GET /api/showtimes/:id/attendees` | Lists confirmed, active tickets and check-in summary (`total`, `checked_in`, `not_checked_in`). Requires `admin`, `manager`, or `staff` (cinema-scoped via `scopeToCinema`). |
+| `GET /api/showtimes/:id/seats`, `POST /api/showtimes/:id/holds`, `DELETE /api/holds/:id` | Read live seat inventory, create a 10-minute hold (max 8 seats per request) and release it using `X-Hold-Token`. |
+| `POST /api/check-in/lookup`, `POST /api/check-in` | Preview and confirm single-use QR ticket check-in (`tickets.checked_in_at` / `checked_in_by`). Uses `POST` to keep QR tokens out of URLs/logs, row locking (`forUpdate`) to block double-entry races, and `scopeToCinema` for `staff`/`manager`. |
 | `POST /api/bookings` | Create a pending booking from held seats (authenticated customer or guest) and initiate payment checkout. |
 | `POST /api/webhooks/payment` | Receive HMAC-SHA256 signed payment outcomes (`payment.succeeded` / `payment.failed`) from `services/payment`. |
 | `GET /api/bookings/mine` | Authenticated customer booking history. |
@@ -73,15 +83,16 @@ Guest lookup and cancellation are available at `GET /api/guest-bookings/:code` a
 
 `GET /api/reports/sales?from=2026-12-01&to=2026-12-31` requires an admin or manager bearer token. Optional `movie_id` and `cinema_id` filter the results; managers are restricted to their assigned cinema. Revenue follows the showtime's date in Asia/Ho_Chi_Minh and includes only applied `payment.succeeded` events. The response contains `summary`, `byDay`, `byMovie`, and `byCinema`. Each group includes `soldTickets` (tickets belonging to successfully paid bookings, including later cancellations), `tickets` (currently active tickets), `capacity`, and `occupancyPercent` (`tickets / capacity * 100`).
 
-The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It covers the registered auth, cinema setup, price/combo and Admin Booking operations. The route table above also lists mounted operations whose modules do not register OpenAPI operations in this checkout.
+The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/`. It covers the registered auth, cinema setup, price/combo, showtimes (including attendees), seat holds, check-in, bookings and Admin Booking operations.
 
 `POST /api/webhooks/payment` verifies `x-webhook-signature`, `x-webhook-timestamp` (5-minute replay tolerance via `WEBHOOK_TOLERANCE_SECONDS`), and `x-webhook-id` against the raw request body using `WEBHOOK_HMAC_SECRET`, returning `401` on invalid or expired signatures. Processed events are deduplicated atomically in `payment_events`: `payment.succeeded` transitions the pending booking to `confirmed`, marks `showtime_seats` as `sold`, issues active `tickets` with URL-safe `qr_token` values, and triggers `e_ticket` email delivery via `services/notification` (keeping the booking confirmed even if email delivery fails); `payment.failed` cancels the booking (`payment_failed`) and releases held seats back to `available`.
 
-## Tests
+## Tests & Benchmark
 
 ```bash
 npm test -w @cinema/api
 npm run test:integration -w @cinema/api
+node services/api/scripts/benchmark-api.mjs --base http://localhost:3000 --showtime 1 --concurrency 20 --requests 200
 ```
 
-The first command runs the API's Node test suite. `test:integration` runs only Movie Catalog. Movie Catalog, booking/cancellation and reports accept `MOVIE_CATALOG_TEST_DATABASE_URL`, `BOOKINGS_TEST_DATABASE_URL` and `REPORTS_TEST_DATABASE_URL` respectively, with `DATABASE_URL` as fallback. Login, registration and user schema tests use `AUTH_TEST_DATABASE_URL`. The [integration guide](../../docs/api-integration-testing.md) lists the dedicated cinema, authorization and Admin Booking variables. Database-dependent suites can skip when the corresponding URL is absent. Use separate local test databases and check the skip count.
+The first command runs the API's Node test suite. `test:integration` runs only Movie Catalog. Movie Catalog, booking/cancellation and reports accept `MOVIE_CATALOG_TEST_DATABASE_URL`, `BOOKINGS_TEST_DATABASE_URL` and `REPORTS_TEST_DATABASE_URL` respectively, with `DATABASE_URL` as fallback. Login, registration and user schema tests use `AUTH_TEST_DATABASE_URL`. Check-in and showtimes/seat-holds integration tests use `CHECK_IN_TEST_DATABASE_URL` and `SHOWTIMES_TEST_DATABASE_URL`. The [integration guide](../../docs/api-integration-testing.md) lists the dedicated cinema, authorization and Admin Booking variables. Database-dependent suites can skip when the corresponding URL is absent. Use separate local test databases and check the skip count.
