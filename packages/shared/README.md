@@ -4,9 +4,11 @@ Shared schemas, constants, and server-to-server security helpers used across bac
 
 ## Security Utilities (`@cinema/shared/security`)
 
-- **API Key (`verifyApiKey`, `hashApiKey`):** Constant-time SHA-256 digest comparison (`crypto.timingSafeEqual`) supporting key rotation via arrays.
-- **Webhook HMAC (`signWebhook`, `verifyWebhookSignature`):** HMAC-SHA256 signature binding `timestamp` and `eventId` with a 5-minute replay tolerance window.
-- **Service Token (`generateServiceKeyPair`, `signServiceToken`, `verifyServiceToken`):** Short-lived (60s) Ed25519 (`EdDSA`) JWTs via `jose` with `iss`, `aud`, `scope`, and `exp` verification.
+- **API Key (`verifyApiKey`, `hashApiKey`):** Constant-time SHA-256 digest comparison (`crypto.timingSafeEqual`) supporting key rotation via arrays (used by `services/payment` and `services/notification` pattern).
+- **Webhook HMAC (`signWebhook`, `verifyWebhookSignature`):** HMAC-SHA256 signature binding `timestamp` and `eventId` with a 5-minute replay tolerance window (used between `services/payment` and `services/api` `/api/webhooks/payment`).
+- **Service Token (`generateServiceKeyPair`, `signServiceToken`, `verifyServiceToken`):** Short-lived (60s) Ed25519 (`EdDSA`) JWTs via `jose` with `iss`, `aud`, `scope`, and `exp` verification (ready for asymmetric internal service calls).
+
+See the [Security Report](../../docs/security-report.md) for Section 3.1 test results and a side-by-side comparison of these server-to-server techniques.
 
 ## Pricing Utilities (`@cinema/shared/pricing`)
 
