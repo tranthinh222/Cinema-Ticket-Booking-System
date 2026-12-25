@@ -35,7 +35,7 @@ export function createEmailsRouter({ emailService }) {
 
   /**
    * POST /api/notifications/emails
-   * 201 sent, 200 duplicate (same idempotency key), 400 invalid body/data,
+   * 201 sent, 200 already sent, 202 being sent by another request (same idempotency key), 400 invalid body/data,
    * 409 key reused for another email, 502 SMTP failure (safe to retry with the same key).
    */
   router.post('/', async (req, res) => {
@@ -50,7 +50,9 @@ export function createEmailsRouter({ emailService }) {
           notification: toResponse(result.notification),
         });
       }
-      return res.status(result.duplicate ? 200 : 201).json(toResponse(result.notification));
+      // 202: another request is sending this email right now, so it is not delivered yet.
+      const inProgress = result.duplicate && result.notification.status !== 'sent';
+      return res.status(inProgress ? 202 : result.duplicate ? 200 : 201).json(toResponse(result.notification));
     } catch (error) {
       if (error instanceof z.ZodError) {
         error.issues.forEach((issue) => issue.path.unshift('data'));

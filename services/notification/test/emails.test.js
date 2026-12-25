@@ -22,6 +22,11 @@ function createFakeRepository() {
       rows.push(row);
       return { notification: row, created: true };
     },
+    async claim(id) {
+      const row = rows.find((r) => r.id === id);
+      if (row.status !== 'failed' && !row.stale) return undefined;
+      return Object.assign(row, { status: 'queued', stale: false });
+    },
     async markSent(id) {
       const row = rows.find((r) => r.id === id);
       Object.assign(row, { status: 'sent', sent_at: new Date().toISOString(), error: null, attempts: row.attempts + 1 });
@@ -49,6 +54,19 @@ function createFakeMailer() {
     },
   };
 }
+
+const ticketBody = (overrides = {}) => ({
+  type: 'e_ticket',
+  to: 'customer@example.com',
+  referenceId: 7,
+  idempotencyKey: 'e_ticket:booking:7',
+  data: {
+    customerName: 'Nguyễn Văn A', bookingCode: 'BK7Q2M', movieTitle: 'Phim mẫu', cinemaName: 'Rạp mẫu Sao Mai',
+    roomName: 'Phòng 01', startsAt: '2026-12-20T19:30:00+07:00', totalAmount: 130000,
+    tickets: [{ seat: 'A1', qrToken: 'qr-token-seat-a1-0001' }, { seat: 'A2', qrToken: 'qr-token-seat-a2-0001' }],
+  },
+  ...overrides,
+});
 
 const validBody = (overrides = {}) => ({
   type: 'verify_email',
@@ -138,6 +156,49 @@ describe('POST /api/notifications/emails', () => {
     const body = await retried.json();
     assert.equal(body.status, 'sent');
     assert.equal(body.attempts, 2);
+  });
+
+  test('sends an e-ticket with one QR image per seat and stores no token', async () => {
+    const res = await post(ticketBody());
+    assert.equal(res.status, 201);
+    const [{ attachments, html }] = mailer.sent;
+    assert.equal(attachments.length, 2);
+    for (const { cid } of attachments) assert.ok(html.includes(`cid:${cid}`));
+    assert.doesNotMatch(JSON.stringify(repository.rows), /qr-token/);
+    assert.doesNotMatch(await res.text(), /qr-token/);
+  });
+
+  test('rejects an e-ticket without QR tokens', async () => {
+    const body = ticketBody();
+    const res = await post({ ...body, data: { ...body.data, tickets: [{ seat: 'A1' }] } });
+    assert.equal(res.status, 400);
+    assert.equal((await res.json()).error.details[0].path, 'data.tickets.0.qrToken');
+    assert.equal(mailer.sent.length, 0);
+  });
+
+  test('sends once for parallel requests, whether new or retried', async () => {
+    const first = await Promise.all([post(ticketBody()), post(ticketBody()), post(ticketBody())]);
+    assert.equal(first.filter(({ status }) => status === 201).length, 1);
+    assert.equal(mailer.sent.length, 1);
+
+    repository.rows[0].status = 'failed';
+    const retries = await Promise.all([post(ticketBody()), post(ticketBody()), post(ticketBody())]);
+    assert.equal(retries.filter(({ status }) => status === 201).length, 1);
+    assert.equal(mailer.sent.length, 2);
+    assert.equal(mailer.sent[0].dedupeId, mailer.sent[1].dedupeId);
+  });
+
+  test('answers 202 during a send and takes over after a crash', async () => {
+    await post(ticketBody());
+    Object.assign(repository.rows[0], { status: 'queued', sent_at: null });
+    const busy = await post(ticketBody());
+    assert.equal(busy.status, 202);
+    assert.equal((await busy.json()).status, 'queued');
+    assert.equal(mailer.sent.length, 1);
+
+    repository.rows[0].stale = true;
+    assert.equal((await post(ticketBody())).status, 201);
+    assert.equal(mailer.sent.length, 2);
   });
 
   test('validates the envelope', async () => {

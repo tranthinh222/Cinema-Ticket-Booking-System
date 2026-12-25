@@ -25,6 +25,8 @@ Sent emails can be viewed in Mailpit at http://localhost:8025.
 
 ```bash
 npm test -w @cinema/notification             # unit tests, no database or SMTP needed
+# Also run the duplicate protection test on a local PostgreSQL (temporary schema, dropped afterwards):
+NOTIFICATION_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_test npm test -w @cinema/notification
 ```
 
 ## API
@@ -51,7 +53,8 @@ Internal endpoint for other services. Requires the shared secret in the `X-API-K
 | Status | Meaning |
 | ------ | ------- |
 | `201` | Email sent |
-| `200` | Same `idempotencyKey` was already sent (or is in progress): nothing is resent |
+| `200` | Same `idempotencyKey` was already sent: nothing is resent |
+| `202` | Another request is sending the same email right now; ask again later to learn the result |
 | `400` | Invalid body or invalid `data` for the template (`error.details` lists the fields) |
 | `401` | Missing or invalid API key |
 | `409` | `idempotencyKey` was already used for another type or recipient |
@@ -59,13 +62,55 @@ Internal endpoint for other services. Requires the shared secret in the `X-API-K
 
 `referenceId` is the user or booking id in the core service (no cross-database foreign key).
 
+### E-tickets
+
+Send one email per confirmed booking, with a key built from the booking id:
+
+```json
+{
+  "type": "e_ticket",
+  "to": "customer@example.com",
+  "referenceId": 7,
+  "idempotencyKey": "e_ticket:booking:7",
+  "data": {
+    "customerName": "Nguyễn Văn A",
+    "bookingCode": "BK7Q2M8X",
+    "movieTitle": "Phim mẫu",
+    "cinemaName": "Rạp mẫu Sao Mai",
+    "roomName": "Phòng 01",
+    "startsAt": "2026-12-20T19:30:00+07:00",
+    "totalAmount": 130000,
+    "tickets": [
+      { "seat": "A1", "qrToken": "<tickets.qr_token>" },
+      { "seat": "A2", "qrToken": "<tickets.qr_token>" }
+    ]
+  }
+}
+```
+
+Each ticket gets its own QR code, an inline PNG that contains exactly `qrToken` and nothing else, so
+check-in can look it up in `tickets.qr_token`. Tokens are 16 to 128 characters from `A-Z a-z 0-9 . _ -`
+and must be random, for example `randomBytes(32).toString('base64url')`.
+
+### Duplicate protection
+
+- `idempotency_key` is unique, so each key has one row and is sent once.
+- A failed email is sent again when the same key is posted again. Of several parallel requests only
+  one claims the row (`claimed_at`) and sends; the others get `202`.
+- If the service stops in the middle of a send, the row stays `queued`. After 5 minutes the next request
+  with that key takes over. If the first copy had in fact left, the customer can get a second one: a
+  duplicate is better than a missing ticket. Both have the same `Message-ID`, so some mailboxes show only one.
+- Nothing is retried on its own: the caller must post again after a `502`, a `202` or a timeout.
+
+Verification links, reset links, booking links and QR tokens are stored as `[redacted]` in `payload`.
+
 ### Templates and their `data`
 
 | `type` | Required `data` fields |
 | ------ | ---------------------- |
 | `verify_email` | `fullName`, `verifyUrl`, optional `expiresInHours` (default 24) |
 | `reset_password` | `fullName`, `resetUrl`, optional `expiresInMinutes` (default 30) |
-| `e_ticket` | `customerName`, `bookingCode`, `movieTitle`, `cinemaName`, `roomName`, `startsAt` (ISO 8601 with offset), `seats[]`, `totalAmount` (VND), optional `manageUrl` |
+| `e_ticket` | `customerName`, `bookingCode`, `movieTitle`, `cinemaName`, `roomName`, `startsAt` (ISO 8601 with offset), `tickets[]` (`seat`, `qrToken`), `totalAmount` (VND), optional `manageUrl` |
 | `booking_cancelled` | `customerName`, `bookingCode`, `movieTitle`, `startsAt` |
 
 Templates live in `src/templates/`. All values are HTML-escaped and links must be `http(s)`.
