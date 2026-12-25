@@ -123,6 +123,20 @@ it("expires the session when the token lifetime ends", async () => {
   await screen.findByText(/Phiên đã hết hạn/, {}, { timeout: 2500 });
 });
 
+it("renews the access token before it expires", async () => {
+  answers["/auth/login"] = { ...account("admin"), expires_in: 61 };
+  open("/admin");
+  await signIn();
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+  answers["/auth/refresh"] = { ...account("admin"), access_token: "renewed" };
+  await vi.waitFor(() => expect(calls("/auth/refresh")).toHaveLength(2), { timeout: 2500 });
+  await vi.waitFor(async () => {
+    await adminRequest("/combos", {});
+    expect(api).toHaveBeenLastCalledWith("/combos", { token: "renewed" });
+  });
+  expect(screen.getByRole("heading", { name: "Tổng quan quản trị" })).toBeTruthy();
+});
+
 it("shows field errors without calling the API, and server errors in Vietnamese", async () => {
   open("/login");
   await screen.findByRole("heading", { name: "Đăng nhập" });

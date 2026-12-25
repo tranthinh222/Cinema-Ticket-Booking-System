@@ -4,6 +4,9 @@ import { AuthContext, bindSession } from "@/lib/session";
 import { authReducer, initialAuthState } from "./auth-reducer";
 import { refreshSession, requestLogin, toSession } from "./session-api";
 
+// Renew a minute early, so that requests never carry an expired token.
+const RENEW_BEFORE_MS = 60_000;
+
 export function AuthProvider({ children }) {
   const [state, dispatch] = useReducer(authReducer, initialAuthState);
   const queryClient = useQueryClient();
@@ -52,17 +55,23 @@ export function AuthProvider({ children }) {
     if (!session) return undefined;
     // Again here: the cleanup of a replaced session has just cleared the binding.
     bindSession(session, expire);
-    const timer = setTimeout(
-      () => expire(session.token),
-      Math.max(0, session.expiresAt - Date.now()),
-    );
+    const id = attempt.current;
+    const left = session.expiresAt - Date.now();
+    const renew = setTimeout(() => {
+      // On failure the session simply ends at its deadline below.
+      refreshSession().then((result) => id === attempt.current && adopt(result), () => {});
+    }, Math.max(0, left - RENEW_BEFORE_MS));
+    const end = setTimeout(() => expire(session.token), Math.max(0, left));
     return () => {
-      clearTimeout(timer);
-      // The session ended or changed: drop its token and its private cached data.
+      clearTimeout(renew);
+      clearTimeout(end);
       bindSession(null);
-      queryClient.clear();
     };
-  }, [session, expire, queryClient]);
+  }, [session, expire, adopt]);
+
+  // Another user, or none: drop the private data cached for the previous one.
+  const userId = session?.user.id;
+  useEffect(() => () => queryClient.clear(), [userId, queryClient]);
 
   const value = useMemo(
     () => ({ ...state, signIn, signOut }),
