@@ -3,6 +3,7 @@ import cors from 'cors';
 import routes from './routes/index.js';
 import db from './db/knex.js';
 import { createAdminBookingModule } from './admin-bookings/router.js';
+import { getHttpConfig } from './config/env.js';
 import { createAuthModule } from './auth/router.js';
 import { createBookingModule } from './bookings/router.js';
 import { createCatalogModule } from './catalog/router.js';
@@ -29,6 +30,7 @@ export function createApp({
   bookingStore,
   paymentWebhookStore,
   webhookConfig,
+  allowedOrigins = getHttpConfig().allowedOrigins,
 } = {}) {
   const app = express();
   const auth = createAuthModule(database, { sendVerificationEmail });
@@ -54,7 +56,8 @@ export function createApp({
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
   }
 
-  app.use(cors());
+  // Never `*`: the refresh cookie needs credentials, so only listed origins may read responses.
+  app.use(cors({ origin: [...allowedOrigins], credentials: true }));
   app.use(express.json({
     verify(req, _res, buf) {
       req.rawBody = buf.toString('utf8');
