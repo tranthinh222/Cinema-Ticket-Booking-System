@@ -62,6 +62,20 @@ export function createAuthStore(database) {
       });
     },
 
+    // Signs out one session: every token of the family the token belongs to.
+    revokeSession(tokenHash) {
+      return database('refresh_tokens')
+        .whereIn('family_id', database('refresh_tokens').select('family_id').where({ token_hash: tokenHash }))
+        .whereNull('revoked_at')
+        .update({ revoked_at: database.fn.now() });
+    },
+
+    // Signs out every session of a user (password change, disabled account).
+    revokeAllSessions(userId) {
+      return database('refresh_tokens').where({ user_id: userId }).whereNull('revoked_at')
+        .update({ revoked_at: database.fn.now() });
+    },
+
     // Creates the customer and its first verification token together.
     // Returns undefined when the email is already registered.
     createCustomer({ email, passwordHash, fullName, phone }, tokenHash) {
