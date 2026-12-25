@@ -1,5 +1,17 @@
 import 'dotenv/config';
 
+const parsedTimeout = Number(process.env.DB_STATEMENT_TIMEOUT_MS);
+const statementTimeoutMs = Number.isSafeInteger(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 5_000;
+
+function withStatementTimeout(pool) {
+  return {
+    ...pool,
+    afterCreate(conn, done) {
+      conn.query(`SET statement_timeout = ${statementTimeoutMs}`, (err) => done(err, conn));
+    },
+  };
+}
+
 const baseConfig = {
   client: 'pg',
   connection: {
