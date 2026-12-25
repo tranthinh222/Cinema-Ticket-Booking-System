@@ -66,6 +66,13 @@ export function createAuthModule(database, { store = createAuthStore(database), 
     }
   });
 
+  // Always succeeds, so that signing out works even with an unknown or expired cookie.
+  router.post('/logout', trustedOrigin, async (req, res) => {
+    await service.logout(req.cookies[REFRESH_COOKIE]);
+    clearRefreshCookie(res);
+    res.status(204).end();
+  });
+
   router.get('/me', createAuthenticate(tokenOptions), async (req, res) => {
     res.json(await service.currentUser(req.user.id));
   });

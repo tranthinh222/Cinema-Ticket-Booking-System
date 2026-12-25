@@ -60,6 +60,10 @@ export function createAuthService({
       };
     },
 
+    async logout(token) {
+      if (isRefreshToken(token)) await store.revokeSession(hashToken(token));
+    },
+
     async register({ email, password, full_name: fullName, phone }) {
       const { token, tokenHash } = createVerificationToken();
       const passwordHash = await hashPassword(password);
