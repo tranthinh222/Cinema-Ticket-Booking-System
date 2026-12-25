@@ -127,7 +127,8 @@ export function createAuthModule(database, { store = createAuthStore(database), 
       path: '/api/auth/login',
       tags: ['Auth'],
       summary: 'Sign in with email and password',
-      description: 'Returns a 15-minute access token to send as `Authorization: Bearer <token>`. '
+      description: 'Returns a 15-minute access token to send as `Authorization: Bearer <token>`, '
+        + 'and sets the HttpOnly refresh token cookie (7 days). '
         + 'Five wrong passwords in a row lock the account for 15 minutes.',
       request: { body: { required: true, content: { 'application/json': { schema: loginBody } } } },
       responses: {
@@ -137,6 +138,35 @@ export function createAuthModule(database, { store = createAuthStore(database), 
         403: jsonResponse('Account disabled (ACCOUNT_DISABLED) or email not verified (EMAIL_NOT_VERIFIED)', authError),
         423: jsonResponse('Account temporarily locked (ACCOUNT_LOCKED), see Retry-After', authError),
       },
+    });
+    registry.registerComponent('securitySchemes', 'refreshCookie', {
+      type: 'apiKey', in: 'cookie', name: REFRESH_COOKIE,
+      description: 'HttpOnly refresh token cookie set by POST /api/auth/login, sent only to /api/auth',
+    });
+    const cookieOrigin = 'Request from an origin that is not allowed (ORIGIN_NOT_ALLOWED)';
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/refresh',
+      tags: ['Auth'],
+      summary: 'Get a new access token with the refresh cookie',
+      description: 'Rotates the refresh token: the cookie is replaced and the old value stops working. '
+        + 'Sending an old value again ends every session of that sign-in. Requires an allowed Origin header.',
+      security: [{ refreshCookie: [] }],
+      responses: {
+        200: jsonResponse('New access token and a new refresh cookie', loginResponseSchema),
+        401: jsonResponse('No cookie (REFRESH_TOKEN_MISSING), unknown or expired (INVALID_REFRESH_TOKEN), '
+          + 'or already used (REFRESH_TOKEN_REUSED)', authError),
+        403: jsonResponse(`${cookieOrigin}, or account disabled (ACCOUNT_DISABLED)`, authError),
+      },
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/logout',
+      tags: ['Auth'],
+      summary: 'Sign out this session',
+      description: 'Revokes the refresh tokens of this sign-in and clears the cookie. Requires an allowed Origin header.',
+      security: [{ refreshCookie: [] }],
+      responses: { 204: { description: 'Signed out' }, 403: jsonResponse(cookieOrigin, authError) },
     });
     registry.registerPath({
       method: 'get',
