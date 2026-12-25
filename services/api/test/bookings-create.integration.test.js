@@ -18,12 +18,14 @@ import { createSeatHoldStore } from '../src/seat-holds/store.js';
 import { createBookingStore } from '../src/bookings/store.js';
 import { HttpError } from '../src/errors/httpError.js';
 
-const connection = process.env.BOOKINGS_TEST_DATABASE_URL;
+const connection = process.env.BOOKINGS_TEST_DATABASE_URL || process.env.DATABASE_URL;
 
 test(
   'booking creation store against PostgreSQL seat_holds, ticket_prices, and combos',
-  { skip: !connection && 'Set BOOKINGS_TEST_DATABASE_URL to a local test database' },
+  { skip: !connection && 'Set BOOKINGS_TEST_DATABASE_URL or DATABASE_URL to a local test database' },
   async (t) => {
+    const target = new URL(connection);
+    assert.match(target.hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/, 'Only run against a local database');
     const db = knex({ client: 'pg', connection, pool: { min: 0, max: 1 } });
     const schema = `bookings_create_${randomUUID().replaceAll('-', '')}`;
     await db.raw('CREATE SCHEMA ??', [schema]);
