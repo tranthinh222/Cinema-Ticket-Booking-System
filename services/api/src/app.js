@@ -75,6 +75,7 @@ export function createApp({
     customerBookings.registerOperations,
     paymentWebhooks.registerOperations,
     ...auth.documentation,
+    users.registerOperations,
     registerCinemaOperations(cinemaReads),
     ...catalog.documentation,
     registerShowtimeOperations,
