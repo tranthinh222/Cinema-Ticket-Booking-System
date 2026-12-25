@@ -6,6 +6,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
   waitFor,
 } from "@testing-library/react";
 import { createMemoryRouter } from "react-router";
@@ -44,7 +45,7 @@ describe("customer routes", () => {
     await screen.findByRole("heading", {
       name: "Hẹn bạn tại rạp chiếu phim.",
     });
-    fireEvent.click(screen.getByRole("link", { name: "Khám phá phim" }));
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Điều hướng chính" })).getByRole("link", { name: "Phim" }));
     await screen.findByRole("heading", { name: "Khám phá phim" });
     expect(
       screen.getByRole("navigation", { name: "Điều hướng chính" }),
@@ -66,7 +67,7 @@ describe("customer routes", () => {
     await screen.findByRole("heading", { name: "Phim thử nghiệm" });
     expect(screen.getByText("Gia đình")).toBeTruthy();
     expect(
-      screen
+      within(screen.getByRole("main"))
         .getByRole("link", { name: /Danh sách phim/ })
         .getAttribute("href"),
     ).toBe("/movies");

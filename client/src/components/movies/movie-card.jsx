@@ -1,6 +1,6 @@
 import { Film } from "lucide-react";
 import { Link } from "react-router";
-import { movieStatuses, safeMovieImageUrl } from "@/lib/movie-catalog";
+import { movieStatusClasses, movieStatuses, safeMovieImageUrl } from "@/lib/movie-catalog";
 
 export function MovieCard({ movie }) {
   const poster = safeMovieImageUrl(movie.poster_url);
@@ -15,9 +15,9 @@ export function MovieCard({ movie }) {
           )}
         </div>
         <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4">
-          <span className="w-fit rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary-foreground">{movieStatuses[movie.status] ?? movie.status}</span>
+          <div className="flex flex-wrap gap-1.5"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${movieStatusClasses[movie.status] ?? movieStatusClasses.ended}`}>{movieStatuses[movie.status] ?? movie.status}</span>{movie.age_rating && <span className="rounded-full border px-2.5 py-1 text-xs font-semibold">{movie.age_rating}</span>}</div>
           <h3 className="line-clamp-2 text-base font-semibold leading-snug group-hover:text-primary">{movie.title}</h3>
-          <p className="mt-auto text-sm text-muted-foreground">{movie.age_rating} · {movie.duration_minutes} phút</p>
+          <p className="mt-auto text-sm text-muted-foreground">{movie.duration_minutes} phút</p>
         </div>
       </Link>
     </article>

@@ -2,6 +2,8 @@
 
 React 19 SPA with Vite, React Router 8 (Data Mode), TanStack Query 5,
 Tailwind CSS 4 and shadcn/ui. Source code is JavaScript/JSX; `@/` resolves to `src/`.
+See the [frontend architecture and CSR/SSR report](docs/frontend-architecture.md)
+for the rendering decision and implementation evidence.
 
 ## Run locally
 
@@ -29,6 +31,17 @@ for the same-origin path on a deployed SPA. Vite reads env changes at startup, s
 restart the dev server after editing `.env`. All `VITE_*` values are public.
 The API must allow the configured client origin through CORS.
 
+## Architecture at a glance
+
+`index.html` contains an empty React root. `src/main.jsx` mounts `App` with
+`createRoot`; `App` provides TanStack Query, in-memory authentication and the
+React Router browser router. Route modules load lazily. Pages request business
+data through `src/lib/api-client.js` and Core REST endpoints; Query caches server
+state, while URL parameters, auth context and the booking reducer hold their
+respective client state. Core, Payment and Notification remain separate services.
+The movie share URL is HTML rendered by Core for metadata and previews; the
+React application itself is client-side rendered and does not hydrate that page.
+
 ## Structure and routes
 
 - `src/app/routes.jsx`: nested route objects and lazy page imports.
@@ -42,19 +55,17 @@ The API must allow the configured client origin through CORS.
 - `src/lib/formatters.js`: Vietnamese đồng and Vietnam date/time formatting.
 - `src/components/ui/`: existing shadcn/ui components.
 
-| URL             | Purpose                                                         |
-| --------------- | --------------------------------------------------------------- |
-| `/`             | Home with now-showing and coming-soon movies from API           |
-| `/movies`       | Search, filters and paginated movie list from API               |
-| `/movies/:slug` | Movie detail from Core                                          |
-| `/guest-bookings`, `/tra-cuu-ve` | Guest lookup and cancellation                        |
-| `/booking/:showtimeId` | Seat and concession selection with preview confirmation          |
-| `/admin/bookings` | Read-only booking management for Admin and Manager             |
-| `/admin/movies` | Admin movie table and add/edit form (admin login required)      |
-| `/login`        | Sign in; returns to the page that asked for it                  |
-| `/register`     | Customer sign-up, then a "check your email" message             |
-| `/verify-email` | Opened from the verification email (`?token=`)                  |
-| `*`             | Not-found page inside the customer layout                       |
+| URL | Purpose |
+| --- | --- |
+| `/` | Home with now-showing and coming-soon movies from Core |
+| `/movies`, `/movies/:slug` | Search, filter and view movie details |
+| `/showtimes`, `/showtimes/:id/seats` | Find showtimes and hold seats |
+| `/booking/:showtimeId`, `/booking/result` | Confirm a booking, redirect to mock payment and show its return status |
+| `/guest-bookings`, `/tra-cuu-ve` | Guest ticket lookup and cancellation |
+| `/booking-history` | Signed-in customer's booking history |
+| `/admin/movies`, `/admin/bookings`, `/admin/reports` | Representative admin catalog, booking and sales routes |
+| `/login`, `/register`, `/verify-email` | Authentication and email verification |
+| `*` | Not-found page inside the customer layout |
 
 Add a page module exporting `Component` and a child route with
 `lazy: () => import('@/pages/your-page')`. Use `Link`/`NavLink` for SPA navigation.
@@ -67,7 +78,8 @@ stack traces or server messages. Initial lazy loading uses `HydrateFallback`;
 subsequent navigation keeps the current page visible and announces loading.
 
 Production hosting must rewrite non-asset SPA URLs (including `/movies/:slug`)
-to `index.html`, while keeping `/api` routes separate. No hosting is configured by this task.
+to `index.html`, while keeping `/api` routes separate. Configure these rules on
+the deployment host; Vite's development proxy covers local development only.
 
 ## API and Query usage
 
@@ -87,7 +99,11 @@ Use `URLSearchParams` for user-entered filters and `encodeURIComponent` for path
 await api("/admin/bookings?page=1&limit=20", { token: accessToken, signal });
 ```
 
-Checkout preview does not create a Core booking in this checkout. Payment, webhook handling and ticket issuance need end-to-end integration. Consult the [Core route inventory](../services/api/README.md#check-the-api) before wiring business requests.
+Checkout sends the confirmed seat hold and customer details to Core with
+`POST /bookings`, then redirects to the mock payment URL returned by Core. The
+payment webhook confirms the booking and issues tickets on success; the return
+page alone is not the authoritative payment record. See the
+[Core route inventory](../services/api/README.md#check-the-api).
 
 The wrapper serializes JSON, sets Accept/Content-Type, returns parsed data (or
 `null` for an empty response), and throws `ApiError` for non-2xx HTTP responses.
@@ -136,20 +152,21 @@ timezone.
 
 ## Scope and validation
 
-Week 1 established the client foundation and Intl utilities. Week 2 adds API-backed
-home/movie list, autocomplete and admin movie table/add/edit form. Movie detail
-and booking remain later tasks. Client tests cover the original foundation plus
-movie form payloads; Playwright covers customer search and admin creation with
-mocked API responses. The browser suite does not verify a live database.
+The client now covers customer discovery, seat selection, guest checkout,
+ticket lookup and cancellation, booking history, and the implemented admin
+modules. Vitest checks components and utilities; the browser accessibility
+suite uses mocked API responses, while the separate guest-flow E2E exercises
+Core, Payment and PostgreSQL through the actual UI.
 
 ```bash
 # From the repository root, after building:
 bash scripts/scan-dist-secrets.sh client/dist
 ```
 
-Manual smoke check: open `/`, navigate to `/movies`, directly open
-`/movies/example`, then `/missing`; use browser Back and the keyboard skip link.
-Check at 360, 768 and 1280 px. Verify route-specific JS chunks in the build output.
+Manual smoke check: open `/`, navigate to `/movies`, open a movie with an
+available showtime, select seats, complete mock payment and look up the ticket.
+Also open `/missing`, use browser Back and the keyboard skip link. Check at 360,
+768 and 1280 px. Verify route-specific JS chunks in the build output.
 
 Official references: [Data Router](https://reactrouter.com/start/data/installation),
 [route objects](https://reactrouter.com/start/data/route-object),
@@ -165,9 +182,9 @@ Vietnamese glyphs. Headlines scale from 36px on phones to 60px on wide screens;
 body copy is 16–18px with constrained line lengths.
 
 Layout: a compact logo/navigation row, a left-aligned headline and primary action,
-and API-backed movie shelves. On phones, these stack naturally. No fictional
-movies, prices, showtimes or booking actions are added. Empty pages explain
-availability and provide a working return link.
+and API-backed movie shelves. On phones, these stack naturally. Movie, price and
+showtime data come from REST APIs; empty pages explain availability and provide
+a working return link.
 
 Shared shadcn Button, Empty and Skeleton primitives keep states consistent.
 Primary controls are at least 44px high, active navigation has an underline as
@@ -182,23 +199,30 @@ npm run a11y -w client
 ```
 
 Run from the repository root. The suite starts its own local Vite server. It
-checks the four customer routes at 360/768/1280px, keyboard navigation, 320px reflow,
-reduced motion, console errors and axe WCAG 2.2 AA rules. Screenshots and axe
+checks customer and admin routes at 360/768/1280px, keyboard navigation, 320px
+reflow, reduced motion, console errors and axe WCAG 2.2 AA rules. Screenshots and axe
 attachments are in `client/test-results/`. CI runs this suite independently of
 backend Docker Compose. See `docs/accessibility.md` for verification limits.
 
 ### Guest-flow E2E and performance
 
 Start the local Docker Compose stack and set `E2E_DATABASE_URL` to its local
-`cinema_api` database before running `npm run test:e2e` from the repository root.
-The Playwright test starts a separate Vite server on port 4174, creates a unique
-paid guest booking fixture, visits the real movie catalog and ticket lookup UI,
-tests wrong-phone rejection and successful cancellation, then removes its fixture.
-It uses the real API and PostgreSQL, without intercepted responses. CI supplies
-the database URL automatically. Booking creation and payment checkout are not in
-this browser test yet because Core API has no booking-creation endpoint.
+`cinema_api` database before running
+`npm run test:e2e -- guest-flow.spec.js booking-payment.spec.js` from the
+repository root. The separate system-setup E2E requires its dedicated database
+when run locally; CI runs the full suite against its disposable Compose database.
+The Playwright test starts a separate Vite server on port 4174 and creates a
+unique showtime fixture. It finds the movie, selects a seat, books and pays as a
+guest through the UI, then uses the displayed booking code to look up and cancel
+the ticket. It checks wrong-phone rejection and seat release, then removes the
+fixture. It uses the real API and PostgreSQL, without intercepted responses. CI
+supplies the database URL automatically.
 
 After `npm run build -w client`, run `npm run perf:budget -w client` to check the
 250 KiB gzip budget for initial JS/CSS. The reports page loads Recharts only
 when a report has chart data, so an empty report no longer downloads the chart
 library. This budget check does not replace a Lighthouse desktop audit.
+To audit the production build, serve it with
+`npm run preview -w client -- --host 127.0.0.1 --port 4175 --strictPort`, then
+run `npm exec --yes --package=lighthouse -- lighthouse http://127.0.0.1:4175/ --preset=desktop --only-categories=performance --chrome-flags='--headless --no-sandbox --disable-gpu' --output=html --output-path=/tmp/cinema-lighthouse-home.html`.
+Keep the API running so the home page loads real movie and cinema data.
