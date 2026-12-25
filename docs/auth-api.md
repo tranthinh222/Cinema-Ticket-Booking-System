@@ -1,6 +1,6 @@
-# Auth API: registration, sign-in and route protection
+# Auth API: registration, sign-in, sessions and route protection
 
-Customer registration with email verification, sign-in for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
+Customer registration with email verification, sign-in with refresh token sessions for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
 
 Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`, `services/api/src/middlewares/authorize.js`.
 
@@ -12,6 +12,7 @@ Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`
 | `NOTIFICATION_API_KEY` | yes | none | Shared key sent to the notification service, at least 16 characters. The API refuses to start without it. |
 | `NOTIFICATION_SERVICE_URL` | no | `http://localhost:3002` | Set by Docker Compose |
 | `CLIENT_ORIGIN` | no | `http://localhost:5173` | Public client URL used in the verification link |
+| `CORS_ORIGINS` | no | `CLIENT_ORIGIN` | Comma-separated browser origins allowed to call the API with cookies. `*` is refused. |
 | `JWT_ISSUER` | no | `cinema-api` | `iss` claim |
 | `JWT_AUDIENCE` | no | `cinema-client` | `aud` claim |
 
@@ -57,7 +58,27 @@ Returns `200`:
 }
 ```
 
-The access token is valid for 15 minutes. The client keeps it in memory only (not in `localStorage`) and sends it as `Authorization: Bearer <token>`. Refresh tokens come in week 3.
+The access token is valid for 15 minutes. The client keeps it in memory only (not in `localStorage`) and sends it as `Authorization: Bearer <token>`.
+
+Sign-in also sets the refresh token cookie: `refresh_token`, `HttpOnly; Secure; SameSite=Strict; Path=/api/auth`, valid 7 days. Scripts cannot read it, and the browser only sends it to `/api/auth/refresh` and `/api/auth/logout`. Browsers accept `Secure` cookies from `http://localhost`. The client must send the request with `credentials: 'include'`.
+
+### `POST /api/auth/refresh`
+
+No body. Needs the cookie and an `Origin` header listed in `CORS_ORIGINS`. Returns the same body as sign-in and a new cookie. Each refresh token works once:
+
+- The used token is revoked and replaced by a new one of the same family (one family per sign-in).
+- Sending a revoked token again means it was copied. The whole family is revoked, so that sign-in ends on every device that shared it (`401 REFRESH_TOKEN_REUSED`). Other sign-ins of the user are not affected.
+- The access token is signed from the current user row, so a role change applies at the next refresh.
+
+Send one refresh at a time per browser: two parallel requests with the same cookie look like reuse. The client does this with a Web Lock.
+
+### `POST /api/auth/logout`
+
+No body. Needs an allowed `Origin`. Revokes the family of the cookie, clears it and returns `204`, also without a valid cookie.
+
+### Cross-site requests
+
+The refresh cookie is `SameSite=Strict`, so the SPA and the API must be on the same site: `localhost:5173` and `localhost:3000` are, a Vercel and a Render domain are not. In production, serve the API under the SPA domain (a Vercel rewrite of `/api`). CORS only allows the origins in `CORS_ORIGINS`, with credentials, never `*`.
 
 ### `GET /api/auth/me`
 
@@ -78,6 +99,9 @@ Errors are `{ "error": "<message>", "code": "<CODE>" }`. The client should branc
 | 401 | `AUTH_REQUIRED` | No `Authorization` header |
 | 401 | `INVALID_TOKEN` | Malformed, tampered or forged token, wrong `iss`/`aud`, `alg: none`, or a missing user when `/api/auth/me` checks the database |
 | 401 | `TOKEN_EXPIRED` | Token older than 15 minutes: refresh, or sign in again |
+| 401 | `REFRESH_TOKEN_MISSING`, `INVALID_REFRESH_TOKEN` | No refresh cookie, or an unknown or expired one: sign in again |
+| 401 | `REFRESH_TOKEN_REUSED` | A refresh token was used twice: this sign-in was ended on all devices |
+| 403 | `ORIGIN_NOT_ALLOWED` | `/refresh` or `/logout` called without an allowed `Origin` header |
 | 403 | `EMAIL_NOT_VERIFIED` | Right password, but the email is not verified yet |
 | 403 | `ACCOUNT_DISABLED` | Right password, but an admin disabled the account |
 | 403 | `FORBIDDEN` | Signed in, but the role is not allowed |
