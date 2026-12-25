@@ -6,7 +6,7 @@ import { api } from "@/lib/api-client";
 import { movieListPath } from "@/lib/movie-catalog";
 import { Button } from "@/components/ui/button";
 
-export function MovieSearch({ initialValue = "" }) {
+export function MovieSearch({ initialValue = "", onSearch }) {
   const [value, setValue] = useState(initialValue);
   const [debounced, setDebounced] = useState(initialValue.trim());
   const [open, setOpen] = useState(false);
@@ -38,7 +38,8 @@ export function MovieSearch({ initialValue = "" }) {
   function submit(event) {
     event.preventDefault();
     setOpen(false);
-    navigate(movieListPath({ q: value.trim() }));
+    if (onSearch) onSearch(value.trim());
+    else navigate(movieListPath({ q: value.trim() }));
   }
 
   return (

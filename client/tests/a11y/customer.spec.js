@@ -78,10 +78,11 @@ test("keyboard skip link and route focus work", async ({ page }) => {
   await expect(page.getByRole("main")).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
-    page.getByRole("link", { name: "Khám phá phim", exact: true }),
+    page.getByRole("searchbox", { name: "Tìm phim theo tên" }),
   ).toBeFocused();
+  await page.keyboard.type("Phim");
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/\/movies$/);
+  await expect(page).toHaveURL(/\/movies\?q=Phim$/);
   await expect(page.getByRole("main")).toBeFocused();
   await expect(
     page.getByRole("link", { name: "Phim", exact: true }),
@@ -95,7 +96,7 @@ test("keyboard skip link and route focus work", async ({ page }) => {
 test("320px reflow and reduced motion", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/");
-  await expect(page.getByRole("navigation")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Điều hướng chính" })).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -103,7 +104,7 @@ test("320px reflow and reduced motion", async ({ page }) => {
   ).toBe(true);
   expect(
     await page
-      .getByRole("link", { name: "Khám phá phim", exact: true })
+      .getByRole("link", { name: "Xem lịch chiếu", exact: true })
       .evaluate((el) => getComputedStyle(el).transitionDuration),
   ).toBe("0s");
 });
