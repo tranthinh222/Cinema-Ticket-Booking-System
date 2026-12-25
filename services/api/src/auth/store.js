@@ -1,3 +1,4 @@
+import { REFRESH_TOKEN_TTL_DAYS } from './refreshTokens.js';
 import { RESEND_COOLDOWN_SECONDS, VERIFICATION_TTL_HOURS } from './verification.js';
 
 // Columns needed to sign a user in. password_hash never leaves the auth module:
@@ -15,7 +16,17 @@ export function createAuthStore(database) {
     expires_at: trx.raw('now() + make_interval(hours => ?)', [VERIFICATION_TTL_HOURS]),
   });
 
+  const refreshExpiry = (trx) => trx.raw('now() + make_interval(days => ?)', [REFRESH_TOKEN_TTL_DAYS]);
+  const sessionMeta = ({ userAgent, ip }) => ({ user_agent: userAgent?.slice(0, 500) ?? null, ip: ip ?? null });
+
   return {
+    // Starts a session: the first refresh token of a new family.
+    insertRefreshToken({ userId, tokenHash, familyId, ...meta }) {
+      return database('refresh_tokens').insert({
+        user_id: userId, token_hash: tokenHash, family_id: familyId, expires_at: refreshExpiry(database), ...sessionMeta(meta),
+      });
+    },
+
     // Creates the customer and its first verification token together.
     // Returns undefined when the email is already registered.
     createCustomer({ email, passwordHash, fullName, phone }, tokenHash) {
