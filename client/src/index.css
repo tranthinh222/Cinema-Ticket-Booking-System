@@ -117,6 +117,30 @@
 	--sidebar-ring: oklch(0.556 0 0);
 }
 
+/* Customer area: a dark auditorium look with violet light. Applied together with
+   .dark so the existing dark: variants of customer pages keep working. */
+.dark.theme-cinema {
+	color-scheme: dark;
+	--background: #1a1734;
+	--foreground: #eeedf7;
+	--card: #25214a;
+	--card-foreground: #eeedf7;
+	--popover: #2a2650;
+	--popover-foreground: #eeedf7;
+	--primary: #b3a1ff;
+	--primary-foreground: #150c35;
+	--secondary: #3a3070;
+	--secondary-foreground: #e4ddff;
+	--muted: #2e2a56;
+	--muted-foreground: #b6b3d4;
+	--accent: #3a3070;
+	--accent-foreground: #efeaff;
+	--destructive: #ff8a8a;
+	--border: rgb(255 255 255 / 0.13);
+	--input: rgb(255 255 255 / 0.28);
+	--ring: #b3a1ff;
+}
+
 @layer base {
 	* {
 		@apply border-border outline-ring/50;

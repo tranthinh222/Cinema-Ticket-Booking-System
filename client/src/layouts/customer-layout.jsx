@@ -36,9 +36,9 @@ function AccountMenu() {
   }, [session]);
   if (!session) {
     return (
-      <div className="flex gap-2">
-        <Button asChild variant="ghost"><Link to="/login">Đăng nhập</Link></Button>
-        <Button asChild><Link to="/register">Đăng ký</Link></Button>
+      <div className="flex gap-1 sm:gap-2">
+        <Button asChild variant="ghost" className="px-3 sm:px-4"><Link to="/login">Đăng nhập</Link></Button>
+        <Button asChild className="px-3 sm:px-4"><Link to="/register">Đăng ký</Link></Button>
       </div>
     );
   }
@@ -80,15 +80,18 @@ export function CustomerLayout() {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-svh flex-col">
+    <div className="dark theme-cinema relative isolate flex min-h-svh flex-col bg-background text-foreground">
+      {/* Soft projector light from the top of the page. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[36rem] bg-[radial-gradient(70%_55%_at_50%_0%,rgb(140_110_255/0.32),transparent_75%)]" />
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-md focus:bg-background focus:p-4 focus:text-foreground"
       >
         Đến nội dung chính
       </a>
-      <header className="border-b bg-card">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8">
+      {/* Phones: logo and account on one row, the menu as a swipeable row below. */}
+      <header className="z-40 border-b bg-background/85 backdrop-blur-md md:sticky md:top-0">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3 sm:px-8 md:py-4">
           <Link
             to="/"
             className="inline-flex min-h-11 items-center gap-2 text-xl font-bold tracking-tight"
@@ -98,9 +101,10 @@ export function CustomerLayout() {
               aria-hidden="true"
               className="size-7 text-primary"
             />
-            Cinema
+            <span className="max-[359px]:sr-only">Cinema</span>
           </Link>
-          <nav aria-label="Điều hướng chính" className="flex flex-wrap gap-2">
+          <div className="ml-auto md:order-last"><AccountMenu /></div>
+          <nav aria-label="Điều hướng chính" className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1 overflow-x-auto px-5 [scrollbar-width:none] sm:-mx-8 sm:w-[calc(100%+4rem)] sm:px-8 md:mx-0 md:w-auto md:flex-1 md:justify-center md:gap-2 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
             {navigationLinks.map(([to, label]) => (
               <NavLink
                 key={to}
@@ -108,7 +112,7 @@ export function CustomerLayout() {
                 end={to === "/"}
                 className={({ isActive }) =>
                   cn(
-                    "inline-flex min-h-11 items-center rounded-lg border-b-2 px-3 text-sm font-semibold transition-colors sm:px-4",
+                    "inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-lg border-b-2 px-3 text-sm font-semibold transition-colors sm:px-4",
                     isActive
                       ? "border-primary bg-secondary text-secondary-foreground"
                       : "border-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -119,7 +123,6 @@ export function CustomerLayout() {
               </NavLink>
             ))}
           </nav>
-          <AccountMenu />
         </div>
       </header>
       <div
@@ -139,9 +142,9 @@ export function CustomerLayout() {
       >
         <Outlet />
       </main>
-      <footer className="border-t bg-card">
+      <footer className="border-t bg-black/15">
         <div className="mx-auto grid max-w-6xl gap-6 px-5 py-8 text-sm sm:grid-cols-3 sm:px-8">
-          <div><p className="font-semibold">Cinema</p><p className="mt-2 text-muted-foreground">Hẹn nhau ở một bộ phim hay.</p></div>
+          <div><p className="font-semibold">Cinema</p><p className="mt-2 max-w-xs text-muted-foreground">Đặt vé xem phim trực tuyến: chọn suất, chọn ghế, thanh toán và nhận vé điện tử qua email.</p></div>
           <nav aria-label="Liên kết cuối trang"><p className="font-semibold">Khám phá</p><ul className="mt-2"><li><Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline" to="/movies">Danh sách phim</Link></li><li><Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline" to="/showtimes">Lịch chiếu và đặt vé</Link></li><li><Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline" to="/guest-bookings">Tra cứu và hủy vé</Link></li></ul></nav>
           <div><p className="font-semibold">Cụm rạp</p>{cinemas.data?.data?.length ? <><ul className="mt-2 space-y-3">{cinemas.data.data.slice(0, 3).map((cinema) => <li key={cinema.id} className="text-muted-foreground"><span className="block font-medium text-foreground">{cinema.name}</span><span className="block">{cinema.address}, {cinema.city}</span>{cinema.phone && <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={`tel:${cinema.phone}`}>{cinema.phone}</a>}</li>)}</ul><Link className="mt-2 inline-flex min-h-11 items-center underline underline-offset-2" to="/showtimes">Xem tất cả cụm rạp</Link></> : <p className="mt-2 text-muted-foreground">Xem cụm rạp trên trang lịch chiếu.</p>}</div>
         </div>
