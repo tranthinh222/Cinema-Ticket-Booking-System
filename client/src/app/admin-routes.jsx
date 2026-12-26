@@ -23,6 +23,7 @@ const catalogRoutes = {
 	attendees: () => import("@/pages/admin/attendees"),
 	"check-in": () => import("@/pages/admin/check-in"),
 	reports: () => import("@/pages/admin/reports"),
+	users: () => import("@/pages/admin/users"),
 };
 
 export const adminRoute = {
