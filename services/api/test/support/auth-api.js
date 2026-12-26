@@ -27,6 +27,19 @@ export const PASSWORD = 'Cinema@123';
 
 process.env.JWT_ACCESS_SECRET ??= 'auth-users-integration-secret-'.padEnd(40, 'x');
 
+// Extensions are database-wide. Install them in public first: if a migration installed one
+// inside the throwaway schema, dropping that schema would remove it for every other test file
+// running at the same time. Two files racing to create one is fine: the loser just reuses it.
+async function ensureExtensions(db) {
+  for (const name of ['btree_gist', 'citext']) {
+    try {
+      await db.raw('CREATE EXTENSION IF NOT EXISTS ?? WITH SCHEMA public', [name]);
+    } catch (error) {
+      if (!['23505', '42710'].includes(error.code)) throw error;
+    }
+  }
+}
+
 export async function startAuthApi(t) {
   assert.match(new URL(connection).hostname, /^(localhost|127\.0\.0\.1|\[::1\])$/, 'Only run against a local database');
   const { createApp } = await import('../../src/app.js');
@@ -39,6 +52,7 @@ export async function startAuthApi(t) {
       await db.destroy();
     }
   });
+  await ensureExtensions(db);
   await db.raw('CREATE SCHEMA ??', [schema]);
   await db.transaction(async (trx) => {
     await trx.raw('SET LOCAL search_path TO ??, public', [schema]);

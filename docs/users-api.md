@@ -99,4 +99,8 @@ Enabling the account again does not restore old sessions.
 ```bash
 npm test -w services/api -- test/users.test.js   # HTTP rules with an in-memory store
 npm test -w client -- src/pages/profile.test.jsx src/pages/admin/users.test.jsx
+# Over HTTP on PostgreSQL (see the integration testing guide)
+AUTH_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_test npm run test:auth -w @cinema/api
 ```
+
+The PostgreSQL suites and the status codes they check are listed in [integration tests](api-integration-testing.md#auth-and-users).
