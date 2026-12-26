@@ -1,3 +1,4 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { createApp } from '../../src/app.js';
 import { startServer } from '../helpers.js';
 
@@ -52,3 +53,34 @@ export async function expectRefused(response, status, code) {
   }
   return { body, text };
 }
+
+const b64url = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
+
+/** A fresh Ed25519 key pair, as the api service and this service would hold it. */
+export function serviceKeyPair() {
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  return { privateKey, publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }) };
+}
+
+/**
+ * Builds a service token by hand so tests can forge every part of it. By default it
+ * is a valid token from cinema-api to cinema-notification, living 60 seconds.
+ * `claims` entries set to undefined are left out of the payload.
+ */
+export function makeToken(privateKey, { header = {}, claims = {}, now = Math.floor(Date.now() / 1000) } = {}) {
+  const payload = Object.fromEntries(Object.entries({
+    iss: 'cinema-api',
+    aud: 'cinema-notification',
+    scope: 'notifications:send',
+    iat: now,
+    exp: now + 60,
+    ...claims,
+  }).filter(([, value]) => value !== undefined));
+  const signingInput = `${b64url({ alg: 'EdDSA', ...header })}.${b64url(payload)}`;
+  return `${signingInput}.${sign(null, Buffer.from(signingInput), privateKey).toString('base64url')}`;
+}
+
+export const withToken = (token, apiKey = API_KEY) => ({
+  ...(apiKey ? { 'x-api-key': apiKey } : {}),
+  ...(token ? { authorization: `Bearer ${token}` } : {}),
+});
