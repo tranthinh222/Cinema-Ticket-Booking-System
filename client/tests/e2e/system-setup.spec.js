@@ -34,10 +34,12 @@ async function signIn(page, email, password) {
   await expect(page).toHaveURL(/\/admin(?:\/|$)/);
 }
 
-async function reloadAdmin(page, email, password) {
-  // Access tokens are kept in memory, so a reload requires a new UI sign-in.
+async function reloadAdmin(page) {
+  // The access token lives in memory only; after a reload the HttpOnly refresh
+  // cookie restores the session, so the admin stays signed in.
   await page.reload();
-  await signIn(page, email, password);
+  await expect(page).toHaveURL(/\/admin(?:\/|$)/);
+  await expect(page.getByRole("navigation", { name: "Điều hướng quản trị" })).toBeVisible();
 }
 
 test("admin sets up a cinema and opens a showtime for sale against Core API", async ({ page, request }) => {
@@ -97,7 +99,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await page.getByRole("button", { name: "Áp dụng vào bản nháp" }).click();
       await page.getByRole("button", { name: "Lưu sơ đồ" }).click();
       await expect(page.getByRole("button", { name: "A1 · Ghế đôi", exact: true })).toBeVisible();
-      await reloadAdmin(page, email, password);
+      await reloadAdmin(page);
       await expect(page.getByLabel("Cụm rạp").locator("option:checked")).toHaveText(cinemaName);
       await expect(page.getByLabel("Phòng chiếu").locator("option:checked")).toHaveText(roomName);
       await expect(page.getByRole("button", { name: "A1 · Ghế đôi", exact: true })).toBeVisible();
@@ -119,7 +121,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await priceForm.getByLabel("Giá (VND)").fill("125000");
       await priceForm.getByRole("button", { name: "Lưu", exact: true }).click();
       await expect(priceForm).toBeHidden();
-      await reloadAdmin(page, email, password);
+      await reloadAdmin(page);
       await page.getByLabel("Phạm vi").selectOption({ label: cinemaName });
       const price = page.getByRole("list", { name: "Các mức giá" }).getByRole("listitem").filter({ hasText: cinemaName });
       await expect(price).toContainText("2D · Ghế đôi · Ngày thường");
@@ -133,7 +135,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await comboForm.getByLabel("Giá (VND)").fill("79000");
       await comboForm.getByRole("button", { name: "Lưu", exact: true }).click();
       await expect(comboForm).toBeHidden();
-      await reloadAdmin(page, email, password);
+      await reloadAdmin(page);
       const combo = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: comboName, exact: true }) });
       await expect(combo).toContainText("Bắp và nước kiểm thử");
       await expect(combo).toContainText(/79\.000\s*₫/);
@@ -160,7 +162,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await page.getByLabel("Thời lượng (phút)").fill("115");
       await page.getByRole("button", { name: "Lưu thay đổi" }).click();
       await expect(table.getByRole("row", { name: new RegExp(updatedTitle) })).toContainText("115 phút");
-      await reloadAdmin(page, email, password);
+      await reloadAdmin(page);
       await expect(table.getByRole("row", { name: new RegExp(updatedTitle) })).toContainText("115 phút");
       expect(await db("movies").where({ title: updatedTitle }).first("duration_minutes"))
         .toEqual({ duration_minutes: 115 });
@@ -201,7 +203,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       });
       await row.getByRole("button", { name: "Mở bán", exact: true }).click();
       await expect(row.getByRole("cell", { name: "Đang mở bán", exact: true })).toBeVisible();
-      await reloadAdmin(page, email, password);
+      await reloadAdmin(page);
       await page.getByLabel("Lọc cụm rạp").selectOption(cinemaId);
       await page.getByLabel("Lọc trạng thái").selectOption("on_sale");
       await expect(row.getByRole("cell", { name: "Đang mở bán", exact: true })).toBeVisible();

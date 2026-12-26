@@ -1,4 +1,13 @@
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
+
+function isEd25519PrivateKey(pem) {
+  try {
+    return createPrivateKey(pem).asymmetricKeyType === 'ed25519';
+  } catch {
+    return false;
+  }
+}
 
 // Access token settings. The secret signs every JWT, so it must come from the
 // environment (never from source code) and be at least 32 bytes long (spec 3.1).
@@ -17,6 +26,15 @@ const notificationEnvSchema = z.object({
     .string({ error: 'NOTIFICATION_API_KEY is required' })
     .min(16, 'NOTIFICATION_API_KEY must be at least 16 characters'),
   CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+  // Ed25519 key (PKCS8 PEM, literal "\n" allowed) that signs service tokens for the
+  // notification service. Optional: without it only the API key is sent.
+  SERVICE_TOKEN_PRIVATE_KEY: z
+    .string()
+    .optional()
+    .transform((value) => value?.replace(/\\n/g, '\n').trim() || undefined)
+    .refine((value) => value === undefined || isEd25519PrivateKey(value), 'SERVICE_TOKEN_PRIVATE_KEY must be an Ed25519 private key in PEM format'),
+  SERVICE_TOKEN_ISSUER: z.string().trim().min(1).default('cinema-api'),
+  NOTIFICATION_SERVICE_TOKEN_AUDIENCE: z.string().trim().min(1).default('cinema-notification'),
 });
 
 // Calls to the payment service (server-to-server transaction creation).
@@ -75,6 +93,13 @@ export function loadNotificationConfig(source = process.env) {
     url: env.NOTIFICATION_SERVICE_URL.replace(/\/+$/, ''),
     apiKey: env.NOTIFICATION_API_KEY,
     clientOrigin: env.CLIENT_ORIGIN.replace(/\/+$/, ''),
+    serviceToken: env.SERVICE_TOKEN_PRIVATE_KEY
+      ? Object.freeze({
+        privateKeyPem: env.SERVICE_TOKEN_PRIVATE_KEY,
+        issuer: env.SERVICE_TOKEN_ISSUER,
+        audience: env.NOTIFICATION_SERVICE_TOKEN_AUDIENCE,
+      })
+      : null,
   });
 }
 

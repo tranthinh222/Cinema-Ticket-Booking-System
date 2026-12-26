@@ -22,6 +22,25 @@ const envSchema = z.object({
     .string()
     .min(16, 'NOTIFICATION_API_KEY must be at least 16 characters')
     .transform((value) => value.split(',').map((key) => key.trim()).filter(Boolean)),
+
+  // Ed25519 service tokens (spec 3.1). When public keys are set, callers must send a
+  // valid token in addition to the API key. PEMs may use literal "\n" for line breaks
+  // and are comma-separated so a signing key can be rotated without downtime.
+  SERVICE_TOKEN_PUBLIC_KEYS: z
+    .string()
+    .optional()
+    .transform((value) => (value ?? '')
+      .replace(/\\n/g, '\n')
+      .split(',')
+      .map((pem) => pem.trim())
+      .filter(Boolean)),
+  SERVICE_TOKEN_AUDIENCE: z.string().trim().min(1).default('cinema-notification'),
+  // Comma-separated `iss` values allowed to call this service.
+  SERVICE_TOKEN_ISSUERS: z
+    .string()
+    .default('cinema-api')
+    .transform((value) => value.split(',').map((issuer) => issuer.trim()).filter(Boolean))
+    .pipe(z.array(z.string()).min(1, 'SERVICE_TOKEN_ISSUERS needs at least one issuer')),
 });
 
 export function loadEnv(source = process.env) {
