@@ -32,6 +32,14 @@ const STATUS_CONFIG = {
     badgeClass: "border-destructive/40 bg-destructive/10 text-destructive",
     iconClass: "text-destructive",
   },
+  expired: {
+    title: "Giao dịch đã hết hạn",
+    description:
+      "Thời gian giữ ghế và thanh toán đã hết. Các ghế đã được trả lại trạng thái trống, bạn có thể chọn lại suất chiếu và đặt lại vé.",
+    Icon: Clock,
+    badgeClass: "border-destructive/40 bg-destructive/10 text-destructive",
+    iconClass: "text-destructive",
+  },
   pending: {
     title: "Đang xử lý kết quả thanh toán",
     description:
@@ -47,7 +55,7 @@ export function Component() {
   const savedSummary = readLastBookingSummary();
 
   const rawStatus = (searchParams.get("status") || "").trim().toLowerCase();
-  const statusKey = rawStatus === "succeeded" || rawStatus === "failed" ? rawStatus : "pending";
+  const statusKey = Object.hasOwn(STATUS_CONFIG, rawStatus) ? rawStatus : "pending";
   const meta = STATUS_CONFIG[statusKey];
   const StatusIcon = meta.Icon;
 

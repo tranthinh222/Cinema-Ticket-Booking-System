@@ -45,6 +45,14 @@ const completePaymentSchema = z.object({
   outcome: z.enum(['succeeded', 'failed']),
 });
 
+const expiresAtSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && !Number.isNaN(Date.parse(value)),
+    'expiresAt must be a valid ISO-8601 datetime with timezone',
+  );
+
 function createCheckoutToken(transaction, secret) {
   return crypto
     .createHmac('sha256', String(secret))
@@ -94,6 +102,21 @@ function buildReturnUrlWithStatus(transaction) {
   return redirectTarget.toString();
 }
 
+function isLocallyExpired(transaction, expiryMinutes) {
+  if (!transaction || transaction.status !== 'pending') {
+    return false;
+  }
+  if (transaction.expires_at) {
+    const expiresAtMs = Date.parse(transaction.expires_at);
+    return Number.isFinite(expiresAtMs) && expiresAtMs <= Date.now();
+  }
+  if (transaction.created_at) {
+    const createdAtMs = Date.parse(transaction.created_at);
+    return Number.isFinite(createdAtMs) && createdAtMs + expiryMinutes * 60_000 <= Date.now();
+  }
+  return false;
+}
+
 const STATUS_STYLES = {
   pending: { bg: '#fef3c7', fg: '#92400e', border: '#fcd34d' },
   succeeded: { bg: '#dcfce7', fg: '#166534', border: '#86efac' },
@@ -132,9 +155,13 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
     } catch {
       returnLink = '';
     }
+    const resultText =
+      transaction.status === 'expired'
+        ? 'Giao dịch đã hết hạn thanh toán. Ghế đã được giải phóng.'
+        : `Giao dịch đã hoàn tất với trạng thái: <strong>${safeStatusLabel}</strong>.`;
     actions = `
       <div class="${resultClass}">
-        <p class="result-text">Giao dịch đã hoàn tất với trạng thái: <strong>${safeStatusLabel}</strong>.</p>
+        <p class="result-text">${resultText}</p>
         ${returnLink ? `<div class="actions">${returnLink}</div>` : ''}
       </div>`;
   }
@@ -441,6 +468,7 @@ export function createPaymentsRouter({
   webhookMaxTotalAttempts = 8,
   webhookRetryDelaysMs,
   webhookBaseNextRetryDelayMs,
+  paymentExpiryMinutes = 10,
   fetchFn,
 }) {
   const router = Router();
@@ -451,6 +479,7 @@ export function createPaymentsRouter({
     amount: z.number().int().positive().max(PG_INT4_MAX),
     idempotencyKey: z.string().trim().min(4).max(128),
     returnUrl: safeHttpUrl,
+    expiresAt: expiresAtSchema.optional(),
   });
 
   function requireStore(res) {
@@ -570,6 +599,23 @@ export function createPaymentsRouter({
     }
   });
 
+  async function resolveExpiredIfPending(transaction) {
+    if (!transaction || transaction.status !== 'pending') {
+      return transaction;
+    }
+    if (typeof store.expireTransactionIfDue === 'function') {
+      return (
+        (await store.expireTransactionIfDue(transaction.id, {
+          expiryMinutes: paymentExpiryMinutes,
+        })) ?? transaction
+      );
+    }
+    if (isLocallyExpired(transaction, paymentExpiryMinutes)) {
+      return { ...transaction, status: 'expired' };
+    }
+    return transaction;
+  }
+
   router.get('/:id', async (req, res, next) => {
     const wantsHtml = req.accepts(['json', 'html']) === 'html';
     if (!wantsHtml) {
@@ -588,7 +634,8 @@ export function createPaymentsRouter({
               },
             });
           }
-          return res.status(200).json({ transaction });
+          const resolvedTransaction = await resolveExpiredIfPending(transaction);
+          return res.status(200).json({ transaction: resolvedTransaction });
         } catch (error) {
           return next(error);
         }
@@ -619,8 +666,10 @@ export function createPaymentsRouter({
         });
       }
 
-      const token = checkoutTokenSecret ? createCheckoutToken(transaction, checkoutTokenSecret) : null;
-      return res.status(200).type('html').send(renderMockCheckoutHtml(transaction, { token }));
+      const resolvedTransaction = await resolveExpiredIfPending(transaction);
+
+      const token = checkoutTokenSecret ? createCheckoutToken(resolvedTransaction, checkoutTokenSecret) : null;
+      return res.status(200).type('html').send(renderMockCheckoutHtml(resolvedTransaction, { token }));
     } catch (error) {
       return next(error);
     }
@@ -657,10 +706,15 @@ export function createPaymentsRouter({
         });
       }
 
-      const result = await store.recordPaymentOutcome({
-        transactionId,
-        outcome: parsed.data.outcome,
-      });
+      const isFormRequest = req.is('application/x-www-form-urlencoded');
+      const result =
+        typeof store.expireTransactionIfDue !== 'function' && isLocallyExpired(existingTransaction, paymentExpiryMinutes)
+          ? { transaction: { ...existingTransaction, status: 'expired' }, conflict: true, expired: true }
+          : await store.recordPaymentOutcome({
+              transactionId,
+              outcome: parsed.data.outcome,
+              expiryMinutes: paymentExpiryMinutes,
+            });
 
       if (!result) {
         return res.status(404).json({
@@ -671,9 +725,12 @@ export function createPaymentsRouter({
         });
       }
 
-      const isFormRequest = req.is('application/x-www-form-urlencoded');
       if (result.conflict) {
+        const isExpiredConflict = Boolean(result.expired || result.transaction.status === 'expired');
         if (isFormRequest) {
+          if (isExpiredConflict) {
+            return res.redirect(303, buildReturnUrlWithStatus(result.transaction));
+          }
           const fallbackUrl = providedToken
             ? `/payments/${transactionId}?token=${encodeURIComponent(String(providedToken))}`
             : `/payments/${transactionId}`;
@@ -681,8 +738,10 @@ export function createPaymentsRouter({
         }
         return res.status(409).json({
           error: {
-            code: 'TRANSACTION_ALREADY_FINALIZED',
-            message: `Transaction is already ${result.transaction.status}`,
+            code: isExpiredConflict ? 'TRANSACTION_EXPIRED' : 'TRANSACTION_ALREADY_FINALIZED',
+            message: isExpiredConflict
+              ? 'Payment transaction has expired'
+              : `Transaction is already ${result.transaction.status}`,
           },
         });
       }

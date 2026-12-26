@@ -123,6 +123,63 @@ test('createDefaultHoldAdapter returns normalized hold and seat contract', async
   });
 });
 
+test('createDefaultHoldAdapter forwards expiresAt when present on seat_holds row', async () => {
+  const adapter = createDefaultHoldAdapter();
+  const expiresAt = new Date('2026-12-26T10:10:00.000Z');
+  const result = await adapter.verifyAndLockHold(
+    makeTrx({
+      hold: {
+        id: 8,
+        showtime_id: 12,
+        user_id: null,
+        token_hash: sha256('guest-tok'),
+        expires_at: expiresAt,
+        is_active: true,
+      },
+      seats: [{ seat_id: 10, seat_type: 'standard', row_label: 'A', column_number: 1, span: 1 }],
+    }),
+    { holdId: 8, holdToken: 'guest-tok', userId: null },
+  );
+
+  assert.equal(result.expiresAt, expiresAt);
+});
+
+test('createPaymentClient forwards expiresAt when provided and omits it when absent', async () => {
+  const bodies = [];
+  const client = createPaymentClient({
+    config: { url: 'http://payment.local', apiKey: 'key' },
+    request: async (_url, init) => {
+      bodies.push(JSON.parse(init.body));
+      return {
+        ok: true,
+        async json() {
+          return {
+            transaction: { id: bodies.length, status: 'pending', amount: 95000 },
+            checkoutUrl: `http://payment.local/payments/${bodies.length}`,
+          };
+        },
+      };
+    },
+  });
+
+  await client.createPayment({
+    bookingId: 1,
+    amount: 95000,
+    idempotencyKey: 'booking-1',
+    returnUrl: 'http://localhost:5173/booking/result?code=AAA',
+    expiresAt: '2026-12-26T10:10:00.000Z',
+  });
+  await client.createPayment({
+    bookingId: 2,
+    amount: 95000,
+    idempotencyKey: 'booking-2',
+    returnUrl: 'http://localhost:5173/booking/result?code=BBB',
+  });
+
+  assert.equal(bodies[0].expiresAt, '2026-12-26T10:10:00.000Z');
+  assert.equal(Object.hasOwn(bodies[1], 'expiresAt'), false);
+});
+
 test('createPaymentClient handles invalid config, invalid JSON, and malformed payload', async () => {
   const unconfigured = createPaymentClient();
   await assert.rejects(

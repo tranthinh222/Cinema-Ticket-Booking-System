@@ -4,11 +4,12 @@ import { createApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { createDb } from './db/knex.js';
 import { createPaymentStore } from './repositories/paymentStore.js';
+import { createPaymentExpirationWorker } from './services/paymentExpirationWorker.js';
 import { createWebhookRetryWorker } from './services/webhookRetryWorker.js';
 
 const env = loadEnv();
 const db = createDb();
-const store = createPaymentStore(db);
+const store = createPaymentStore(db, { defaultExpiryMinutes: env.PAYMENT_EXPIRY_MINUTES });
 const logger = pino({
   level: env.LOG_LEVEL,
   base: { service: 'payment' },
@@ -17,6 +18,7 @@ const logger = pino({
 const app = createApp({
   db,
   store,
+  paymentExpiryMinutes: env.PAYMENT_EXPIRY_MINUTES,
   webhookUrl: env.API_WEBHOOK_URL,
   webhookSecret: env.WEBHOOK_HMAC_SECRET,
   internalApiKeyHash: env.INTERNAL_API_KEY_HASH,
@@ -37,8 +39,20 @@ const webhookRetryWorker = createWebhookRetryWorker({
   logger,
 });
 
+const paymentExpirationWorker = createPaymentExpirationWorker({
+  store,
+  intervalMs: env.PAYMENT_EXPIRY_INTERVAL_MS,
+  limit: env.PAYMENT_EXPIRY_BATCH_SIZE,
+  expiryMinutes: env.PAYMENT_EXPIRY_MINUTES,
+  logger,
+});
+
 if (env.WEBHOOK_HMAC_SECRET && env.WEBHOOK_RETRY_INTERVAL_MS > 0) {
   webhookRetryWorker.start();
+}
+
+if (env.PAYMENT_EXPIRY_INTERVAL_MS > 0) {
+  paymentExpirationWorker.start();
 }
 
 const server = app.listen(env.PORT, () => {
@@ -63,8 +77,10 @@ async function shutdown(signal) {
   try {
     await Promise.all([
       webhookRetryWorker.stop(),
+      paymentExpirationWorker.stop(),
       new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
+        server.closeIdleConnections?.();
       }),
     ]);
     await db.destroy();

@@ -33,6 +33,7 @@ export function createDefaultHoldAdapter() {
           'showtime_id',
           'user_id',
           'token_hash',
+          'expires_at',
           trx.raw('(released_at IS NULL AND expires_at > now()) AS is_active'),
         );
 
@@ -65,6 +66,7 @@ export function createDefaultHoldAdapter() {
         holdId: hold.id,
         showtimeId: hold.showtime_id,
         userId: hold.user_id,
+        ...(hold.expires_at !== undefined ? { expiresAt: hold.expires_at } : {}),
         seats: seats.map((seat) => ({
           seatId: seat.seat_id,
           seatType: seat.seat_type,

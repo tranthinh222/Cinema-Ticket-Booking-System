@@ -61,6 +61,12 @@ const httpEnvSchema = z.object({
   CORS_ORIGINS: z.string().optional(),
 });
 
+// Background job settings for expiring overdue pending bookings and releasing held seats.
+const bookingExpiryEnvSchema = z.object({
+  BOOKING_EXPIRY_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
+  BOOKING_EXPIRY_BATCH_SIZE: z.coerce.number().int().min(1).max(200).default(50),
+});
+
 function parseEnv(schema, source) {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -127,11 +133,20 @@ export function loadHttpConfig(source = process.env) {
   return Object.freeze({ allowedOrigins: Object.freeze([...new Set(allowedOrigins)]) });
 }
 
+export function loadBookingExpiryConfig(source = process.env) {
+  const env = parseEnv(bookingExpiryEnvSchema, source);
+  return Object.freeze({
+    intervalMs: env.BOOKING_EXPIRY_INTERVAL_MS,
+    batchSize: env.BOOKING_EXPIRY_BATCH_SIZE,
+  });
+}
+
 let cached;
 let cachedNotification;
 let cachedPayment;
 let cachedWebhook;
 let cachedHttp;
+let cachedBookingExpiry;
 
 // Read lazily so that importing the app (tests, OpenAPI generation) does not
 // require secrets; server.js calls it at startup to fail fast instead.
@@ -158,4 +173,9 @@ export function getWebhookConfig() {
 export function getHttpConfig() {
   cachedHttp ??= loadHttpConfig();
   return cachedHttp;
+}
+
+export function getBookingExpiryConfig() {
+  cachedBookingExpiry ??= loadBookingExpiryConfig();
+  return cachedBookingExpiry;
 }

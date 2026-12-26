@@ -2,6 +2,17 @@ function buildEventId(transactionId, eventType) {
   return `evt-txn-${transactionId}-${eventType}`;
 }
 
+const EXPIRED_CONDITION_SQL =
+  '((expires_at IS NOT NULL AND expires_at <= now()) OR (expires_at IS NULL AND created_at <= now() - make_interval(mins => ?)))';
+
+function stripExpiryFlag(row) {
+  if (!row || !Object.hasOwn(row, 'is_expired')) {
+    return row;
+  }
+  const { is_expired: _ignored, ...rest } = row;
+  return rest;
+}
+
 function buildWebhookPayload(transaction, eventId, eventType) {
   return {
     event_id: eventId,
@@ -36,9 +47,10 @@ async function createOrGetDelivery(trx, { transaction, eventId, eventType }) {
  * Knex-backed repository for cinema_payment ERD tables:
  * payment_transactions and webhook_deliveries.
  */
-export function createPaymentStore(db) {
+export function createPaymentStore(db, { defaultExpiryMinutes = 10 } = {}) {
   return {
-    async createTransaction({ bookingId, amount, idempotencyKey, returnUrl }) {
+    async createTransaction({ bookingId, amount, idempotencyKey, returnUrl, expiresAt = null }) {
+      const resolvedExpiresAt = expiresAt ? new Date(expiresAt) : null;
       return db.transaction(async (trx) => {
         const [inserted] = await trx('payment_transactions')
           .insert({
@@ -47,6 +59,8 @@ export function createPaymentStore(db) {
             status: 'pending',
             idempotency_key: idempotencyKey,
             return_url: returnUrl,
+            expires_at:
+              resolvedExpiresAt ?? trx.raw('now() + make_interval(mins => ?)', [defaultExpiryMinutes]),
           })
           .onConflict('idempotency_key')
           .ignore()
@@ -70,14 +84,56 @@ export function createPaymentStore(db) {
       return db('payment_transactions').where({ id }).first();
     },
 
-    async recordPaymentOutcome({ transactionId, outcome }) {
+    async expireTransactionIfDue(transactionId, { expiryMinutes = defaultExpiryMinutes } = {}) {
+      const result = await db.raw(
+        `UPDATE payment_transactions
+         SET status = 'expired', updated_at = now()
+         WHERE id = ?
+           AND status = 'pending'
+           AND ${EXPIRED_CONDITION_SQL}
+         RETURNING *`,
+        [transactionId, expiryMinutes],
+      );
+      if (result.rows?.[0]) {
+        return result.rows[0];
+      }
+      return db('payment_transactions').where({ id: transactionId }).first();
+    },
+
+    async expirePendingTransactions({ limit = 50, expiryMinutes = defaultExpiryMinutes } = {}) {
+      const result = await db.raw(
+        `WITH due AS (
+           SELECT id
+           FROM payment_transactions
+           WHERE status = 'pending'
+             AND ${EXPIRED_CONDITION_SQL}
+           ORDER BY COALESCE(expires_at, created_at) ASC, id ASC
+           LIMIT ?
+           FOR UPDATE SKIP LOCKED
+         )
+         UPDATE payment_transactions pt
+         SET status = 'expired', updated_at = now()
+         FROM due
+         WHERE pt.id = due.id
+         RETURNING pt.*`,
+        [expiryMinutes, limit],
+      );
+      return result.rows ?? [];
+    },
+
+    async recordPaymentOutcome({ transactionId, outcome, expiryMinutes = defaultExpiryMinutes }) {
       const eventType = outcome === 'succeeded' ? 'payment.succeeded' : 'payment.failed';
 
       return db.transaction(async (trx) => {
-        const transaction = await trx('payment_transactions').where({ id: transactionId }).forUpdate().first();
-        if (!transaction) {
+        const row = await trx('payment_transactions')
+          .where({ id: transactionId })
+          .forUpdate()
+          .first('*', trx.raw(`${EXPIRED_CONDITION_SQL} AS is_expired`, [expiryMinutes]));
+        if (!row) {
           return null;
         }
+        const isExpired = Boolean(row.is_expired);
+        const transaction = stripExpiryFlag(row);
 
         const eventId = buildEventId(transaction.id, eventType);
         if (transaction.status === outcome) {
@@ -85,8 +141,23 @@ export function createPaymentStore(db) {
           return { transaction, delivery: existingDelivery ?? null, alreadyProcessed: true };
         }
 
+        if (transaction.status === 'expired') {
+          return { transaction, conflict: true, expired: true };
+        }
+
         if (transaction.status !== 'pending') {
           return { transaction, conflict: true };
+        }
+
+        if (isExpired) {
+          const [expiredRow] = await trx('payment_transactions')
+            .where({ id: transaction.id })
+            .update({
+              status: 'expired',
+              updated_at: trx.fn.now(),
+            })
+            .returning('*');
+          return { transaction: expiredRow, conflict: true, expired: true };
         }
 
         const [updated] = await trx('payment_transactions')
