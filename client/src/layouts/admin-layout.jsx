@@ -42,7 +42,9 @@ function AdminLayout() {
 	}
 
 	return (
-		<div className="min-h-svh" onKeyDown={handleEscape}>
+		<div className="theme-admin relative isolate min-h-svh bg-[#f6f4fc]" onKeyDown={handleEscape}>
+			{/* Soft colour wash behind the admin pages. */}
+			<div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(45%_35%_at_85%_0%,rgb(255_159_90/0.14),transparent),radial-gradient(40%_40%_at_20%_10%,rgb(139_92_246/0.14),transparent)]" />
 			<a
 				href="#admin-main"
 				className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-30 focus:rounded-md focus:bg-card focus:p-3"

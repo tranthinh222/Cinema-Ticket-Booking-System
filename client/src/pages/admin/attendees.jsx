@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardCheck, UsersRound } from "lucide-react";
+import { Building2, CalendarDays, CircleCheck, Clapperboard, ClipboardCheck, Clock3, Film, Search, Ticket, UsersRound } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
@@ -8,6 +8,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { api } from "@/lib/api-client";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { sessionRequest, useSession } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 const seatTypeLabels = {
   standard: "Thường",
@@ -23,7 +24,20 @@ const statusLabels = {
   cancelled: "Đã hủy",
 };
 
-const fieldClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm";
+const fieldClass = "h-11 w-full rounded-lg border border-input bg-background px-3 text-sm";
+const labelRow = "flex items-center gap-1.5 [&_svg]:size-4 [&_svg]:text-violet-600";
+const QUICK_DAYS = 6;
+
+// Today and the next days in Vietnam as YYYY-MM-DD.
+function upcomingDays(count) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
+  const start = new Date(`${today}T00:00:00Z`);
+  return Array.from({ length: count }, (_, offset) => {
+    const day = new Date(start);
+    day.setUTCDate(start.getUTCDate() + offset);
+    return day.toISOString().slice(0, 10);
+  });
+}
 
 // "2026-12-27" -> the Vietnam calendar day as an ISO range for the showtimes API.
 function vietnamDayRange(date) {
@@ -75,10 +89,12 @@ export function Component() {
   });
 
   const loadedShowtimes = useMemo(() => showtimesQuery.data?.data ?? [], [showtimesQuery.data]);
-  const movies = useMemo(() => [...new Map(loadedShowtimes.map((item) => [String(item.movie_id), item.movie_title])).entries()]
-    .sort(([, a], [, b]) => a.localeCompare(b, "vi")), [loadedShowtimes]);
-  const showtimes = useMemo(() => (movieFilter
-    ? loadedShowtimes.filter((item) => String(item.movie_id) === movieFilter) : loadedShowtimes), [loadedShowtimes, movieFilter]);
+  const quickDays = useMemo(() => upcomingDays(QUICK_DAYS), []);
+  const showtimes = useMemo(() => {
+    const term = movieFilter.trim().toLocaleLowerCase("vi");
+    return term ? loadedShowtimes.filter((item) => item.movie_title.toLocaleLowerCase("vi").includes(term)) : loadedShowtimes;
+  }, [loadedShowtimes, movieFilter]);
+  const movies = useMemo(() => [...new Set(showtimes.map((item) => item.movie_id))], [showtimes]);
   const showtimeGroups = useMemo(() => {
     const groups = new Map();
     for (const item of showtimes) groups.set(item.movie_title, [...(groups.get(item.movie_title) ?? []), item]);
@@ -108,6 +124,11 @@ export function Component() {
     );
   }, [attendeesQuery.data, search]);
 
+  function changeDate(day) {
+    setDateFilter(day);
+    setSelectedId("");
+  }
+
   function handleShowtimeChange(nextId) {
     setSelectedId(nextId);
     const next = new URLSearchParams();
@@ -120,7 +141,7 @@ export function Component() {
 
   return (
     <section className="mt-4 space-y-5">
-      <title>Danh sách khán giả | Quản trị Cinema</title>
+      <title>Danh sách khán giả | StarReel Quản trị</title>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Danh sách khán giả</h1>
@@ -137,75 +158,112 @@ export function Component() {
         </Button>
       </div>
 
-      <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
-        {isAdmin && (
-          <label className="grid gap-1 text-sm font-medium">
-            Cụm rạp
-            <select
-              className={fieldClass}
-              value={cinemaFilter}
-              onChange={(event) => {
-                setCinemaFilter(event.target.value);
-                setMovieFilter("");
-                setSelectedId("");
-              }}
-            >
-              <option value="">Tất cả cụm rạp</option>
-              {cinemasQuery.data?.data?.map((cinema) => (
-                <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div className="flex items-center gap-2 border-b bg-gradient-to-r from-cyan-50 to-violet-50 px-4 py-3">
+          <span aria-hidden="true" className="grid size-8 place-items-center rounded-lg bg-cyan-100 text-cyan-800"><CalendarDays className="size-4" /></span>
+          <h2 className="text-sm font-semibold">Chọn suất chiếu</h2>
+          <span className="ml-auto text-xs text-muted-foreground">{showtimes.length} suất · {movies.length} phim</span>
+        </div>
+        <div className="grid gap-4 p-4">
+          <div className="flex flex-wrap items-end gap-3">
+            {isAdmin && (
+              <label className="grid min-w-52 flex-1 gap-1 text-sm font-medium">
+                <span className={labelRow}><Building2 aria-hidden="true" />Cụm rạp</span>
+                <select
+                  className={fieldClass}
+                  value={cinemaFilter}
+                  onChange={(event) => {
+                    setCinemaFilter(event.target.value);
+                    setSelectedId("");
+                  }}
+                >
+                  <option value="">Tất cả cụm rạp</option>
+                  {cinemasQuery.data?.data?.map((cinema) => (
+                    <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="grid min-w-44 gap-1 text-sm font-medium">
+              <span className={labelRow}><CalendarDays aria-hidden="true" />Ngày chiếu</span>
+              <DateInput className={fieldClass} value={dateFilter} onChange={(event) => changeDate(event.target.value)} />
+            </label>
+            <div role="group" aria-label="Chọn nhanh một ngày" className="flex flex-wrap gap-1.5">
+              {[["", "Mọi ngày"], ...quickDays.map((day, index) => [day, index === 0 ? "Hôm nay" : `${day.slice(8, 10)}/${day.slice(5, 7)}`])].map(([day, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  aria-pressed={dateFilter === day}
+                  onClick={() => changeDate(day)}
+                  className={cn(
+                    "min-h-11 cursor-pointer rounded-full px-3.5 text-sm font-medium ring-1 transition-colors",
+                    dateFilter === day
+                      ? "bg-gradient-to-r from-[#5940b5] to-[#9b3fbf] text-white ring-transparent"
+                      : "bg-white text-slate-700 ring-slate-200 hover:bg-violet-50",
+                  )}
+                >
+                  {label}
+                </button>
               ))}
-            </select>
-          </label>
-        )}
+            </div>
+          </div>
 
-        <label className="grid gap-1 text-sm font-medium">
-          Ngày chiếu
-          <DateInput
-            className={fieldClass}
-            value={dateFilter}
-            onChange={(event) => {
-              setDateFilter(event.target.value);
-              setMovieFilter("");
-              setSelectedId("");
-            }}
-          />
-        </label>
+          <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)]">
+            {/* Text filter instead of a long dropdown; the label avoids "Phim" and "Suất chiếu" on purpose. */}
+            <label className="grid gap-1 text-sm font-medium">
+              <span className={labelRow}><Film aria-hidden="true" />Lọc theo tên</span>
+              <input
+                type="search"
+                className={fieldClass}
+                value={movieFilter}
+                placeholder="Nhập tên để thu hẹp danh sách bên cạnh"
+                onChange={(event) => {
+                  setMovieFilter(event.target.value);
+                  setSelectedId("");
+                }}
+              />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              <span className={labelRow}><Clapperboard aria-hidden="true" />Suất chiếu</span>
+              <select
+                className={fieldClass}
+                value={activeShowtimeId}
+                disabled={showtimes.length === 0}
+                onChange={(event) => handleShowtimeChange(event.target.value)}
+              >
+                {showtimes.length === 0 && <option value="">Không có suất chiếu</option>}
+                {showtimeGroups.map(([title, items]) => (
+                  <optgroup key={title} label={title}>
+                    {items.map((item) => <option key={item.id} value={item.id}>{showtimeOption(item)}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
 
-        <label className="grid gap-1 text-sm font-medium">
-          Phim
-          <select
-            className={fieldClass}
-            value={movieFilter}
-            disabled={movies.length === 0}
-            onChange={(event) => {
-              setMovieFilter(event.target.value);
-              setSelectedId("");
-            }}
-          >
-            <option value="">Tất cả phim ({movies.length})</option>
-            {movies.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-          </select>
-        </label>
+      {selectedShowtime && (
+        <div className="grid gap-3 sm:grid-cols-3">
+          {[
+            ["Tổng vé hợp lệ", summary.total, Ticket, "bg-violet-100 text-violet-700", "text-foreground"],
+            ["Đã soát vé", summary.checked_in, CircleCheck, "bg-emerald-100 text-emerald-700", "text-emerald-700"],
+            ["Chưa soát vé", summary.not_checked_in, Clock3, "bg-amber-100 text-amber-800", "text-amber-700"],
+          ].map(([label, value, Icon, tone, color]) => (
+            <div key={label} className="flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-sm">
+              <span aria-hidden="true" className={cn("grid size-11 shrink-0 place-items-center rounded-xl", tone)}><Icon className="size-5" /></span>
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">{label}</p>
+                <p className={cn("text-2xl font-bold tabular-nums", color)}>{value}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
-        <label className={`grid gap-1 text-sm font-medium ${isAdmin ? "" : "lg:col-span-2"}`}>
-          Suất chiếu
-          <select
-            className={fieldClass}
-            value={activeShowtimeId}
-            disabled={showtimes.length === 0}
-            onChange={(event) => handleShowtimeChange(event.target.value)}
-          >
-            {showtimes.length === 0 && <option value="">Không có suất chiếu</option>}
-            {showtimeGroups.map(([title, items]) => (
-              <optgroup key={title} label={title}>
-                {items.map((item) => <option key={item.id} value={item.id}>{showtimeOption(item)}</option>)}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-
-        <label className="grid gap-1 text-sm font-medium sm:col-span-2 lg:col-span-4">
-          Tìm nhanh
+      {activeShowtimeId && (
+        <label className="grid max-w-md gap-1 text-sm font-medium">
+          <span className={labelRow}><Search aria-hidden="true" />Tìm nhanh</span>
           <input
             type="search"
             className={fieldClass}
@@ -214,23 +272,6 @@ export function Component() {
             placeholder="Mã đặt chỗ, tên, SĐT, ghế..."
           />
         </label>
-      </div>
-
-      {selectedShowtime && (
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl border bg-card p-4">
-            <p className="text-xs font-medium text-muted-foreground">Tổng vé hợp lệ</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums">{summary.total}</p>
-          </div>
-          <div className="rounded-xl border bg-card p-4">
-            <p className="text-xs font-medium text-muted-foreground">Đã soát vé</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{summary.checked_in}</p>
-          </div>
-          <div className="rounded-xl border bg-card p-4">
-            <p className="text-xs font-medium text-muted-foreground">Chưa soát vé</p>
-            <p className="mt-1 text-2xl font-bold tabular-nums text-amber-700 dark:text-amber-400">{summary.not_checked_in}</p>
-          </div>
-        </div>
       )}
 
       {showtimesQuery.isPending || (activeShowtimeId && attendeesQuery.isPending) ? (
@@ -265,10 +306,10 @@ export function Component() {
           </EmptyHeader>
         </Empty>
       ) : (
-        <div role="region" aria-label="Bảng danh sách khán giả" tabIndex={0} className="overflow-x-auto rounded-xl border bg-card">
+        <div role="region" aria-label="Bảng danh sách khán giả" tabIndex={0} className="overflow-x-auto rounded-2xl border bg-card shadow-sm">
           <table className="w-full min-w-[52rem] text-left text-sm">
             <caption className="sr-only">Danh sách khán giả theo suất chiếu</caption>
-            <thead className="border-b bg-muted/50">
+            <thead className="border-b">
               <tr>
                 {["Ghế", "Mã đặt chỗ", "Khách hàng", "Số điện thoại", "Trạng thái", "Thời gian / Nhân viên soát"].map((label) => (
                   <th key={label} scope="col" className="px-4 py-3 font-semibold">{label}</th>

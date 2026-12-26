@@ -168,7 +168,7 @@ test("admin sửa phim trên trang riêng và giữ bộ lọc khi quay lại", 
   await expect(page.getByLabel(/Mã phim/)).toHaveValue(movie.slug);
   await page.getByLabel("Trạng thái").selectOption("coming_soon");
   await expect(page.getByText(/Ngày khởi chiếu đã qua/)).toBeVisible();
-  await expect.poll(() => page.title()).toBe("Sửa phim | Quản trị Cinema");
+  await expect.poll(() => page.title()).toBe("Sửa phim | StarReel Quản trị");
   for (const width of [360, 768, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

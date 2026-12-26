@@ -23,7 +23,7 @@ test("price filters use API dimensions and reset the current page", async ({ pag
 	await page.getByRole("button", { name: "Sau", exact: true }).click();
 	await expect(page.getByText("Trang 2 / 2")).toBeVisible();
 	await page.getByLabel("Phạm vi").selectOption("7");
-	await expect(page.getByRole("heading", { name: "Rạp Sao Mai" })).toBeVisible();
+	await expect(page.getByRole("rowheader", { name: "Rạp Sao Mai" })).toBeVisible();
 	await page.getByLabel("Loại ghế").selectOption("vip");
 	await expect.poll(() => queries.at(-1)).toMatchObject({ page: "1", cinema_id: "7", seat_type: "vip" });
 	await expect(page.getByRole("button", { name: /^Xóa mức giá/ })).toBeEnabled();

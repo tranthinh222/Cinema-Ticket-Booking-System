@@ -58,7 +58,7 @@ export function Component() {
 
   return (
     <section className="mt-4 max-w-2xl space-y-5">
-      <title>Soát vé | Quản trị Cinema</title>
+      <title>Soát vé | StarReel Quản trị</title>
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Soát vé (Check-in)</h1>
         <p className="mt-1 text-sm text-muted-foreground">
