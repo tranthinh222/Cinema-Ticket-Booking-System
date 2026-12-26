@@ -23,7 +23,7 @@ export function RequireRole({ children, deniedElement: DeniedElement = "main" })
 
   return (
     <DeniedElement className="mx-auto flex max-w-xl flex-col items-start gap-4 px-5 py-16">
-      <title>Không có quyền truy cập | Cinema</title>
+      <title>Không có quyền truy cập | StarReel</title>
       <h1 className="text-2xl font-bold">Bạn không có quyền truy cập trang này</h1>
       <p className="text-muted-foreground">
         Tài khoản {user.email} không được phép mở trang này.

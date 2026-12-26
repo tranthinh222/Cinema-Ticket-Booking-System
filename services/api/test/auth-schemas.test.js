@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loginBody, publicUserSchema } from '../src/auth/schemas.js';
+import { loginBody, publicUserSchema, registerBody } from '../src/auth/schemas.js';
+import { passwordChangeBody } from '../src/users/schemas.js';
 
 test('login body normalizes the email', () => {
   const parsed = loginBody.parse({ email: '  Admin@Cinema.LOCAL ', password: 'Cinema@123' });
@@ -33,4 +34,14 @@ test('public user schema has no secret fields', () => {
   for (const secret of ['password_hash', 'failed_login_count', 'locked_until', 'disabled_at']) {
     assert.ok(!keys.includes(secret), secret);
   }
+});
+
+test('a new password uses keyboard characters only, while sign-in accepts any password', () => {
+  const account = { email: 'a@b.vn', full_name: 'A' };
+  for (const password of ['mậtkhẩu123', 'Cinema🎬123', 'tab\there12']) {
+    assert.equal(registerBody.safeParse({ ...account, password }).success, false, password);
+    assert.equal(passwordChangeBody.safeParse({ current_password: 'Cinema@123', new_password: password }).success, false, password);
+    assert.equal(loginBody.safeParse({ email: 'a@b.vn', password }).success, true, password);
+  }
+  assert.equal(registerBody.safeParse({ ...account, password: 'Cinema@123 !' }).success, true);
 });

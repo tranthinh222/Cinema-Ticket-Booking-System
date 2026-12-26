@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api-client";
+import { DateInput } from "@/components/ui/date-input";
 
 const FORMAT_OPTIONS = ["2D", "3D", "IMAX"];
 
@@ -131,7 +132,7 @@ export function Component() {
 
   return (
     <section className="flex flex-col gap-6">
-      <title>Lịch chiếu | Cinema</title>
+      <title>Lịch chiếu | StarReel</title>
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Lịch chiếu</h1>
         <p className="text-sm text-muted-foreground">
@@ -157,8 +158,7 @@ export function Component() {
         </label>
         <label className="grid min-w-44 flex-1 gap-1 text-sm font-medium">
           Ngày chiếu
-          <input
-            type="date"
+          <DateInput
             value={selectedDate}
             onChange={(event) => applyFilter(selectedCinema, event.target.value, selectedFormat)}
             className="h-11 rounded-lg border border-input bg-background px-3 text-sm"

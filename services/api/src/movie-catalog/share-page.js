@@ -31,7 +31,7 @@ export function renderMovieSharePage(movie, clientOrigin) {
 	const moviesUrl = new URL("/movies", origin).href;
 	const showtimesUrl = new URL(`/showtimes?movie_id=${encodeURIComponent(movie.id)}`, origin).href;
 	const title = escapeHtml(movie.title);
-	const description = escapeHtml(movie.description || `Xem thông tin phim ${movie.title} tại Cinema.`);
+	const description = escapeHtml(movie.description || `Xem thông tin phim ${movie.title} tại StarReel.`);
 	const poster = safePosterUrl(movie.poster_url);
 	const image = poster ? `<meta property="og:image" content="${escapeHtml(poster)}"><meta name="twitter:card" content="summary_large_image">` : '<meta name="twitter:card" content="summary">';
 	const posterMarkup = poster ? `<img class="poster" src="${escapeHtml(poster)}" alt="Áp phích phim ${title}" width="320" height="480">` : "";
@@ -40,5 +40,5 @@ export function renderMovieSharePage(movie, clientOrigin) {
 	const metadata = [status, movie.age_rating, releaseDate && `Khởi chiếu ${releaseDate}`]
 		.filter(Boolean).map((item) => `<span class="badge">${escapeHtml(item)}</span>`).join("");
 
-	return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | Cinema</title><meta name="description" content="${description}"><meta property="og:type" content="website"><meta property="og:title" content="${title} | Cinema"><meta property="og:description" content="${description}">${image}<style>${styles}</style></head><body><main><nav class="breadcrumbs" aria-label="Đường dẫn"><a class="brand" href="${escapeHtml(homeUrl)}">Cinema</a><span aria-hidden="true">›</span><a href="${escapeHtml(moviesUrl)}">Danh sách phim</a></nav><article class="card">${posterMarkup}<div><p class="eyebrow">Thông tin phim</p><div class="meta">${metadata}</div><h1>${title}</h1><p>${description}</p><div class="actions"><a class="button primary" href="${escapeHtml(showtimesUrl)}">Xem lịch chiếu</a><a class="button secondary" href="${escapeHtml(detailUrl)}">Xem chi tiết phim</a></div></div></article></main></body></html>`;
+	return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} | StarReel</title><meta name="description" content="${description}"><meta property="og:type" content="website"><meta property="og:title" content="${title} | StarReel"><meta property="og:description" content="${description}">${image}<style>${styles}</style></head><body><main><nav class="breadcrumbs" aria-label="Đường dẫn"><a class="brand" href="${escapeHtml(homeUrl)}">StarReel</a><span aria-hidden="true">›</span><a href="${escapeHtml(moviesUrl)}">Danh sách phim</a></nav><article class="card">${posterMarkup}<div><p class="eyebrow">Thông tin phim</p><div class="meta">${metadata}</div><h1>${title}</h1><p>${description}</p><div class="actions"><a class="button primary" href="${escapeHtml(showtimesUrl)}">Xem lịch chiếu</a><a class="button secondary" href="${escapeHtml(detailUrl)}">Xem chi tiết phim</a></div></div></article></main></body></html>`;
 }

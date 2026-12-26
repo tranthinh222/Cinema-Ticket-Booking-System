@@ -15,7 +15,7 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_SECURE: z.stringbool().default(false),
-  MAIL_FROM: z.string().default('Cinema <no-reply@cinema.local>'),
+  MAIL_FROM: z.string().default('StarReel <no-reply@cinema.local>'),
 
   // Comma-separated list so a key can be rotated without downtime (old + new accepted).
   NOTIFICATION_API_KEY: z

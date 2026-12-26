@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { loginPasswordSchema, MIN_PASSWORD_LENGTH, publicUserSchema } from '../auth/schemas.js';
+import { loginPasswordSchema, newPasswordSchema, publicUserSchema } from '../auth/schemas.js';
 import { ROLES } from '../auth/roles.js';
 import { paginationQuerySchema } from '../middlewares/paginate.js';
 
@@ -26,7 +26,7 @@ export const profilePatchBody = z.strictObject({
 
 export const passwordChangeBody = z.strictObject({
   current_password: loginPasswordSchema,
-  new_password: loginPasswordSchema.min(MIN_PASSWORD_LENGTH),
+  new_password: newPasswordSchema,
 }).refine(({ current_password: current, new_password: next }) => current !== next, {
   path: ['new_password'],
   message: 'The new password must differ from the current one',

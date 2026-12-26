@@ -60,7 +60,7 @@ export function Component() {
   ];
 
   return <section className="flex flex-col gap-7">
-    <title>Phim | Cinema</title>
+    <title>Phim | StarReel</title>
     <header className="flex flex-col gap-2"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Khám phá phim</h1><p className="text-muted-foreground">Tìm phim theo tên, thể loại và trạng thái chiếu.</p></header>
     <MovieSearch key={q} initialValue={q} onSearch={(value) => update("q", value)} />
     <fieldset className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4"><legend className="sr-only">Bộ lọc phim</legend>

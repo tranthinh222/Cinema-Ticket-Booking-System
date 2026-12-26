@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
@@ -16,18 +16,38 @@ const statuses = {
 const initialQuery = { code: "", status: "", cinema: "", page: 1, pageSize: 20 };
 const field = "h-11 w-full rounded-lg border border-input bg-background px-3";
 
+const CODE_SEARCH_DELAY_MS = 400;
+
+function readFilters(form) {
+  const data = new FormData(form);
+  return {
+    code: String(data.get("code")).trim(),
+    status: data.get("status"),
+    cinema: data.get("cinema") ?? "",
+  };
+}
+
+// The list follows the filters as they change, like the other admin lists; the
+// button still applies at once (Enter in the code box does the same).
 function BookingFilters({ cinemaQuery, onSubmit }) {
   const statusId = useId();
   const cinemaId = useId();
+  const form = useRef(null);
+  const typing = useRef(0);
+  useEffect(() => () => window.clearTimeout(typing.current), []);
+  function applyNow() {
+    window.clearTimeout(typing.current);
+    onSubmit(readFilters(form.current));
+  }
   return (
-    <form onSubmit={(event) => {
+    <form ref={form} onSubmit={(event) => {
       event.preventDefault();
-      const data = new FormData(event.currentTarget);
-      onSubmit({
-        code: String(data.get("code")).trim(),
-        status: data.get("status"),
-        cinema: data.get("cinema") ?? "",
-      });
+      applyNow();
+    }} onChange={(event) => {
+      if (event.target.name === "code") {
+        window.clearTimeout(typing.current);
+        typing.current = window.setTimeout(applyNow, CODE_SEARCH_DELAY_MS);
+      } else applyNow();
     }}>
       <fieldset className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
@@ -51,7 +71,7 @@ function BookingFilters({ cinemaQuery, onSubmit }) {
           </div>
         )}
         <Button type="submit" className="w-full sm:w-auto">Áp dụng bộ lọc</Button>
-        <Button type="reset" variant="outline" className="w-full sm:w-auto" onClick={() => onSubmit({})}>Xóa bộ lọc</Button>
+        <Button type="reset" variant="outline" className="w-full sm:w-auto" onClick={() => { window.clearTimeout(typing.current); onSubmit({}); }}>Xóa bộ lọc</Button>
         {cinemaQuery?.isPending && <p role="status" className="basis-full text-sm text-muted-foreground">Đang tải danh mục rạp…</p>}
         {cinemaQuery?.isError && (
           <div className="flex basis-full flex-wrap items-center gap-2 text-sm">

@@ -91,7 +91,7 @@ function Profile() {
   const { user } = session;
   return (
     <section className="mx-auto max-w-2xl space-y-6">
-      <title>Hồ sơ cá nhân | Cinema</title>
+      <title>Hồ sơ cá nhân | StarReel</title>
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Hồ sơ cá nhân</h1>
         <p className="text-muted-foreground">Vai trò: {roleLabels[user.role] ?? user.role}</p>

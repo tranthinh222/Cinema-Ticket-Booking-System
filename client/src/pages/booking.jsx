@@ -278,7 +278,7 @@ export function Component({ onRedirectToPayment } = {}) {
 
   return (
     <section className="flex flex-col gap-6">
-      <title>Đặt vé | Cinema</title>
+      <title>Đặt vé | StarReel</title>
       <div>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Đặt vé xem phim</h1>
         <p className="mt-1 text-sm text-muted-foreground">

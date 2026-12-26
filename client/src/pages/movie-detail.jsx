@@ -147,7 +147,7 @@ export function Component() {
 
   return (
     <section className="flex flex-col gap-8">
-      <title>{`${movie.data?.title ?? "Thông tin phim"} | Cinema`}</title>
+      <title>{`${movie.data?.title ?? "Thông tin phim"} | StarReel`}</title>
       <Button asChild variant="link" className="w-fit px-0"><Link to="/movies"><ArrowLeft aria-hidden="true" /> Danh sách phim</Link></Button>
       {content}
     </section>

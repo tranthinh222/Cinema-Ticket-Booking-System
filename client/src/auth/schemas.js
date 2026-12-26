@@ -11,6 +11,9 @@ const email = z
   .pipe(z.email("Email không hợp lệ."));
 const fitsBcrypt = (value) =>
   new TextEncoder().encode(value).length <= MAX_PASSWORD_BYTES;
+// New passwords use keyboard characters only (no accents or emoji), like the API.
+const KEYBOARD_CHARACTERS = /^[\x20-\x7E]*$/;
+const keyboardOnly = "Mật khẩu chỉ gồm chữ không dấu, chữ số và ký tự trên bàn phím (không dấu tiếng Việt, không emoji).";
 
 export const loginSchema = z.object({
   email,
@@ -35,6 +38,7 @@ export const registerSchema = z
     password: z
       .string()
       .min(8, "Mật khẩu cần ít nhất 8 ký tự.")
+      .regex(KEYBOARD_CHARACTERS, keyboardOnly)
       .refine(fitsBcrypt, "Mật khẩu quá dài."),
     confirm_password: z.string().min(1, "Vui lòng nhập lại mật khẩu."),
   })
@@ -49,7 +53,7 @@ export const emailSchema = z.object({ email });
 
 const fullName = z.string().trim().min(1, "Vui lòng nhập họ tên.").max(100, "Họ tên tối đa 100 ký tự.");
 const phone = z.string().trim().regex(/^(0\d{9})?$/, "Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.");
-const newPassword = z.string().min(8, "Mật khẩu cần ít nhất 8 ký tự.").refine(fitsBcrypt, "Mật khẩu quá dài.");
+const newPassword = z.string().min(8, "Mật khẩu cần ít nhất 8 ký tự.").regex(KEYBOARD_CHARACTERS, keyboardOnly).refine(fitsBcrypt, "Mật khẩu quá dài.");
 
 export const profileSchema = z.object({ full_name: fullName, phone });
 

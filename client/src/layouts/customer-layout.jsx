@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Clapperboard, UserRound } from "lucide-react";
+import { ChevronDown, UserRound } from "lucide-react";
+import { BrandMark, BrandName } from "@/components/common/brand-mark";
 import {
   Link,
   NavLink,
@@ -95,13 +96,10 @@ export function CustomerLayout() {
           <Link
             to="/"
             className="inline-flex min-h-11 items-center gap-2 text-xl font-bold tracking-tight"
-            aria-label="Cinema — Trang chủ"
+            aria-label="StarReel — Trang chủ"
           >
-            <Clapperboard
-              aria-hidden="true"
-              className="size-7 text-primary"
-            />
-            <span className="max-[359px]:sr-only">Cinema</span>
+            <BrandMark className="size-8" />
+            <BrandName className="max-[359px]:sr-only" />
           </Link>
           <div className="ml-auto md:order-last"><AccountMenu /></div>
           <nav aria-label="Điều hướng chính" className="-mx-5 flex w-[calc(100%+2.5rem)] gap-1 overflow-x-auto px-5 [scrollbar-width:none] sm:-mx-8 sm:w-[calc(100%+4rem)] sm:px-8 md:mx-0 md:w-auto md:flex-1 md:justify-center md:gap-2 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
@@ -144,7 +142,7 @@ export function CustomerLayout() {
       </main>
       <footer className="border-t bg-black/15">
         <div className="mx-auto grid max-w-6xl gap-6 px-5 py-8 text-sm sm:grid-cols-3 sm:px-8">
-          <div><p className="font-semibold">Cinema</p><p className="mt-2 max-w-xs text-muted-foreground">Đặt vé xem phim trực tuyến: chọn suất, chọn ghế, thanh toán và nhận vé điện tử qua email.</p></div>
+          <div><p className="font-semibold">StarReel</p><p className="mt-2 max-w-xs text-muted-foreground">Đặt vé xem phim trực tuyến: chọn suất, chọn ghế, thanh toán và nhận vé điện tử qua email.</p></div>
           <nav aria-label="Liên kết cuối trang"><p className="font-semibold">Khám phá</p><ul className="mt-2"><li><Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline" to="/movies">Danh sách phim</Link></li><li><Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline" to="/showtimes">Lịch chiếu và đặt vé</Link></li><li><Link className="inline-flex min-h-11 items-center underline-offset-2 hover:underline" to="/guest-bookings">Tra cứu và hủy vé</Link></li></ul></nav>
           <div><p className="font-semibold">Cụm rạp</p>{cinemas.data?.data?.length ? <><ul className="mt-2 space-y-3">{cinemas.data.data.slice(0, 3).map((cinema) => <li key={cinema.id} className="text-muted-foreground"><span className="block font-medium text-foreground">{cinema.name}</span><span className="block">{cinema.address}, {cinema.city}</span>{cinema.phone && <a className="inline-flex min-h-11 items-center underline underline-offset-2" href={`tel:${cinema.phone}`}>{cinema.phone}</a>}</li>)}</ul><Link className="mt-2 inline-flex min-h-11 items-center underline underline-offset-2" to="/showtimes">Xem tất cả cụm rạp</Link></> : <p className="mt-2 text-muted-foreground">Xem cụm rạp trên trang lịch chiếu.</p>}</div>
         </div>

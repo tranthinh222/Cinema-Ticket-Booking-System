@@ -1,8 +1,11 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Empty, EmptyTitle } from "@/components/ui/empty";
+import { Pager } from "@/components/ui/pager";
 import { api } from "@/lib/api-client";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { sessionRequest, useSession } from "@/lib/session";
 
@@ -15,6 +18,7 @@ const statusLabels = {
 };
 
 const fieldClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm";
+const SHOWTIMES_PER_PAGE = 20;
 
 function toIsoFromLocal(value) {
   if (!value) return "";
@@ -43,11 +47,21 @@ export function Component() {
   const [cinemaFilter, setCinemaFilter] = useState(user.role === "manager" ? String(user.cinema_id ?? "") : "");
   const [form, setForm] = useState({ movie_id: "", cinema_id: user.role === "manager" ? String(user.cinema_id ?? "") : "", room_id: "", format: "2D", starts_at: "" });
   const [feedback, setFeedback] = useState({ type: "", message: "" });
+  const [page, setPage] = useState(1);
+  // A long catalogue is narrowed by name before picking from the list.
+  const [movieSearch, setMovieSearch] = useState("");
+  const [pickedMovie, setPickedMovie] = useState(null);
+  const movieTerm = useDebouncedValue(movieSearch.trim());
 
   const moviesQuery = useQuery({
-    queryKey: ["admin", "showtime-movies"],
-    queryFn: ({ signal }) => api("/movies?limit=100", { signal }),
+    queryKey: ["admin", "showtime-movies", movieTerm],
+    queryFn: ({ signal }) => api(`/movies?${new URLSearchParams({ limit: "100", ...(movieTerm && { q: movieTerm }) })}`, { signal }),
+    placeholderData: (previous) => previous,
   });
+  const movieOptions = moviesQuery.data?.data ?? [];
+  // Keep the chosen movie selectable while the search shows other titles.
+  const shownMovies = pickedMovie && !movieOptions.some((movie) => movie.id === pickedMovie.id)
+    ? [pickedMovie, ...movieOptions] : movieOptions;
 
   const cinemasQuery = useQuery({
     queryKey: ["admin", "showtime-cinemas"],
@@ -61,17 +75,19 @@ export function Component() {
   });
 
   const listQueryString = useMemo(() => {
-    const params = new URLSearchParams({ limit: "50" });
+    const params = new URLSearchParams({ limit: String(SHOWTIMES_PER_PAGE), page: String(page) });
     if (statusFilter) params.set("status", statusFilter);
     if (user.role === "manager" && user.cinema_id) params.set("cinema_id", String(user.cinema_id));
     else if (cinemaFilter) params.set("cinema_id", cinemaFilter);
     return params.toString();
-  }, [statusFilter, cinemaFilter, user]);
+  }, [statusFilter, cinemaFilter, user, page]);
 
   const showtimesQuery = useQuery({
     queryKey: ["admin", "showtimes", listQueryString],
     queryFn: ({ signal }) => api(`/showtimes?${listQueryString}`, { signal }),
+    placeholderData: (previous) => previous,
   });
+  const totalPages = Math.max(1, showtimesQuery.data?.pagination?.totalPages ?? 1);
 
   const createMutation = useMutation({
     mutationFn: (payload) => sessionRequest("/showtimes", { method: "POST", body: payload }),
@@ -135,20 +151,39 @@ export function Component() {
         </p>
       )}
 
-      <form onSubmit={handleSubmit} className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-5">
-        <label className="grid gap-1 text-sm font-medium">
-          Phim
-          <select
-            className={fieldClass}
-            value={form.movie_id}
-            onChange={(event) => setForm((prev) => ({ ...prev, movie_id: event.target.value }))}
-          >
-            <option value="">Chọn phim</option>
-            {moviesQuery.data?.data?.map((movie) => (
-              <option key={movie.id} value={movie.id}>{movie.title}</option>
-            ))}
-          </select>
-        </label>
+      <form onSubmit={handleSubmit} className="grid items-start gap-3 rounded-xl border bg-card p-4 md:grid-cols-6">
+        <div className="grid gap-2 md:col-span-2">
+          {/* The label avoids the word "Phim" so the select below keeps a unique name. */}
+          <label className="grid gap-1 text-sm font-medium">
+            Tìm theo tên
+            <input
+              type="search"
+              className={fieldClass}
+              value={movieSearch}
+              placeholder="Nhập tên phim để thu hẹp danh sách"
+              onChange={(event) => setMovieSearch(event.target.value)}
+            />
+          </label>
+          <label className="grid gap-1 text-sm font-medium">
+            Phim
+            <select
+              className={fieldClass}
+              value={form.movie_id}
+              onChange={(event) => {
+                const id = event.target.value;
+                setPickedMovie(shownMovies.find((movie) => String(movie.id) === id) ?? null);
+                setForm((prev) => ({ ...prev, movie_id: id }));
+              }}
+            >
+              <option value="">
+                {moviesQuery.isFetching ? "Đang tìm phim…" : movieTerm ? `Chọn phim (${movieOptions.length} kết quả)` : "Chọn phim"}
+              </option>
+              {shownMovies.map((movie) => (
+                <option key={movie.id} value={movie.id}>{movie.title}</option>
+              ))}
+            </select>
+          </label>
+        </div>
 
         {user.role === "admin" && (
           <label className="grid gap-1 text-sm font-medium">
@@ -198,7 +233,7 @@ export function Component() {
 
         <label className="grid gap-1 text-sm font-medium">
           Giờ bắt đầu
-          <input
+          <DateInput
             type="datetime-local"
             className={fieldClass}
             value={form.starts_at}
@@ -206,7 +241,7 @@ export function Component() {
           />
         </label>
 
-        <div className="flex items-end md:col-span-5">
+        <div className="flex items-end md:col-span-6">
           <Button type="submit" disabled={createMutation.isPending}>
             {createMutation.isPending ? "Đang tạo..." : "Thêm suất chiếu"}
           </Button>
@@ -219,7 +254,7 @@ export function Component() {
           <select
             className={fieldClass}
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
           >
             <option value="">Tất cả</option>
             {Object.entries(statusLabels).map(([value, label]) => (
@@ -233,7 +268,7 @@ export function Component() {
             <select
               className={fieldClass}
               value={cinemaFilter}
-              onChange={(event) => setCinemaFilter(event.target.value)}
+              onChange={(event) => { setCinemaFilter(event.target.value); setPage(1); }}
             >
               <option value="">Tất cả</option>
               {cinemasQuery.data?.data?.map((cinema) => (
@@ -242,6 +277,10 @@ export function Component() {
             </select>
           </label>
         )}
+        <div className="ml-auto">
+          <Pager label="Phân trang suất chiếu" page={page} totalPages={totalPages} total={showtimesQuery.data?.pagination?.total}
+            pending={showtimesQuery.isFetching} onChange={setPage} />
+        </div>
       </div>
 
       {showtimesQuery.isPending ? (

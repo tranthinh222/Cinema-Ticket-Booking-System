@@ -15,7 +15,7 @@ export function Component() {
 
 	return (
 		<>
-			<title>{`${label} | Cinema Quản trị`}</title>
+			<title>{`${label} | StarReel Quản trị`}</title>
 			<h1 className="mt-4 text-3xl font-bold tracking-tight">{label}</h1>
 			<Empty className="mt-5 min-h-60 border bg-card">
 				<EmptyHeader>
@@ -35,7 +35,7 @@ export function Component() {
 export function AdminNotFound() {
 	return (
 		<>
-			<title>Không tìm thấy trang | Cinema Quản trị</title>
+			<title>Không tìm thấy trang | StarReel Quản trị</title>
 			<h1 className="mt-4 text-3xl font-bold tracking-tight">
 				Không tìm thấy trang quản trị
 			</h1>
