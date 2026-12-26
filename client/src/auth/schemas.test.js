@@ -19,8 +19,14 @@ describe("auth schemas", () => {
     expect(errorPaths({ ...valid, [field]: value })).toContain(field);
   });
   it("counts password bytes like bcrypt", () => {
-    const password = "ă".repeat(37);
+    const password = "x".repeat(73);
     expect(errorPaths({ ...valid, password, confirm_password: password })).toEqual(["password"]);
+  });
+  it("only accepts keyboard characters in a new password", () => {
+    for (const password of ["mậtkhẩu123", "Cinema🎬123"]) {
+      expect(errorPaths({ ...valid, password, confirm_password: password })).toEqual(["password"]);
+    }
+    expect(errorPaths({ ...valid, password: "Cinema@123 !", confirm_password: "Cinema@123 !" })).toEqual([]);
   });
   it("only requires a non-empty password to sign in", () => {
     expect(loginSchema.safeParse({ email: "a@example.com", password: "x" }).success).toBe(true);
