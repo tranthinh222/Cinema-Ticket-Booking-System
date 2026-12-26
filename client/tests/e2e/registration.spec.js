@@ -181,3 +181,38 @@ test("an email that is already registered is refused, whatever its case", async 
   expect(rows).toEqual([{ full_name: account.fullName }]);
   expect(await messagesTo(account.email)).toHaveLength(1);
 });
+
+test("the new session survives a reload and ends on sign-out", async ({ page }) => {
+  const account = customer("session");
+  await register(page, account);
+  await openLink(page, verificationLink(await waitForEmail(account.email)));
+  await expect(page.getByRole("heading", { name: "Email đã được xác thực" })).toBeVisible();
+  await submitSignIn(page, account);
+  await expect(accountMenu(page, account)).toBeVisible();
+
+  // The access token lives in memory only; the HttpOnly refresh cookie restores it.
+  const cookies = await page.context().cookies();
+  const refresh = cookies.find(({ name }) => name === "refresh_token");
+  expect(refresh).toMatchObject({ httpOnly: true, secure: true, sameSite: "Strict", path: "/api/auth" });
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toMatch(/eyJ/);
+
+  await page.goto("/profile");
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Hồ sơ cá nhân" })).toBeVisible();
+  await expect(accountMenu(page, account)).toBeVisible();
+
+  await accountMenu(page, account).click();
+  await page.getByRole("button", { name: "Đăng xuất" }).click();
+  await expect(page.getByRole("link", { name: "Đăng nhập", exact: true }).first()).toBeVisible();
+
+  const user = await findUser(account.email);
+  const sessions = await database("refresh_tokens").where({ user_id: user.id }).select("revoked_at");
+  expect(sessions.length).toBeGreaterThan(0);
+  expect(sessions.every(({ revoked_at: revokedAt }) => revokedAt !== null)).toBe(true);
+
+  // After signing out, a reload does not bring the session back.
+  await page.reload();
+  await expect(accountMenu(page, account)).toHaveCount(0);
+  await page.goto("/profile");
+  await expect(page).toHaveURL(/\/login$/);
+});
