@@ -129,7 +129,7 @@ export function UserWorkspace({ viewer, source = userSource }) {
 
   return (
     <section className="mt-4 space-y-4">
-      <title>Người dùng | Quản trị Cinema</title>
+      <title>Người dùng | StarReel Quản trị</title>
       <h1 className="text-3xl font-bold tracking-tight">Người dùng</h1>
       <p className="text-sm text-muted-foreground">Phân vai trò và gán nhân viên, quản lý rạp vào cụm rạp.</p>
       <UserFilters cinemas={cinemas} onSubmit={(filters) => setQuery({ ...initialQuery, ...filters })} />

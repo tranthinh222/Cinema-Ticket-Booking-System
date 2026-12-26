@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_COMBO_QUANTITY } from "@/features/booking/booking-reducer";
+import { ComboArt } from "@/components/booking/combo-art";
 import { useBooking } from "@/features/booking/use-booking";
 import { formatVnd } from "@/lib/formatters";
 
@@ -87,7 +88,7 @@ export function ComboStep({ isLoading = false, isError = false, onRetry }) {
                       className="size-full object-cover"
                     />
                   ) : (
-                    <Popcorn aria-hidden="true" className="size-7 text-muted-foreground" />
+                    <ComboArt combo={combo} className="size-full" />
                   )}
                 </div>
                 <div className="min-w-0 flex-1">

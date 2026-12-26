@@ -25,7 +25,7 @@ export function AdminHeader({
 	const MobileIcon = mobileOpen ? X : Menu;
 
 	return (
-		<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 border-b bg-card px-3 sm:px-5">
+		<header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-2 bg-white/85 px-3 shadow-[0_1px_0_rgb(0_0_0/0.06)] backdrop-blur after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-gradient-to-r after:from-[#5940b5] after:via-[#ff6b9d] after:to-[#ff9f5a] sm:px-5">
 			<div className="flex min-w-0 items-center gap-2 sm:gap-3">
 				<Button
 					type="button"

@@ -59,7 +59,7 @@ export function Component() {
   const notice = location.state?.notice;
 
   return <section className="mt-4 flex flex-col gap-5">
-    <title>Phim | Quản trị Cinema</title>
+    <title>Phim | StarReel Quản trị</title>
     <header className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-3xl font-bold tracking-tight">Quản lý phim</h1><p className="mt-1 text-sm text-muted-foreground">Xem, thêm và cập nhật phim trong danh mục.</p></div><Button asChild><Link to={`new${location.search}`}><Plus aria-hidden="true" data-icon="inline-start" />Thêm phim</Link></Button></header>
     {notice && <p role="status" className="rounded-lg bg-secondary p-3 text-sm text-secondary-foreground">{notice}</p>}
     <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-3">

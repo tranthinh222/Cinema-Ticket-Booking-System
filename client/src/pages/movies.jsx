@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Film, X } from "lucide-react";
+import { Activity, ArrowUpDown, Clapperboard, Film, ShieldCheck, Tags, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { useSearchParams } from "react-router";
 import { api } from "@/lib/api-client";
 import { ageRatings, movieStatuses } from "@/lib/movie-catalog";
@@ -9,7 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { MovieCard } from "@/components/movies/movie-card";
 import { MovieSearch } from "@/components/movies/movie-search";
 
-const selectClass = "min-h-11 w-full rounded-lg border border-input bg-card px-3 text-sm";
+const selectClass = "min-h-11 w-full rounded-lg border border-input bg-background/60 px-3 text-sm";
+const fieldLabel = "flex flex-col gap-1.5 text-sm font-medium";
+const labelIcon = "flex items-center gap-1.5 [&_svg]:size-4 [&_svg]:text-[#ff9f5a]";
+const quickStatuses = [["", "Tất cả phim"], ["now_showing", "Đang chiếu"], ["coming_soon", "Sắp chiếu"]];
 const sortOptions = {
   newest: ["release_date", "desc"],
   upcoming: ["release_date", "asc"],
@@ -61,13 +65,29 @@ export function Component() {
 
   return <section className="flex flex-col gap-7">
     <title>Phim | StarReel</title>
-    <header className="flex flex-col gap-2"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Khám phá phim</h1><p className="text-muted-foreground">Tìm phim theo tên, thể loại và trạng thái chiếu.</p></header>
+    <div className="flex flex-wrap items-end justify-between gap-4">
+      <div className="flex items-center gap-4">
+        <span aria-hidden="true" className="hidden size-14 shrink-0 place-items-center rounded-2xl text-[#2a0a1c] shadow-lg shadow-[#ff6b9d]/25 [background-image:var(--brand-gradient)] sm:grid">
+          <Clapperboard className="size-7" />
+        </span>
+        <header className="space-y-1"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Khám phá phim</h1><p className="text-sm text-muted-foreground">Tìm phim theo tên, thể loại và trạng thái chiếu.</p></header>
+      </div>
+      <div role="group" aria-label="Lọc nhanh theo trạng thái chiếu" className="flex gap-1 rounded-full bg-white/5 p-1 ring-1 ring-white/10">
+        {quickStatuses.map(([value, label]) => {
+          const active = status === value;
+          return <button key={value || "all"} type="button" aria-pressed={active} onClick={() => update("status", value)}
+            className={cn("min-h-11 cursor-pointer rounded-full px-4 text-sm font-medium transition",
+              active ? "font-semibold text-[#2a0a1c] shadow-md shadow-[#ff6b9d]/25 [background-image:var(--brand-gradient)]" : "text-muted-foreground hover:bg-white/10 hover:text-foreground")}>{label}</button>;
+        })}
+      </div>
+    </div>
+    <div className="flex flex-col gap-4 rounded-2xl border bg-card/80 p-4 shadow-lg shadow-black/20 backdrop-blur sm:p-5">
     <MovieSearch key={q} initialValue={q} onSearch={(value) => update("q", value)} />
-    <fieldset className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4"><legend className="sr-only">Bộ lọc phim</legend>
-      <label className="flex flex-col gap-1 text-sm font-medium">Trạng thái
+    <fieldset className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2 lg:grid-cols-4"><legend className="sr-only">Bộ lọc phim</legend>
+      <label className={fieldLabel}><span className={labelIcon}><Activity aria-hidden="true" />Trạng thái</span>
         <select className={selectClass} value={status} onChange={(e) => update("status", e.target.value)}><option value="">Tất cả</option>{Object.entries(movieStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
       </label>
-      <div className="flex flex-col gap-1 text-sm font-medium"><span>Thể loại</span>
+      <div className={fieldLabel}><span className={labelIcon}><Tags aria-hidden="true" />Thể loại</span>
         <details className="relative"><summary aria-label={`Thể loại: ${selectedGenres.length ? `${selectedGenres.length} thể loại đã chọn` : "Tất cả thể loại"}`} className={`${selectClass} flex cursor-pointer list-none items-center focus-visible:outline-2 focus-visible:outline-ring`}>{selectedGenres.length ? `${selectedGenres.length} thể loại đã chọn` : "Tất cả thể loại"}</summary>
           <div className="absolute z-20 mt-1 max-h-64 w-full min-w-48 overflow-y-auto rounded-lg border bg-card p-2 shadow-lg">
             {genres.isPending ? <p role="status" className="p-2">Đang tải thể loại…</p> : genres.data?.data.toSorted((a, b) => a.name.localeCompare(b.name, "vi")).map((item) => (
@@ -76,19 +96,20 @@ export function Component() {
           </div>
         </details>
       </div>
-      <label className="flex flex-col gap-1 text-sm font-medium">Độ tuổi
+      <label className={fieldLabel}><span className={labelIcon}><ShieldCheck aria-hidden="true" />Độ tuổi</span>
         <select className={selectClass} value={age} onChange={(e) => update("age_rating", e.target.value)}><option value="">Tất cả</option>{ageRatings.map((value) => <option key={value} value={value}>{value}</option>)}</select>
       </label>
-      <label className="flex flex-col gap-1 text-sm font-medium">Sắp xếp theo
+      <label className={fieldLabel}><span className={labelIcon}><ArrowUpDown aria-hidden="true" />Sắp xếp theo</span>
         <select className={selectClass} value={sort} onChange={(e) => update("sort", e.target.value)}><option value="newest">Mới khởi chiếu</option><option value="upcoming">Khởi chiếu gần nhất</option><option value="title">Tên A–Z</option></select>
       </label>
       {genres.isError && <p role="alert" className="text-sm text-destructive sm:col-span-2 lg:col-span-4">Chưa tải được thể loại. <Button variant="link" onClick={() => genres.refetch()}>Thử lại</Button></p>}
     </fieldset>
+    </div>
     {activeFilters.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Bộ lọc đang áp dụng"><span className="text-sm text-muted-foreground">Đang lọc:</span>{activeFilters.map((filter) => <Button key={filter.label} variant="outline" size="sm" onClick={filter.clear}>{filter.label}<X aria-hidden="true" /></Button>)}<Button variant="link" onClick={() => setParams({})}>Xóa tất cả bộ lọc</Button></div>}
     {movies.isPending ? <div role="status" aria-label="Đang tải phim" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{Array.from({ length: 8 }, (_, n) => <Skeleton key={n} className="aspect-[2/3]" />)}</div>
       : movies.isError ? <div role="alert" className="rounded-xl border bg-card p-6">Không tải được danh sách phim. <Button variant="link" onClick={() => movies.refetch()}>Thử lại</Button></div>
         : movies.data.data.length ? <>
-          <p role="status" className="text-sm text-muted-foreground">Có {movies.data.pagination.total} phim phù hợp.</p>
+          <p role="status" className="flex w-fit items-center gap-2 rounded-full bg-white/5 px-3 py-1.5 text-sm text-muted-foreground ring-1 ring-white/10"><Film aria-hidden="true" className="size-4 text-[#ff8fb3]" /><span>Có <strong className="text-foreground">{movies.data.pagination.total}</strong> phim phù hợp.</span></p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4">{movies.data.data.map((movie) => <MovieCard key={movie.id} movie={movie} />)}</div>
           <nav aria-label="Phân trang phim" className="flex flex-wrap items-center justify-center gap-2">
             <Button variant="outline" disabled={page <= 1} onClick={() => update("page", String(page - 1))}>Trang trước</Button>

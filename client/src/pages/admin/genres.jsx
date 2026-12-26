@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
-import { Pencil, Plus, Tags, Trash2 } from "lucide-react";
+import { Compass, Drama, Film, Flame, Ghost, Heart, House, Laugh, Palette, Pencil, Plus, Rocket, ScanSearch, Search, Siren, Sparkles, Swords, Tags, Trash2, WandSparkles, Zap, Brain, Crown } from "lucide-react";
+import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
 import { slugify } from "@/lib/slugify";
 import { adminRequest } from "@/lib/session";
@@ -11,6 +12,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 const inputClass = "min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm";
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const genreIcons = {
+  "bi-an": ScanSearch, "chinh-kich": Drama, "gia-dinh": House, "gia-tuong": WandSparkles, "giat-gan": Zap,
+  hai: Laugh, "hanh-dong": Swords, "hinh-su": Siren, "hoat-hinh": Palette, "khoa-hoc-vien-tuong": Rocket,
+  "kinh-di": Ghost, "phieu-luu": Compass, "tam-ly": Brain, "than-thoai": Crown, "tinh-cam": Heart,
+};
+const genreTones = [
+  "bg-rose-100 text-rose-700", "bg-orange-100 text-orange-700", "bg-amber-100 text-amber-800", "bg-emerald-100 text-emerald-700",
+  "bg-teal-100 text-teal-700", "bg-sky-100 text-sky-700", "bg-indigo-100 text-indigo-700", "bg-violet-100 text-violet-700",
+  "bg-fuchsia-100 text-fuchsia-700", "bg-pink-100 text-pink-700",
+];
+
+// A stable colour per genre, so it looks the same on every page.
+function genreTone(slug = "") {
+  const hash = [...slug].reduce((total, letter) => (total * 31 + letter.charCodeAt(0)) >>> 0, 7);
+  return genreTones[hash % genreTones.length];
+}
 
 function errorMessage(error, action) {
   if (error?.status === 401 || error?.status === 403) return "Phiên đăng nhập hoặc quyền quản trị không còn hiệu lực.";
@@ -137,6 +154,12 @@ export function Component() {
     }
     return rows;
   } });
+  const stats = allGenres.data && {
+    count: allGenres.data.length,
+    links: allGenres.data.reduce((total, genre) => total + (genre.movie_count ?? 0), 0),
+    max: Math.max(0, ...allGenres.data.map((genre) => genre.movie_count ?? 0)),
+    top: allGenres.data.reduce((best, genre) => ((genre.movie_count ?? 0) > (best?.movie_count ?? -1) ? genre : best), null),
+  };
 
   function open(action, genre = null) {
     setNotice("");
@@ -144,7 +167,7 @@ export function Component() {
   }
 
   return <section className="mt-4 flex flex-col gap-5">
-    <title>Thể loại | Quản trị Cinema</title>
+    <title>Thể loại | StarReel Quản trị</title>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-3xl font-bold tracking-tight">Quản lý thể loại</h1><p className="mt-1 text-sm text-muted-foreground">Tổ chức thể loại dùng trong danh mục phim.</p></div>
       <Button onClick={() => open("create")} disabled={Boolean(selection)}><Plus aria-hidden="true" data-icon="inline-start" />Thêm thể loại</Button>
@@ -155,8 +178,18 @@ export function Component() {
       setHighlightId(id ?? null);
       if (selection.action === "delete" && genres.data?.data.length === 1 && page > 1) setPage(page - 1);
     }} />}
+    {stats && <div className="grid gap-3 sm:grid-cols-3">
+      {[
+        ["Tổng thể loại", stats.count, Tags, "bg-teal-100 text-teal-700"],
+        ["Lượt gắn vào phim", stats.links, Film, "bg-violet-100 text-violet-700"],
+        ["Phổ biến nhất", stats.top ? `${stats.top.name} (${stats.top.movie_count ?? 0})` : "—", Flame, "bg-orange-100 text-orange-700"],
+      ].map(([label, value, Icon, tone]) => <div key={label} className="flex items-center gap-3 rounded-2xl border bg-card p-4 shadow-sm">
+        <span aria-hidden="true" className={cn("grid size-11 shrink-0 place-items-center rounded-xl", tone)}><Icon className="size-5" /></span>
+        <div className="min-w-0"><p className="text-xs font-medium text-muted-foreground">{label}</p><p className="truncate text-xl font-bold tabular-nums">{value}</p></div>
+      </div>)}
+    </div>}
     <div className="flex flex-wrap items-end justify-between gap-3">
-      <label className="w-full max-w-sm text-sm font-medium">Tìm thể loại
+      <label className="w-full max-w-sm text-sm font-medium"><span className="flex items-center gap-1.5"><Search aria-hidden="true" className="size-4 text-violet-600" />Tìm thể loại</span>
         <input type="search" maxLength={100} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Ví dụ: hanh dong" className={`${inputClass} mt-1`} />
       </label>
       {genres.data && <span className="text-sm text-muted-foreground">{genres.data.pagination.total} thể loại{search ? " phù hợp" : ""}</span>}
@@ -164,16 +197,28 @@ export function Component() {
     {genres.isPending ? <div role="status" aria-label="Đang tải thể loại" className="space-y-2">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-12" />)}</div>
       : genres.isError ? <p role="alert" className="rounded-xl border bg-card p-5">Không tải được danh sách thể loại. <Button variant="link" onClick={() => genres.refetch()}>Thử lại</Button></p>
         : genres.data.data.length ? <>
-          <div role="region" aria-label="Danh sách thể loại" tabIndex={0} className="overflow-x-auto rounded-xl border bg-card focus-visible:outline-2 focus-visible:outline-ring">
+          <div role="region" aria-label="Danh sách thể loại" tabIndex={0} className="overflow-x-auto rounded-2xl border bg-card shadow-sm focus-visible:outline-2 focus-visible:outline-ring">
             <table className="w-full min-w-[38rem] text-sm"><caption className="sr-only">Danh sách thể loại</caption>
-              <thead className="bg-muted text-muted-foreground"><tr>
-                <th scope="col" aria-sort={sortOrder === "asc" ? "ascending" : "descending"} className="px-4 py-2 text-left"><button type="button" onClick={() => { setSortOrder(sortOrder === "asc" ? "desc" : "asc"); setPage(1); }} className="min-h-8 rounded-sm text-inherit focus-visible:outline-2 focus-visible:outline-ring">Tên thể loại {sortOrder === "asc" ? "↑" : "↓"}</button></th>
-                <th scope="col" className="px-4 py-2 text-left">Slug</th><th scope="col" className="px-4 py-2 text-right">Số phim</th><th scope="col" className="px-4 py-2 text-right">Thao tác</th>
+              <thead><tr>
+                <th scope="col" aria-sort={sortOrder === "asc" ? "ascending" : "descending"} className="px-4 py-3 text-left"><button type="button" onClick={() => { setSortOrder(sortOrder === "asc" ? "desc" : "asc"); setPage(1); }} className="min-h-8 rounded-sm text-inherit focus-visible:outline-2 focus-visible:outline-ring">Tên thể loại {sortOrder === "asc" ? "↑" : "↓"}</button></th>
+                <th scope="col" className="px-4 py-3 text-left">Slug</th><th scope="col" className="px-4 py-3 text-left">Số phim</th><th scope="col" className="px-4 py-3 text-right">Thao tác</th>
               </tr></thead>
               <tbody className="divide-y">{genres.data.data.map((genre) => <tr key={genre.id} className={highlightId === genre.id ? "bg-primary/10" : undefined}>
-                <th scope="row" className="px-4 py-2 text-left font-medium">{genre.name}</th>
-                <td className="px-4 py-2 text-muted-foreground"><code>{genre.slug}</code></td>
-                <td className="px-4 py-2 text-right tabular-nums">{genre.movie_count ?? 0}</td>
+                <th scope="row" className="px-4 py-2.5 text-left font-medium">
+                  <span className="flex items-center gap-3">
+                    <span aria-hidden="true" className={cn("grid size-9 shrink-0 place-items-center rounded-xl", genreTone(genre.slug))}>{(() => { const Icon = genreIcons[genre.slug] ?? Sparkles; return <Icon className="size-4" />; })()}</span>
+                    {genre.name}
+                  </span>
+                </th>
+                <td className="px-4 py-2.5"><code className="rounded-md bg-slate-100 px-2 py-0.5 text-xs text-slate-700">{genre.slug}</code></td>
+                <td className="px-4 py-2.5">
+                  <span className="flex items-center gap-2.5">
+                    <span className="w-6 text-right font-semibold tabular-nums">{genre.movie_count ?? 0}</span>
+                    <span aria-hidden="true" className="h-2 w-24 overflow-hidden rounded-full bg-slate-100 sm:w-32">
+                      <span className="block h-full rounded-full bg-gradient-to-r from-[#5940b5] to-[#ff6b9d]" style={{ width: `${stats?.max ? Math.round(((genre.movie_count ?? 0) / stats.max) * 100) : 0}%` }} />
+                    </span>
+                  </span>
+                </td>
                 <td className="px-4 py-1 text-right whitespace-nowrap"><Button type="button" variant="ghost" size="icon" title={`Sửa thể loại ${genre.name}`} aria-label={`Sửa thể loại ${genre.name}`} onClick={() => open("edit", genre)}><Pencil aria-hidden="true" /></Button><Button type="button" variant="ghost" size="icon" title={`Xóa thể loại ${genre.name}`} aria-label={`Xóa thể loại ${genre.name}`} className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => open("delete", genre)}><Trash2 aria-hidden="true" /></Button></td>
               </tr>)}</tbody>
             </table>

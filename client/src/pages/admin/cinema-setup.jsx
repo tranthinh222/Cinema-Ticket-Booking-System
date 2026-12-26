@@ -40,7 +40,7 @@ function PageHeading({ title, description, action }) {
 	return (
 		<header className="flex flex-wrap items-start justify-between gap-4">
 			<div>
-				<title>{`${title} | Quản trị Cinema`}</title>
+				<title>{`${title} | StarReel Quản trị`}</title>
 				<h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
 				{description && <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{description}</p>}
 			</div>

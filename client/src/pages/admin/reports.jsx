@@ -82,7 +82,7 @@ export function Component() {
   }
 
   return <section className="mt-4 flex flex-col gap-6">
-    <title>Báo cáo doanh thu | Quản trị Cinema</title>
+    <title>Báo cáo doanh thu | StarReel Quản trị</title>
     <header className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-3xl font-bold tracking-tight">Báo cáo</h1><p className="mt-1 text-sm text-muted-foreground">Doanh thu theo ngày chiếu từ các giao dịch thanh toán thành công.</p></div>
       <Button type="button" variant="outline" disabled={!data} onClick={() => downloadCsv(data, filters)}>Xuất CSV</Button></header>
     <form onSubmit={applyFilters} noValidate className="space-y-4 rounded-xl border bg-card p-4">
