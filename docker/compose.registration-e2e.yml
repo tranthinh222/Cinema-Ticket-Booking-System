@@ -1,0 +1,21 @@
+# Registration E2E: apply after docker-compose.yml with its own Compose project, so it
+# can run next to a development stack. Every port is bound to 127.0.0.1 only.
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:${POSTGRES_PORT:?Set the E2E PostgreSQL port}:5432"
+  mailpit:
+    ports: !override
+      - "127.0.0.1:${MAILPIT_UI_PORT:?Set the E2E Mailpit port}:8025"
+  api:
+    ports: !override
+      - "127.0.0.1:${API_PORT:?Set the E2E Core API port}:3000"
+    environment:
+      # The browser runs on the Playwright Vite server and calls the API directly.
+      CORS_ORIGINS: http://127.0.0.1:4174
+      # Every request comes from one IP: keep the per-IP limits out of the way of the specs.
+      RATE_LIMIT_AUTH_MAX: "1000"
+      RATE_LIMIT_GLOBAL_MAX: "100000"
+  notification:
+    ports: !override
+      - "127.0.0.1:${NOTIFICATION_PORT:?Set the E2E notification port}:3002"

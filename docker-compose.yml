@@ -75,6 +75,10 @@ services:
       DB_USER: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
+      # Extra browser origins for CORS and the /auth/refresh Origin check (comma-separated).
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      RATE_LIMIT_AUTH_MAX: ${RATE_LIMIT_AUTH_MAX:-}
+      RATE_LIMIT_GLOBAL_MAX: ${RATE_LIMIT_GLOBAL_MAX:-}
       PAYMENT_SERVICE_URL: http://payment:3001
       PAYMENT_INTERNAL_API_KEY: ${PAYMENT_INTERNAL_API_KEY:-dev-payment-key}
       WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}

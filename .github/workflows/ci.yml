@@ -128,6 +128,12 @@ jobs:
           cp .env.example .env
           PAYMENT_HASH=$(node -e "import('node:crypto').then(c => console.log(c.createHash('sha256').update('dev-payment-key').digest('hex')))")
           sed -i "s/^INTERNAL_API_KEY_HASH=.*/INTERNAL_API_KEY_HASH=${PAYMENT_HASH}/" .env
+          # Playwright's Vite server (127.0.0.1:4174) proxies /api, keeping its Origin header.
+          echo "CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:4174" >> .env
+          # Every E2E request reaches the API from one IP through the Vite proxy, so the
+          # per-IP limits (auth 40 per 15 min, global 300 per min) would refuse later specs.
+          echo "RATE_LIMIT_AUTH_MAX=1000" >> .env
+          echo "RATE_LIMIT_GLOBAL_MAX=100000" >> .env
           docker compose up -d --build --wait
       - if: steps.compose.outputs.enabled == 'true'
         run: npx playwright install --with-deps chromium

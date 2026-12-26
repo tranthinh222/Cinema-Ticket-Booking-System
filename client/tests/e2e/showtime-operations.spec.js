@@ -16,6 +16,8 @@ function requireLocalDatabaseUrl() {
 }
 
 async function signIn(page, email, password) {
+  // Each role uses its own browser session: drop the previous refresh cookie.
+  await page.context().clearCookies();
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "Đăng nhập", exact: true })).toBeVisible();
   await page.getByLabel("Email").fill(email);
@@ -91,6 +93,8 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
     });
 
     await test.step("customer filters showtimes by format 2D and holds a seat on the SeatMap", async () => {
+      // The customer is a visitor, not the manager who just signed in.
+      await page.context().clearCookies();
       await page.goto(`/showtimes?cinema_id=${cinema.id}&movie_id=${movie.id}&format=2D`);
       await expect(page.getByRole("heading", { name: "Lịch chiếu", exact: true })).toBeVisible();
       await expect(page.getByLabel("Định dạng")).toHaveValue("2D");
