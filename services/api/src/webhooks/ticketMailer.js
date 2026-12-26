@@ -1,4 +1,5 @@
 import { getNotificationConfig } from '../config/env.js';
+import { notificationHeaders } from '../notifications/headers.js';
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -12,22 +13,17 @@ function toIsoDateTime(value) {
 
 /**
  * Decoupled client for sending e_ticket emails via services/notification.
- * Never logs or leaks NOTIFICATION_API_KEY in thrown errors.
+ * Never logs or leaks NOTIFICATION_API_KEY or the service token in thrown errors.
  */
 export function createTicketMailer({ config, request = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   return async function sendETicketEmail({ booking, showtime, seats, tickets = [], requestId } = {}) {
-    const { url, apiKey, clientOrigin } = config ?? getNotificationConfig();
+    const settings = config ?? getNotificationConfig();
+    const { url, clientOrigin } = settings;
     const baseUrl = String(url).replace(/\/+$/, '');
     const origin = String(clientOrigin).replace(/\/+$/, '');
 
     const seatLabels = seats.map((seat) => `${seat.row_label}${seat.column_number}`);
-    const headers = {
-      'Content-Type': 'application/json',
-      'X-API-Key': apiKey,
-    };
-    if (requestId) {
-      headers['x-request-id'] = requestId;
-    }
+    const headers = await notificationHeaders(settings, requestId ? { 'x-request-id': requestId } : {});
 
     const response = await request(`${baseUrl}/api/notifications/emails`, {
       method: 'POST',

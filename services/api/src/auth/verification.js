@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { getNotificationConfig } from '../config/env.js';
+import { notificationHeaders } from '../notifications/headers.js';
 
 export const VERIFICATION_TTL_HOURS = 24;
 // Minimum time between two verification emails to the same account.
@@ -17,13 +18,15 @@ export function createVerificationToken() {
 }
 
 // Asks the notification service to send the verification link. Throws when the
-// email was not accepted; messages never include the token or the API key.
+// email was not accepted; messages never include the token, the API key or the
+// service token.
 export function createVerificationMailer({ config, request = fetch } = {}) {
   return async function sendVerificationEmail(user, token) {
-    const { url, apiKey, clientOrigin } = config ?? getNotificationConfig();
+    const settings = config ?? getNotificationConfig();
+    const { url, clientOrigin } = settings;
     const response = await request(`${url}/api/notifications/emails`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-API-Key': apiKey },
+      headers: await notificationHeaders(settings),
       body: JSON.stringify({
         type: 'verify_email',
         to: user.email,

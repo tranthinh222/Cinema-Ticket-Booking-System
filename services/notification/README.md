@@ -39,6 +39,10 @@ NOTIFICATION_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinem
 
 Internal endpoint for other services. Requires the shared secret in the `X-API-Key` header
 (`NOTIFICATION_API_KEY`; several comma-separated keys are accepted to rotate keys without downtime).
+When `SERVICE_TOKEN_PUBLIC_KEYS` is set, the caller must also send a 60-second Ed25519 service
+token in `Authorization: Bearer <token>` with `aud` `cinema-notification`, an allowed `iss` and
+the `notifications:send` scope. Both checks run before the body is read. See
+[server-to-server security](../../docs/notification-s2s-security.md).
 
 ```json
 {
@@ -56,7 +60,8 @@ Internal endpoint for other services. Requires the shared secret in the `X-API-K
 | `200` | Same `idempotencyKey` was already sent: nothing is resent |
 | `202` | Another request is sending the same email right now; ask again later to learn the result |
 | `400` | Invalid body or invalid `data` for the template (`error.details` lists the fields) |
-| `401` | Missing or invalid API key |
+| `401` | Missing or invalid API key or service token (`API_KEY_*`, `SERVICE_TOKEN_MISSING`, `SERVICE_TOKEN_INVALID`) |
+| `403` | Valid service token without the `notifications:send` scope (`SERVICE_TOKEN_SCOPE`) |
 | `409` | `idempotencyKey` was already used for another type or recipient |
 | `502` | SMTP failure, recorded as `failed`; retry with the **same** key |
 
