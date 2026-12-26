@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/session";
 
 export function Component() {
-  const { session, expired, signIn } = useAuth();
+  const { session, expired, notice, signIn } = useAuth();
   const from = useLocation().state?.from;
   const [unverifiedEmail, setUnverifiedEmail] = useState(null);
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm({
@@ -35,6 +35,7 @@ export function Component() {
 
   return (
     <AuthPage title="Đăng nhập">
+      {notice && <p role="status" className="rounded-lg bg-secondary p-3 text-sm text-secondary-foreground">{notice}</p>}
       {expired && <p role="status" className="rounded-lg bg-secondary p-3 text-sm text-secondary-foreground">Phiên đã hết hạn. Vui lòng đăng nhập lại.</p>}
       <form noValidate onSubmit={handleSubmit(submit)} className="flex flex-col gap-4">
         <FormField label="Email" type="email" autoComplete="username" error={errors.email?.message} {...register("email")} />

@@ -3,7 +3,7 @@ import { api, ApiError } from "./api-client";
 
 export const AuthContext = createContext(null);
 
-/** `{ session, expired, signIn, signOut }` from the nearest AuthProvider. */
+/** `{ session, expired, restoring, signIn, signOut, updateUser }` from the nearest AuthProvider. */
 export function useAuth() {
   const auth = useContext(AuthContext);
   if (!auth) throw new Error("useAuth must be used inside AuthProvider");
