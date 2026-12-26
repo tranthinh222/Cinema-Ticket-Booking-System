@@ -43,7 +43,7 @@ describe("booking result page (/booking/result)", () => {
     expect(document.body.textContent).toContain("245.000");
 
     const lookupLink = screen.getByRole("link", { name: /Tra cứu đặt chỗ/ });
-    expect(lookupLink.getAttribute("href")).toBe("/guest-bookings");
+    expect(lookupLink.getAttribute("href")).toBe("/guest-bookings?ma=BK778899");
     const moviesLink = screen.getByRole("link", { name: /Xem phim khác/ });
     expect(moviesLink.getAttribute("href")).toBe("/movies");
   });

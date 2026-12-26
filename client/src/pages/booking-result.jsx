@@ -96,7 +96,7 @@ export function Component() {
 
         <div className="mt-6 flex flex-wrap gap-3 border-t pt-5">
           <Button asChild>
-            <Link to="/guest-bookings">
+            <Link to={code ? `/guest-bookings?ma=${encodeURIComponent(code)}` : "/guest-bookings"}>
               <Ticket aria-hidden="true" data-icon="inline-start" />
               Tra cứu đặt chỗ
             </Link>
