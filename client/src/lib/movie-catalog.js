@@ -27,6 +27,17 @@ export function safeMovieImageUrl(value) {
   }
 }
 
+// Showtimes of one movie across every date, where the customer picks a screening to book.
+export function movieBookingPath(movie) {
+  return `/showtimes?movie_id=${movie.id}`;
+}
+
+// "119 phút · Hài · Tình cảm" for cards and the featured movie.
+export function movieMeta(movie, genreLimit = 2) {
+  const genres = (movie.genres ?? []).slice(0, genreLimit).map((genre) => genre.name);
+  return [movie.duration_minutes && `${movie.duration_minutes} phút`, ...genres].filter(Boolean).join(" · ");
+}
+
 export function movieListPath(filters = {}) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
