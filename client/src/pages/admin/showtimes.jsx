@@ -18,6 +18,13 @@ const statusLabels = {
 };
 
 const fieldClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm";
+// Movies to schedule first, then the rest of the catalogue.
+const movieGroups = [
+  ["now_showing", "Đang chiếu"],
+  ["coming_soon", "Sắp chiếu"],
+  ["ended", "Ngừng chiếu"],
+];
+const MOVIE_LIST_ROWS = 8;
 const SHOWTIMES_PER_PAGE = 20;
 
 function toIsoFromLocal(value) {
@@ -62,6 +69,10 @@ export function Component() {
   // Keep the chosen movie selectable while the search shows other titles.
   const shownMovies = pickedMovie && !movieOptions.some((movie) => movie.id === pickedMovie.id)
     ? [pickedMovie, ...movieOptions] : movieOptions;
+  const groupedMovies = movieGroups
+    .map(([status, label]) => [label, shownMovies.filter((movie) => movie.status === status)])
+    .concat([["Khác", shownMovies.filter((movie) => !movieGroups.some(([status]) => status === movie.status))]])
+    .filter(([, movies]) => movies.length);
 
   const cinemasQuery = useQuery({
     queryKey: ["admin", "showtime-cinemas"],
@@ -166,8 +177,11 @@ export function Component() {
           </label>
           <label className="grid gap-1 text-sm font-medium">
             Phim
+            {/* A fixed-height list instead of a dropdown: long catalogues scroll inside the form. */}
             <select
-              className={fieldClass}
+              size={MOVIE_LIST_ROWS}
+              aria-describedby="showtime-movie-count"
+              className="h-56 w-full overflow-y-auto rounded-lg border border-input bg-background p-1 text-sm [&_optgroup]:pt-1 [&_optgroup]:text-xs [&_optgroup]:font-semibold [&_optgroup]:text-muted-foreground [&_option]:rounded-md [&_option]:px-2 [&_option]:py-1.5 [&_option]:text-sm [&_option]:font-normal [&_option]:text-foreground [&_option:checked]:bg-primary [&_option:checked]:text-primary-foreground"
               value={form.movie_id}
               onChange={(event) => {
                 const id = event.target.value;
@@ -175,14 +189,22 @@ export function Component() {
                 setForm((prev) => ({ ...prev, movie_id: id }));
               }}
             >
-              <option value="">
-                {moviesQuery.isFetching ? "Đang tìm phim…" : movieTerm ? `Chọn phim (${movieOptions.length} kết quả)` : "Chọn phim"}
-              </option>
-              {shownMovies.map((movie) => (
-                <option key={movie.id} value={movie.id}>{movie.title}</option>
+              {groupedMovies.map(([label, movies]) => (
+                <optgroup key={label} label={`${label} (${movies.length})`}>
+                  {movies.map((movie) => (
+                    <option key={movie.id} value={movie.id}>{movie.title}</option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </label>
+          <p id="showtime-movie-count" className="text-xs text-muted-foreground">
+            {moviesQuery.isFetching
+              ? "Đang tìm phim…"
+              : pickedMovie
+                ? `Đã chọn: ${pickedMovie.title}`
+                : movieTerm ? `${movieOptions.length} phim khớp "${movieTerm}".` : `${movieOptions.length} phim · gõ tên ở trên để thu hẹp.`}
+          </p>
         </div>
 
         {user.role === "admin" && (
