@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import knex from 'knex';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as migration from '../src/db/migrations/20261206000000_create_payment_transactions_and_webhook_deliveries.js';
+import * as expiresAtMigration from '../src/db/migrations/20261226000000_add_payment_expires_at.js';
 import { seed } from '../src/db/seeds/20261206000000_payment_transactions_and_webhook_deliveries.js';
 import { createPaymentStore } from '../src/repositories/paymentStore.js';
 
@@ -44,6 +45,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
 
   it('applies migration, seeds idempotently, enforces constraints, and rolls back cleanly', async () => {
     await migration.up(trx);
+    await expiresAtMigration.up(trx);
 
     await seed(trx);
     await seed(trx);
@@ -123,6 +125,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     );
 
     // Rollback and re-apply cleanly
+    await expiresAtMigration.down(trx);
     await migration.down(trx);
     for (const relation of ['webhook_deliveries', 'payment_transactions']) {
       const {
@@ -131,6 +134,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
       expect(row.relation).toBeNull();
     }
     await migration.up(trx);
+    await expiresAtMigration.up(trx);
 
     // Exercise createPaymentStore against real PostgreSQL tables
     const store = createPaymentStore(trx);
@@ -184,5 +188,47 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     expect(afterDelivered.delivered_at).toBeTruthy();
     expect(afterDelivered.attempts).toBe(2);
 
+    // Exercise expires_at creation, batch expiry job, and blocking expired checkout
+    const futureExpiry = new Date(Date.now() + 10 * 60_000);
+    const activeCreated = await store.createTransaction({
+      bookingId: 102,
+      amount: 100000,
+      idempotencyKey: 'pg-store-idem-102',
+      returnUrl: 'http://localhost:5173/booking/result',
+      expiresAt: futureExpiry,
+    });
+    expect(activeCreated.transaction.expires_at).toBeTruthy();
+
+    const dueExpiry = new Date(Date.now() - 5000);
+    const dueCreated = await store.createTransaction({
+      bookingId: 103,
+      amount: 120000,
+      idempotencyKey: 'pg-store-idem-103',
+      returnUrl: 'http://localhost:5173/booking/result',
+      expiresAt: dueExpiry,
+    });
+
+    const lateOutcome = await store.recordPaymentOutcome({
+      transactionId: dueCreated.transaction.id,
+      outcome: 'succeeded',
+    });
+    expect(lateOutcome.conflict).toBe(true);
+    expect(lateOutcome.expired).toBe(true);
+    expect(lateOutcome.transaction.status).toBe('expired');
+    const lateDeliveries = await trx('webhook_deliveries').where({ transaction_id: dueCreated.transaction.id });
+    expect(lateDeliveries).toEqual([]);
+
+    const batchDue = await store.createTransaction({
+      bookingId: 104,
+      amount: 130000,
+      idempotencyKey: 'pg-store-idem-104',
+      returnUrl: 'http://localhost:5173/booking/result',
+      expiresAt: new Date(Date.now() - 10_000),
+    });
+
+    const expiredRows = await store.expirePendingTransactions({ limit: 50, expiryMinutes: 10 });
+    expect(expiredRows.map((row) => row.id)).toEqual([batchDue.transaction.id]);
+    expect((await store.getTransactionById(activeCreated.transaction.id)).status).toBe('pending');
+    expect((await store.getTransactionById(created.transaction.id)).status).toBe('succeeded');
   });
 });
