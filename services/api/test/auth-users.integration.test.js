@@ -11,7 +11,8 @@ import * as tokens from '../src/db/migrations/20261204000100_create_refresh_toke
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { demoUsers, seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 
-const connection = process.env.AUTH_TEST_DATABASE_URL;
+const connection = process.env.AUTH_TEST_DATABASE_URL
+  || (process.env.CI === 'true' ? process.env.DATABASE_URL : undefined);
 
 test('users and token tables on PostgreSQL', { skip: !connection && 'Set AUTH_TEST_DATABASE_URL to a local test database' }, async (t) => {
   const target = new URL(connection);

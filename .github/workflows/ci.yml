@@ -55,6 +55,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Extensions are database-wide. Install them once, so that test files running in
+      # parallel do not race to create them inside their throwaway schemas.
+      - name: Prepare the test database
+        run: >-
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1
+          -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
+          -c 'CREATE EXTENSION IF NOT EXISTS citext'
+          -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
       - name: Unit, integration and component tests
         run: npm test
       - name: Coverage (services/api >= 60%)

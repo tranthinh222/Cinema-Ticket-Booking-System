@@ -26,6 +26,7 @@ import { createShowtimeRouter } from './showtimes/router.js';
 import { createGuestBookingRouter } from './guest-bookings/router.js';
 import { createReportsRouter } from './reports/router.js';
 import { createPaymentWebhookModule } from './webhooks/router.js';
+import { createUserModule } from './users/router.js';
 
 // TRUST_PROXY=1 when the API runs behind one reverse proxy (Render, Nginx) so that
 // req.ip, and therefore rate limiting, uses the real client IP.
@@ -63,6 +64,7 @@ export function createApp({
   const adminBookings = createAdminBookingModule(database);
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
   const customerBookings = createCustomerBookingModule(database);
+  const users = createUserModule(database);
   const paymentWebhooks = createPaymentWebhookModule(database, {
     ...(paymentWebhookStore ? { store: paymentWebhookStore } : {}),
     ...(webhookConfig !== undefined ? { webhookConfig } : {}),
@@ -73,6 +75,7 @@ export function createApp({
     customerBookings.registerOperations,
     paymentWebhooks.registerOperations,
     ...auth.documentation,
+    users.registerOperations,
     registerCinemaOperations(cinemaReads),
     ...catalog.documentation,
     registerShowtimeOperations,
@@ -112,6 +115,7 @@ export function createApp({
     res.json({ message: 'Cinema API is running' });
   });
   app.use('/api/auth', auth.router);
+  app.use('/api', users.router);
   app.use('/api', adminBookings.router);
   app.use('/api', customerBookings.router);
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
