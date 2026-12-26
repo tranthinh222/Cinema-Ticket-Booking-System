@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ClipboardCheck, UsersRound } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
+import { DateInput } from "@/components/ui/date-input";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { api } from "@/lib/api-client";
 import { formatVietnamDateTime } from "@/lib/formatters";
@@ -24,6 +25,21 @@ const statusLabels = {
 
 const fieldClass = "h-10 w-full rounded-lg border border-input bg-background px-3 text-sm";
 
+// "2026-12-27" -> the Vietnam calendar day as an ISO range for the showtimes API.
+function vietnamDayRange(date) {
+  const from = new Date(`${date}T00:00:00+07:00`);
+  return { from: from.toISOString(), to: new Date(from.getTime() + 24 * 60 * 60 * 1000).toISOString() };
+}
+
+const timeFormat = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
+const dayFormat = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit" });
+
+// The movie is the group heading, so an option only needs when, where and its state.
+function showtimeOption(item) {
+  const when = `${timeFormat.format(new Date(item.starts_at))} · ${dayFormat.format(new Date(item.starts_at))}`;
+  return `${when} · ${item.room_name} · ${statusLabels[item.status] ?? item.status} (#${item.id})`;
+}
+
 function formatSeat(row) {
   return `${row.row_label}${row.column_number}`;
 }
@@ -36,6 +52,8 @@ export function Component() {
   const [cinemaFilter, setCinemaFilter] = useState(isAdmin ? "" : String(user.cinema_id ?? ""));
   const [selectedId, setSelectedId] = useState(searchParams.get("showtime_id") ?? "");
   const [search, setSearch] = useState("");
+  const [dateFilter, setDateFilter] = useState("");
+  const [movieFilter, setMovieFilter] = useState("");
 
   const cinemasQuery = useQuery({
     queryKey: ["admin", "attendee-cinemas"],
@@ -47,15 +65,25 @@ export function Component() {
     const params = new URLSearchParams({ limit: "100" });
     if (!isAdmin && user.cinema_id) params.set("cinema_id", String(user.cinema_id));
     else if (cinemaFilter) params.set("cinema_id", cinemaFilter);
+    if (dateFilter) for (const [key, value] of Object.entries(vietnamDayRange(dateFilter))) params.set(key, value);
     return params.toString();
-  }, [isAdmin, user.cinema_id, cinemaFilter]);
+  }, [isAdmin, user.cinema_id, cinemaFilter, dateFilter]);
 
   const showtimesQuery = useQuery({
     queryKey: ["admin", "attendee-showtimes", showtimesQueryString],
     queryFn: ({ signal }) => api(`/showtimes?${showtimesQueryString}`, { signal }),
   });
 
-  const showtimes = useMemo(() => showtimesQuery.data?.data ?? [], [showtimesQuery.data]);
+  const loadedShowtimes = useMemo(() => showtimesQuery.data?.data ?? [], [showtimesQuery.data]);
+  const movies = useMemo(() => [...new Map(loadedShowtimes.map((item) => [String(item.movie_id), item.movie_title])).entries()]
+    .sort(([, a], [, b]) => a.localeCompare(b, "vi")), [loadedShowtimes]);
+  const showtimes = useMemo(() => (movieFilter
+    ? loadedShowtimes.filter((item) => String(item.movie_id) === movieFilter) : loadedShowtimes), [loadedShowtimes, movieFilter]);
+  const showtimeGroups = useMemo(() => {
+    const groups = new Map();
+    for (const item of showtimes) groups.set(item.movie_title, [...(groups.get(item.movie_title) ?? []), item]);
+    return [...groups.entries()];
+  }, [showtimes]);
   const activeShowtimeId = useMemo(() => {
     if (selectedId && showtimes.some((item) => String(item.id) === selectedId)) return selectedId;
     return showtimes.length > 0 ? String(showtimes[0].id) : "";
@@ -109,7 +137,7 @@ export function Component() {
         </Button>
       </div>
 
-      <div className="grid gap-3 rounded-xl border bg-card p-4 md:grid-cols-3">
+      <div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
         {isAdmin && (
           <label className="grid gap-1 text-sm font-medium">
             Cụm rạp
@@ -118,6 +146,7 @@ export function Component() {
               value={cinemaFilter}
               onChange={(event) => {
                 setCinemaFilter(event.target.value);
+                setMovieFilter("");
                 setSelectedId("");
               }}
             >
@@ -129,7 +158,36 @@ export function Component() {
           </label>
         )}
 
-        <label className={`grid gap-1 text-sm font-medium ${isAdmin ? "" : "md:col-span-2"}`}>
+        <label className="grid gap-1 text-sm font-medium">
+          Ngày chiếu
+          <DateInput
+            className={fieldClass}
+            value={dateFilter}
+            onChange={(event) => {
+              setDateFilter(event.target.value);
+              setMovieFilter("");
+              setSelectedId("");
+            }}
+          />
+        </label>
+
+        <label className="grid gap-1 text-sm font-medium">
+          Phim
+          <select
+            className={fieldClass}
+            value={movieFilter}
+            disabled={movies.length === 0}
+            onChange={(event) => {
+              setMovieFilter(event.target.value);
+              setSelectedId("");
+            }}
+          >
+            <option value="">Tất cả phim ({movies.length})</option>
+            {movies.map(([id, title]) => <option key={id} value={id}>{title}</option>)}
+          </select>
+        </label>
+
+        <label className={`grid gap-1 text-sm font-medium ${isAdmin ? "" : "lg:col-span-2"}`}>
           Suất chiếu
           <select
             className={fieldClass}
@@ -138,15 +196,15 @@ export function Component() {
             onChange={(event) => handleShowtimeChange(event.target.value)}
           >
             {showtimes.length === 0 && <option value="">Không có suất chiếu</option>}
-            {showtimes.map((item) => (
-              <option key={item.id} value={item.id}>
-                #{item.id} · {item.movie_title} · {item.room_name} · {formatVietnamDateTime(item.starts_at)} ({statusLabels[item.status] ?? item.status})
-              </option>
+            {showtimeGroups.map(([title, items]) => (
+              <optgroup key={title} label={title}>
+                {items.map((item) => <option key={item.id} value={item.id}>{showtimeOption(item)}</option>)}
+              </optgroup>
             ))}
           </select>
         </label>
 
-        <label className="grid gap-1 text-sm font-medium">
+        <label className="grid gap-1 text-sm font-medium sm:col-span-2 lg:col-span-4">
           Tìm nhanh
           <input
             type="search"
