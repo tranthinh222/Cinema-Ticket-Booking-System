@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { Dialog } from "radix-ui";
-import { Copy, LoaderCircle, Ticket, TriangleAlert } from "lucide-react";
+import { Copy, KeyRound, LoaderCircle, LogIn, Mail, Ticket, TicketCheck, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/api-client";
 import { sessionRequest, useAuth } from "@/lib/session";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
@@ -105,8 +105,13 @@ export function Component() {
 
   return <section className="mx-auto flex max-w-3xl flex-col gap-6">
     <title>Tra cứu vé | StarReel</title>
-    <header className="space-y-2"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tra cứu vé</h1><p className="text-muted-foreground">Nhập mã đặt vé để xem thông tin, tình trạng và hủy vé.</p></header>
-    <form onSubmit={lookupForm.handleSubmit(find, invalidLookup)} noValidate className="grid gap-3 rounded-2xl border bg-card p-5 sm:grid-cols-[1fr_auto] sm:items-start">
+    <div className="flex items-center gap-4">
+      <span aria-hidden="true" className="hidden size-14 shrink-0 place-items-center rounded-2xl text-[#2a0a1c] shadow-lg shadow-[#ff6b9d]/25 [background-image:var(--brand-gradient)] sm:grid">
+        <TicketCheck className="size-7" />
+      </span>
+      <header className="space-y-1"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tra cứu vé</h1><p className="text-sm text-muted-foreground">Nhập mã đặt vé để xem thông tin, tình trạng và hủy vé.</p></header>
+    </div>
+    <form onSubmit={lookupForm.handleSubmit(find, invalidLookup)} noValidate className="relative grid gap-3 overflow-hidden rounded-2xl border bg-card/80 p-5 shadow-lg shadow-black/20 backdrop-blur before:absolute before:inset-x-0 before:top-0 before:h-1 before:[background-image:var(--brand-gradient)] sm:grid-cols-[1fr_auto] sm:items-start sm:p-6">
       <FormField label="Mã đặt vé" autoComplete="off" autoCapitalize="characters" maxLength={32} placeholder="Nhập mã trên xác nhận đặt vé"
         error={lookupForm.formState.errors.code?.message} {...codeField}
         onChange={(event) => { event.target.value = normalizeCode(event.target.value); codeField.onChange(event); setBooking(null); setLookupError(""); setCancelError(""); setNotice(""); }} />
@@ -117,7 +122,7 @@ export function Component() {
     {lookupError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-200"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{lookupError}</p>}
     {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
     {booking ? <article ref={bookingRef} tabIndex={-1} aria-live="polite" aria-label={`Thông tin vé ${booking.code}`} className="overflow-hidden rounded-2xl border bg-card focus:outline-2 focus:outline-ring">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b bg-secondary/60 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-dashed bg-gradient-to-r from-[#ff6b9d]/15 via-[#ff9f5a]/10 to-transparent p-5">
         <div className="flex min-w-0 gap-4">
           {booking.posterUrl ? <img src={booking.posterUrl} alt="" loading="lazy" width="72" height="108" className="h-[108px] w-[72px] shrink-0 rounded-md object-cover" /> : <div aria-hidden="true" className="flex h-[108px] w-[72px] shrink-0 items-center justify-center rounded-md bg-muted"><Ticket className="size-7" /></div>}
           <div className="min-w-0"><h2 className="text-xl font-bold">{booking.movieTitle}</h2><p className="mt-1 text-sm text-muted-foreground">Mã đặt vé <span className="font-mono font-semibold text-foreground">{booking.code}</span></p>
@@ -150,7 +155,26 @@ export function Component() {
         {cancelError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-200"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{cancelError}</p>}
         {booking.status === "cancelled" && <Button asChild variant="outline"><Link to="/movies">Đặt vé khác</Link></Button>}
       </div>
-    </article> : !lookup.isPending && !lookupError && <div className="rounded-xl border bg-card p-5 text-sm text-muted-foreground"><p>Mã đặt vé có 6–32 ký tự, được gửi trong xác nhận đặt vé.</p><p className="mt-2"><Link to="/login" className="font-medium text-primary underline-offset-4 hover:underline">Đã có tài khoản? Đăng nhập</Link> để xem vé của bạn. Nếu cần hỗ trợ, hãy liên hệ rạp nơi đặt vé.</p></div>}
+    </article> : !lookup.isPending && !lookupError && <div className="flex flex-col gap-4">
+      <h2 className="text-lg font-semibold">Cách tra cứu</h2>
+      <ol className="grid gap-3 sm:grid-cols-3">
+        {[
+          [Mail, "Mở xác nhận đặt vé", "Mã đặt vé có 6–32 ký tự, được gửi trong xác nhận đặt vé.", "bg-pink-500/15 text-pink-300"],
+          [KeyRound, "Nhập mã", "Dán hoặc gõ mã vào ô phía trên rồi nhấn Tra cứu.", "bg-orange-500/15 text-orange-300"],
+          [Ticket, "Xem hoặc hủy vé", "Xem suất chiếu, ghế, tổng tiền và hủy vé nếu còn trong hạn.", "bg-amber-500/15 text-amber-200"],
+        ].map(([Icon, title, text, tone], index) => <li key={title} className="flex flex-col gap-3 rounded-2xl border bg-card/70 p-4">
+          <div className="flex items-center gap-3">
+            <span aria-hidden="true" className={`grid size-10 shrink-0 place-items-center rounded-xl ${tone}`}><Icon className="size-5" /></span>
+            <span aria-hidden="true" className="text-sm font-bold text-muted-foreground">0{index + 1}</span>
+          </div>
+          <div><h3 className="font-semibold">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{text}</p></div>
+        </li>)}
+      </ol>
+      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-4 text-sm text-muted-foreground">
+        <LogIn aria-hidden="true" className="size-5 shrink-0 text-[#ff9f5a]" />
+        <p className="min-w-0 flex-1"><Link to="/login" className="font-medium text-primary underline-offset-4 hover:underline">Đã có tài khoản? Đăng nhập</Link> để xem vé của bạn. Nếu cần hỗ trợ, hãy liên hệ rạp nơi đặt vé.</p>
+      </div>
+    </div>}
     <Dialog.Root open={confirmOpen} onOpenChange={(open) => { if (!cancel.isPending) setConfirmOpen(open); }}>
       <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" /><Dialog.Content onOpenAutoFocus={(event) => { event.preventDefault(); keepRef.current?.focus(); }} className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card p-5 shadow-xl sm:p-6">
         <Dialog.Title className="text-xl font-semibold">Xác nhận hủy cả đơn vé?</Dialog.Title>
