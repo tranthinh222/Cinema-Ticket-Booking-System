@@ -120,6 +120,7 @@ export function createBookingStore(
             booking: existing,
             seats: existingSeats,
             combos: existingCombos,
+            expiresAt: verifiedHold.expiresAt ?? null,
           };
         }
 
@@ -218,15 +219,20 @@ export function createBookingStore(
           booking,
           seats: insertedSeats,
           combos: insertedCombos,
+          expiresAt: verifiedHold.expiresAt ?? null,
         };
       });
 
       const resolvedReturnUrl = buildReturnUrl(returnUrl, persisted.booking.code, getClientOrigin);
+      const parsedExpiry = persisted.expiresAt ? new Date(persisted.expiresAt) : null;
+      const expiresAtIso =
+        parsedExpiry && !Number.isNaN(parsedExpiry.getTime()) ? parsedExpiry.toISOString() : undefined;
       const payment = await paymentClient.createPayment({
         bookingId: persisted.booking.id,
         amount: persisted.booking.total_amount,
         idempotencyKey: `booking-${persisted.booking.id}`,
         returnUrl: resolvedReturnUrl,
+        ...(expiresAtIso ? { expiresAt: expiresAtIso } : {}),
         requestId,
       });
 

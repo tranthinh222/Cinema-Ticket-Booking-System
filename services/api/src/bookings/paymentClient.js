@@ -9,7 +9,7 @@ const DEFAULT_TIMEOUT_MS = 5000;
  */
 export function createPaymentClient({ config, request = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   return {
-    async createPayment({ bookingId, amount, idempotencyKey, returnUrl, requestId } = {}) {
+    async createPayment({ bookingId, amount, idempotencyKey, returnUrl, expiresAt, requestId } = {}) {
       let resolvedConfig;
       try {
         resolvedConfig = config ?? getPaymentConfig();
@@ -45,6 +45,7 @@ export function createPaymentClient({ config, request = fetch, timeoutMs = DEFAU
             amount,
             idempotencyKey,
             returnUrl,
+            ...(expiresAt ? { expiresAt } : {}),
           }),
           signal: AbortSignal.timeout(timeoutMs),
         });
