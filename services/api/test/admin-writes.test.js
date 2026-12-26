@@ -66,6 +66,8 @@ test('protected operations are marked with the bearer scheme in OpenAPI', async 
     '/api/auth/me',
     '/api/admin/bookings',
     '/api/admin/bookings/{id}',
+    '/api/admin/users',
+    '/api/admin/users/{id}',
     '/api/bookings/mine',
     '/api/showtimes/{id}/attendees',
   ]);
