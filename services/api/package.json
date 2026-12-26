@@ -12,7 +12,8 @@
     "migrate:rollback": "knex migrate:rollback",
     "migrate:make": "knex migrate:make",
     "seed:run": "knex seed:run",
-    "test:integration": "node --test test/movie-catalog.integration.test.js"
+    "test:integration": "node --test test/movie-catalog.integration.test.js",
+    "test:auth": "node --test \"test/auth-*.test.js\" \"test/users*.test.js\" test/admin-users-api.integration.test.js"
   },
   "keywords": [],
   "author": "",
