@@ -172,7 +172,7 @@ test("customer completes booking, pays via mock gateway, receives e-ticket email
   // Verify e-ticket email arrived in Mailpit
   await expect
     .poll(async () => {
-      const res = await request.get(`http://127.0.0.1:8025/api/v1/messages?limit=20`);
+      const res = await request.get(`${process.env.E2E_MAILPIT_URL || "http://127.0.0.1:8025"}/api/v1/messages?limit=20`);
       if (!res.ok()) return false;
       const body = await res.json();
       return (body.messages || []).some(
