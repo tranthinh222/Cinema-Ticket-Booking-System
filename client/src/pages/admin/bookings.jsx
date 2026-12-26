@@ -139,7 +139,7 @@ export function BookingWorkspace({ viewer, source = bookingSource }) {
 
   return (
     <section className="mt-4 space-y-4">
-      <title>Quản lý đặt chỗ | Quản trị Cinema</title>
+      <title>Quản lý đặt chỗ | StarReel Quản trị</title>
       <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight">Quản lý đặt chỗ</h1>
       {viewer.role === "manager" && <p className="text-sm text-muted-foreground">Phạm vi xem là cụm rạp được phân công.</p>}
       <BookingFilters cinemaQuery={viewer.role === "admin" ? cinemas : null}

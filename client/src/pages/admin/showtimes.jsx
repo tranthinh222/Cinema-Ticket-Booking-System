@@ -139,7 +139,7 @@ export function Component() {
 
   return (
     <section className="mt-4 space-y-5">
-      <title>Quản lý suất chiếu | Quản trị Cinema</title>
+      <title>Quản lý suất chiếu | StarReel Quản trị</title>
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Vận hành suất chiếu</h1>
         <p className="mt-1 text-sm text-muted-foreground">

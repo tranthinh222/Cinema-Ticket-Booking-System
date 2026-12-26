@@ -39,7 +39,7 @@ export function Component() {
   }
 
   return <section>
-    <title>{`${slug ? "Sửa phim" : "Thêm phim"} | Quản trị Cinema`}</title>
+    <title>{`${slug ? "Sửa phim" : "Thêm phim"} | StarReel Quản trị`}</title>
     {genres.isPending || (slug && movie.isPending) ? <div role="status" aria-label="Đang tải biểu mẫu phim" className="mt-5 space-y-4"><Skeleton className="h-20" /><Skeleton className="h-80" /></div>
       : genres.isError || (slug && movie.isError) ? <div role="alert" className="mt-5 rounded-xl border bg-card p-5">Không tải được dữ liệu phim. <Button variant="link" onClick={() => { genres.refetch(); if (slug) movie.refetch(); }}>Thử lại</Button> <Link to={backPath} className="underline">Về danh sách</Link></div>
         : <MovieEditor movie={slug ? movie.data : null} genres={genres.data.data} onClose={() => leave()} onSaved={leave} onDirtyChange={setDirty} />}

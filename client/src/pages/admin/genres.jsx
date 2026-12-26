@@ -144,7 +144,7 @@ export function Component() {
   }
 
   return <section className="mt-4 flex flex-col gap-5">
-    <title>Thể loại | Quản trị Cinema</title>
+    <title>Thể loại | StarReel Quản trị</title>
     <header className="flex flex-wrap items-center justify-between gap-3">
       <div><h1 className="text-3xl font-bold tracking-tight">Quản lý thể loại</h1><p className="mt-1 text-sm text-muted-foreground">Tổ chức thể loại dùng trong danh mục phim.</p></div>
       <Button onClick={() => open("create")} disabled={Boolean(selection)}><Plus aria-hidden="true" data-icon="inline-start" />Thêm thể loại</Button>
