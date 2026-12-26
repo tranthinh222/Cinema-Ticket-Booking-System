@@ -97,8 +97,7 @@ test("guest books and pays through the UI, then looks up and cancels the ticket"
   await expect.poll(async () => (await database("bookings").where({ code }).first("status"))?.status)
     .toBe("confirmed");
   await page.getByRole("link", { name: "Tra cứu đặt chỗ" }).click();
-  await page.getByRole("textbox", { name: "Mã đặt vé" }).fill(code);
-  await page.getByRole("button", { name: "Tra cứu", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Mã đặt vé" })).toHaveValue(code);
   await expect(page.getByRole("heading", { name: fixture.movieTitle })).toBeVisible();
   await expect(page.getByText("Hiệu lực", { exact: true })).toBeVisible();
 
@@ -116,8 +115,7 @@ test("guest books and pays through the UI, then looks up and cancels the ticket"
   await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé" })).toBeVisible();
 
   await page.reload();
-  await page.getByRole("textbox", { name: "Mã đặt vé" }).fill(code);
-  await page.getByRole("button", { name: "Tra cứu", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Mã đặt vé" })).toHaveValue(code);
   await expect(page.getByText("Đã hủy", { exact: true })).toBeVisible();
   const seat = await database("showtime_seats").where({ showtime_id: fixture.showtimeId, seat_id: fixture.seatId }).first("status");
   expect(seat.status).toBe("available");

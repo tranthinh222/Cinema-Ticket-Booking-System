@@ -151,6 +151,27 @@ test('customer booking history over HTTP and PostgreSQL', {
     });
   });
 
+  await t.test('looks up an account booking only for its owner', async () => {
+    async function lookup(code, accessToken, status) {
+      const response = await fetch(`${base}/api/guest-bookings/${code}`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get('cache-control'), 'no-store');
+      return response.json();
+    }
+    assert.equal((await lookup('DEMOBK01', null, 404)).code, 'BOOKING_NOT_FOUND');
+    assert.equal((await lookup('DEMOBK01', await login(otherEmail), 404)).code, 'BOOKING_NOT_FOUND');
+    const owned = await lookup('DEMOBK01', token, 200);
+    assert.equal(owned.code, 'DEMOBK01');
+    assert.equal(owned.accountBooking, true);
+    assert.equal(owned.cancellation.eligible, false);
+    assert.equal(Object.hasOwn(owned, 'customer_phone'), false);
+    assert.equal((await lookup('OTHER-CUSTOMER', token, 404)).code, 'BOOKING_NOT_FOUND');
+    const guest = await lookup('DEMOBK02', token, 200);
+    assert.equal(guest.accountBooking, false);
+  });
+
   await t.test('returns only the history DTO and preserves saved amounts and seat positions', async () => {
     const { data: [, row] } = await history(token);
     const room = await trx('rooms').where({ id: showtime.room_id }).first('name');

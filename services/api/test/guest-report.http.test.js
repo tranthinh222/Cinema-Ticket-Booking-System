@@ -16,7 +16,7 @@ test('guest inputs and sales reports enforce validation, privacy and cinema scop
   const app = express();
   app.use(express.json());
   app.use('/api', createGuestBookingRouter(null, { store: {
-    lookup: async (code) => { called.push(['lookup', code]); return { code, status: 'pending' }; },
+    lookup: async (code, userId) => { called.push(['lookup', code, userId]); return { code, status: 'pending' }; },
     cancel: async (code, phone) => { called.push(['cancel', code, phone]); throw new HttpError(404, 'Không tìm thấy đặt chỗ.'); },
   } }));
   app.use('/api', createReportsRouter(null, { salesReport: async (filters) => { called.push(['report', filters]); return { summary: { gross: 0 } }; } }));
@@ -36,6 +36,7 @@ test('guest inputs and sales reports enforce validation, privacy and cinema scop
   assert.equal(found.headers.get('cache-control'), 'no-store');
   assert.equal(found.headers.get('x-content-type-options'), 'nosniff');
   assert.deepEqual(await found.json(), { code: 'GUEST123', status: 'pending' });
+  assert.deepEqual(called.at(-1), ['lookup', 'GUEST123', null]);
   const wrongPhone = await fetch(`${base}/guest-bookings/GUEST123/cancel`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: '0900000001' }),
   });
@@ -45,6 +46,9 @@ test('guest inputs and sales reports enforce validation, privacy and cinema scop
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone: "09' OR 1=1" }),
   });
   assert.equal(invalidPhone.status, 400);
+  const owned = await get('/guest-bookings/OWNED123', await login('customer'));
+  assert.equal(owned.status, 200);
+  assert.deepEqual(called.at(-1), ['lookup', 'OWNED123', 1]);
 
   const period = '/reports/sales?from=2026-12-01&to=2026-12-31';
   const anonymousReport = await get(period);
