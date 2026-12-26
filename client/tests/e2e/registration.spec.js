@@ -42,7 +42,15 @@ async function register(page, account) {
   await expect(page.getByRole("heading", { name: "Kiểm tra email của bạn" })).toBeVisible();
 }
 
+async function submitSignIn(page, account) {
+  await page.goto("/login");
+  await page.getByLabel("Email", { exact: true }).fill(account.email);
+  await page.getByLabel("Mật khẩu", { exact: true }).fill(account.password);
+  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
+}
 
+const openLink = (page, link) => page.goto(`${link.pathname}${link.search}`);
+const accountMenu = (page, account) => page.getByLabel(`Tài khoản của ${account.fullName}`);
 const findUser = (email) => database("users").where({ email }).first();
 
 test("a visitor registers and receives the verification email in Mailpit", async ({ page }) => {
@@ -64,4 +72,31 @@ test("a visitor registers and receives the verification email in Mailpit", async
   expect(user).toMatchObject({ full_name: account.fullName, phone: account.phone, role: "customer", email_verified_at: null });
   expect(user.password_hash).toMatch(/^\$2[aby]\$/);
   expect(user.password_hash).not.toContain(account.password);
+});
+
+test("the new customer opens the link, signs in and sees the account", async ({ page }) => {
+  const account = customer("verify");
+  await register(page, account);
+  const link = verificationLink(await waitForEmail(account.email));
+
+  await openLink(page, link);
+  await expect(page.getByRole("heading", { name: "Email đã được xác thực" })).toBeVisible();
+  expect((await findUser(account.email)).email_verified_at).not.toBeNull();
+
+  // Opening the same link again is harmless.
+  await openLink(page, link);
+  await expect(page.getByRole("heading", { name: "Email đã được xác thực" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Đăng nhập", exact: true }).last().click();
+  await expect(page).toHaveURL(/\/login$/);
+  await submitSignIn(page, account);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(accountMenu(page, account)).toBeVisible();
+
+  await accountMenu(page, account).click();
+  await page.getByRole("link", { name: "Hồ sơ cá nhân" }).click();
+  await expect(page.getByRole("heading", { name: "Hồ sơ cá nhân" })).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue(account.email);
+  await expect(page.getByLabel("Họ tên")).toHaveValue(account.fullName);
+  await expect(page.getByLabel("Số điện thoại")).toHaveValue(account.phone);
 });
