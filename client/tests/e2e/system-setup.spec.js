@@ -17,10 +17,11 @@ function connect() {
   const value = process.env.E2E_DATABASE_URL;
   if (!value) throw new Error("Set E2E_DATABASE_URL using the system setup E2E guide.");
   const url = localUrl(value, ["postgresql:", "postgres:"]);
-  // The existing GitHub Actions job owns its Compose database for the lifetime of the job.
+  // CI and the local E2E runner own disposable Compose databases for the whole suite.
   const onGitHub = process.env.CI === "true" && process.env.GITHUB_ACTIONS === "true";
+  const isolatedStack = process.env.E2E_ISOLATED_STACK === "1";
   if (url.search || url.hash ||
-    (url.pathname !== `/${dedicatedDatabase}` && !(onGitHub && url.pathname === "/cinema_api"))) {
+    (url.pathname !== `/${dedicatedDatabase}` && !((onGitHub || isolatedStack) && url.pathname === "/cinema_api"))) {
     throw new Error("Use the dedicated system setup E2E database.");
   }
   return knex({ client: "pg", connection: value, pool: { min: 0, max: 2 } });
