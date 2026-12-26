@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { connectLocalDatabase, deleteAccounts, newCustomer } from "./support/accounts.js";
-import { verificationLink, waitForEmail } from "./support/mailpit.js";
+import { messagesTo, verificationLink, waitForEmail } from "./support/mailpit.js";
 
 // Spec 2.2 "Đăng ký tài khoản": register → verify the email → sign in → see the
 // account. Runs on the Docker Compose stack: real API, notification service and Mailpit.
@@ -141,4 +141,43 @@ test("a broken or missing token shows the request-a-new-link form", async ({ pag
   await page.getByLabel("Email đã đăng ký").fill("nobody@example.test");
   await page.getByRole("button", { name: "Nhận liên kết mới" }).click();
   await expect(page.getByRole("button", { name: "Gửi lại email xác thực" })).toBeVisible();
+});
+
+test("the form explains invalid input and sends nothing to the API", async ({ page }) => {
+  const registerCalls = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().endsWith("/auth/register")) registerCalls.push(request);
+  });
+
+  await page.goto("/register");
+  await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  for (const message of ["Vui lòng nhập họ tên.", "Vui lòng nhập email.", "Mật khẩu cần ít nhất 8 ký tự.", "Vui lòng nhập lại mật khẩu."]) {
+    await expect(page.getByText(message)).toBeVisible();
+  }
+  await expect(page.getByLabel("Họ tên")).toHaveAttribute("aria-invalid", "true");
+
+  const account = newCustomer("invalid");
+  await fillRegistration(page, { ...account, phone: "12345" }, { email: "khong-phai-email", confirm: `${account.password}x` });
+  await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await expect(page.getByText("Email không hợp lệ.")).toBeVisible();
+  await expect(page.getByText("Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.")).toBeVisible();
+  await expect(page.getByText("Mật khẩu nhập lại chưa khớp.")).toBeVisible();
+
+  expect(registerCalls).toHaveLength(0);
+  await expect(page.getByRole("heading", { name: "Đăng ký tài khoản" })).toBeVisible();
+});
+
+test("an email that is already registered is refused, whatever its case", async ({ page }) => {
+  const account = customer("taken");
+  await register(page, account);
+  await waitForEmail(account.email);
+
+  await fillRegistration(page, { ...account, fullName: "Người khác" }, { email: `  ${account.email.toUpperCase()}  ` });
+  await page.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await expect(page.getByText("Email này đã được đăng ký.")).toBeVisible();
+  await expect(page.getByLabel("Email", { exact: true })).toBeFocused();
+
+  const rows = await database("users").whereRaw("lower(email) = ?", [account.email]).select("full_name");
+  expect(rows).toEqual([{ full_name: account.fullName }]);
+  expect(await messagesTo(account.email)).toHaveLength(1);
 });
