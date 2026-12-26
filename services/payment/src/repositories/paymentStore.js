@@ -36,9 +36,10 @@ async function createOrGetDelivery(trx, { transaction, eventId, eventType }) {
  * Knex-backed repository for cinema_payment ERD tables:
  * payment_transactions and webhook_deliveries.
  */
-export function createPaymentStore(db) {
+export function createPaymentStore(db, { defaultExpiryMinutes = 10 } = {}) {
   return {
-    async createTransaction({ bookingId, amount, idempotencyKey, returnUrl }) {
+    async createTransaction({ bookingId, amount, idempotencyKey, returnUrl, expiresAt = null }) {
+      const resolvedExpiresAt = expiresAt ? new Date(expiresAt) : null;
       return db.transaction(async (trx) => {
         const [inserted] = await trx('payment_transactions')
           .insert({
@@ -47,6 +48,8 @@ export function createPaymentStore(db) {
             status: 'pending',
             idempotency_key: idempotencyKey,
             return_url: returnUrl,
+            expires_at:
+              resolvedExpiresAt ?? trx.raw('now() + make_interval(mins => ?)', [defaultExpiryMinutes]),
           })
           .onConflict('idempotency_key')
           .ignore()

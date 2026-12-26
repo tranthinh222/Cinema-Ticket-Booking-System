@@ -45,6 +45,14 @@ const completePaymentSchema = z.object({
   outcome: z.enum(['succeeded', 'failed']),
 });
 
+const expiresAtSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && !Number.isNaN(Date.parse(value)),
+    'expiresAt must be a valid ISO-8601 datetime with timezone',
+  );
+
 function createCheckoutToken(transaction, secret) {
   return crypto
     .createHmac('sha256', String(secret))
@@ -441,6 +449,7 @@ export function createPaymentsRouter({
   webhookMaxTotalAttempts = 8,
   webhookRetryDelaysMs,
   webhookBaseNextRetryDelayMs,
+  paymentExpiryMinutes = 10,
   fetchFn,
 }) {
   const router = Router();
@@ -451,6 +460,7 @@ export function createPaymentsRouter({
     amount: z.number().int().positive().max(PG_INT4_MAX),
     idempotencyKey: z.string().trim().min(4).max(128),
     returnUrl: safeHttpUrl,
+    expiresAt: expiresAtSchema.optional(),
   });
 
   function requireStore(res) {
