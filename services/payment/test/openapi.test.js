@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { errorHandler } from '../src/middlewares/errorHandler.js';
 import { generateOpenApiDocument } from '../src/openapi/document.js';
 
 async function startServer(app) {
@@ -49,8 +50,14 @@ describe('payment OpenAPI 3.1 document', () => {
       expect.arrayContaining(['200', '201', '400', '401', '409', '503']),
     );
     expect(doc.components.schemas.CreatePaymentRequest.properties).toHaveProperty('expiresAt');
+    expect(doc.components.schemas.CreatePaymentRequest.properties.bookingId.maximum).toBe(2_147_483_647);
+    expect(doc.components.schemas.CreatePaymentRequest.properties.amount.maximum).toBe(2_147_483_647);
+
+    const getPayment = doc.paths['/payments/{id}'].get;
+    expect(getPayment.security).toEqual([{ InternalApiKey: [] }, { CheckoutTokenQuery: [] }]);
 
     const completePayment = doc.paths['/payments/{id}/complete'].post;
+    expect(completePayment.security).toEqual([{ CheckoutTokenQuery: [] }, {}]);
     expect(Object.keys(completePayment.requestBody.content)).toEqual(
       expect.arrayContaining(['application/json', 'application/x-www-form-urlencoded']),
     );
@@ -111,5 +118,33 @@ describe('payment documentation endpoints', () => {
 
     const cssRes = await server.request('/docs/swagger-ui.css');
     expect(cssRes.status).toBe(200);
+  });
+
+  it('honors err.status and err.code in errorHandler for 503 documentation errors', () => {
+    let statusCode;
+    let payload;
+    const res = {
+      status(code) {
+        statusCode = code;
+        return this;
+      },
+      json(body) {
+        payload = body;
+        return this;
+      },
+    };
+    const err = Object.assign(new Error('Documentation dependencies are unavailable'), {
+      status: 503,
+      code: 'DOCS_UNAVAILABLE',
+    });
+
+    errorHandler(err, {}, res, () => {});
+    expect(statusCode).toBe(503);
+    expect(payload).toEqual({
+      error: {
+        code: 'DOCS_UNAVAILABLE',
+        message: 'Documentation dependencies are unavailable',
+      },
+    });
   });
 });

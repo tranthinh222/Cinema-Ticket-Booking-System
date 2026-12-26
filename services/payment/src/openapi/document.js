@@ -3,6 +3,8 @@ import { z } from 'zod';
 
 extendZodWithOpenApi(z);
 
+const PG_INT4_MAX = 2_147_483_647;
+
 function jsonContent(description, schema) {
   return {
     description,
@@ -94,8 +96,8 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
 
   const createPaymentRequestSchema = z
     .object({
-      bookingId: z.number().int().positive(),
-      amount: z.number().int().positive(),
+      bookingId: z.number().int().positive().max(PG_INT4_MAX),
+      amount: z.number().int().positive().max(PG_INT4_MAX),
       idempotencyKey: z.string().min(4).max(128).optional(),
       returnUrl: z.url({ protocol: /^https?$/ }),
       expiresAt: z.iso.datetime({ offset: true }).optional(),
@@ -222,7 +224,7 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
       400: jsonContent('Validation error or conflicting idempotencyKey header/body', validationErrorResponseSchema),
       401: jsonContent('Missing or invalid internal API key', errorResponseSchema),
       409: jsonContent('IDEMPOTENCY_KEY_CONFLICT — key reused with different parameters', errorResponseSchema),
-      503: jsonContent('PAYMENT_STORE_UNAVAILABLE', errorResponseSchema),
+      503: jsonContent('PAYMENT_STORE_UNAVAILABLE or INTERNAL_AUTH_NOT_CONFIGURED', errorResponseSchema),
     },
   });
 
@@ -233,6 +235,7 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
     summary: 'Get transaction JSON or render mock checkout HTML',
     description:
       'Content-negotiated endpoint. Requests preferring JSON (Accept: application/json) require x-api-key and return the transaction record. Browser requests (Accept: text/html) validate the checkout token query parameter and render the mock checkout page (transitioning overdue pending transactions to expired).',
+    security: [{ InternalApiKey: [] }, { CheckoutTokenQuery: [] }],
     request: {
       params: transactionIdParam,
       query: checkoutTokenQuery,
@@ -249,7 +252,7 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
       401: jsonContent('Missing or invalid internal API key for JSON inspection', errorResponseSchema),
       403: jsonContent('INVALID_CHECKOUT_TOKEN', errorResponseSchema),
       404: jsonContent('TRANSACTION_NOT_FOUND', errorResponseSchema),
-      503: jsonContent('PAYMENT_STORE_UNAVAILABLE', errorResponseSchema),
+      503: jsonContent('PAYMENT_STORE_UNAVAILABLE or INTERNAL_AUTH_NOT_CONFIGURED', errorResponseSchema),
     },
   });
 
@@ -260,6 +263,7 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
     summary: 'Complete a mock payment transaction and dispatch HMAC webhook',
     description:
       'Records outcome (succeeded or failed) atomically, logs an outbox row in webhook_deliveries, and dispatches an HMAC-SHA256 signed webhook to API_WEBHOOK_URL with immediate retries. Form submissions receive a 303 redirect to return_url; JSON callers receive the updated transaction and sanitized webhook delivery status.',
+    security: [{ CheckoutTokenQuery: [] }, {}],
     request: {
       params: transactionIdParam,
       query: checkoutTokenQuery,
@@ -280,7 +284,10 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
           Location: z.url({ protocol: /^https?$/ }),
         }),
       },
-      400: jsonContent('VALIDATION_ERROR or INVALID_TRANSACTION_ID', errorResponseSchema),
+      400: jsonContent(
+        'VALIDATION_ERROR or INVALID_TRANSACTION_ID',
+        z.union([validationErrorResponseSchema, errorResponseSchema]),
+      ),
       403: jsonContent('INVALID_CHECKOUT_TOKEN', errorResponseSchema),
       404: jsonContent('TRANSACTION_NOT_FOUND', errorResponseSchema),
       409: jsonContent('TRANSACTION_EXPIRED or TRANSACTION_ALREADY_FINALIZED', errorResponseSchema),
@@ -308,7 +315,10 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
       200: jsonContent('Retry batch completed', retryWebhooksResponseSchema),
       400: jsonContent('VALIDATION_ERROR', validationErrorResponseSchema),
       401: jsonContent('Missing or invalid internal API key', errorResponseSchema),
-      503: jsonContent('PAYMENT_STORE_UNAVAILABLE or WEBHOOK_SECRET_NOT_CONFIGURED', errorResponseSchema),
+      503: jsonContent(
+        'PAYMENT_STORE_UNAVAILABLE, INTERNAL_AUTH_NOT_CONFIGURED, or WEBHOOK_SECRET_NOT_CONFIGURED',
+        errorResponseSchema,
+      ),
     },
   });
 
