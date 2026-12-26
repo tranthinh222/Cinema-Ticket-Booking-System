@@ -77,7 +77,8 @@ test('protected operations are marked with the bearer scheme in OpenAPI', async 
         && !path.startsWith('/api/webhooks/')
         && !publicGuestWrites.has(path);
       const protectedRead = method === 'get' && protectedReads.has(path);
-      assert.equal(Boolean(operation.security), protectedWrite || protectedRead, `${method} ${path}`);
+      const sessionRoute = ['/api/auth/refresh', '/api/auth/logout'].includes(path);
+      assert.equal(Boolean(operation.security), protectedWrite || protectedRead || sessionRoute, `${method} ${path}`);
     }
   }
 });

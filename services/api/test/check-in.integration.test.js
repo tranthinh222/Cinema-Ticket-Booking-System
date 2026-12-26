@@ -9,6 +9,7 @@ import { up as createCinemas } from '../src/db/migrations/20261203000100_create_
 import { up as createRooms } from '../src/db/migrations/20261203000200_create_rooms_ticket_prices_and_seats.js';
 import { up as createMovies } from '../src/db/migrations/20261203000300_create_movie_catalog.js';
 import { up as createUsers } from '../src/db/migrations/20261204000000_create_users.js';
+import { up as createTokens } from '../src/db/migrations/20261204000100_create_refresh_tokens_and_user_tokens.js';
 import { up as createShowtimes } from '../src/db/migrations/20261205000000_create_showtimes.js';
 import { up as createSeatHolds } from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import { up as createBookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
@@ -59,7 +60,7 @@ async function setup(trx) {
   await trx.raw('CREATE SCHEMA ??', [schema]);
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
   for (const migration of [
-    installPrerequisites, createCinemas, createRooms, createMovies, createUsers,
+    installPrerequisites, createCinemas, createRooms, createMovies, createUsers, createTokens,
     createShowtimes, createSeatHolds, createBookings, removeRefunds,
   ]) {
     await migration(trx);

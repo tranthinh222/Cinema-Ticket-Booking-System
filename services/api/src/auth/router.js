@@ -1,12 +1,17 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import cookieParser from 'cookie-parser';
+import { getHttpConfig } from '../config/env.js';
+import { HttpError } from '../errors/httpError.js';
 import { createAuthenticate } from '../middlewares/authenticate.js';
+import { requireTrustedOrigin } from '../middlewares/requireTrustedOrigin.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
 import {
   loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
   registerBody, registerResponseSchema, resendVerificationBody, verifyEmailBody,
 } from './schemas.js';
+import { REFRESH_COOKIE, refreshCookieMaxAge, refreshCookieOptions } from './refreshTokens.js';
 import { createAuthService } from './service.js';
 import { createAuthStore } from './store.js';
 
@@ -18,10 +23,15 @@ function noStore(req, res, next) {
   next();
 }
 
-export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail } = {}) {
+export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail,
+  allowedOrigins = getHttpConfig().allowedOrigins,
+} = {}) {
   const service = createAuthService({ store, tokenOptions, sendVerificationEmail });
   const router = Router();
   router.use(noStore);
+  router.use(cookieParser());
+  const sessionMeta = (req) => ({ userAgent: req.get('user-agent'), ip: req.ip });
+  const setRefreshCookie = (res, token) => res.cookie(REFRESH_COOKIE, token, { ...refreshCookieOptions, maxAge: refreshCookieMaxAge });
 
   router.post('/register', validate({ body: registerBody }), async (req, res) => {
     res.status(201).json(await service.register(res.locals.validated.body));
@@ -36,7 +46,31 @@ export function createAuthModule(database, { store = createAuthStore(database), 
   });
 
   router.post('/login', validate({ body: loginBody }), async (req, res) => {
-    res.json(await service.login(res.locals.validated.body));
+    const body = await service.login(res.locals.validated.body);
+    setRefreshCookie(res, await service.startSession(body.user.id, sessionMeta(req)));
+    res.json(body);
+  });
+
+  const trustedOrigin = requireTrustedOrigin(allowedOrigins);
+  const clearRefreshCookie = (res) => res.clearCookie(REFRESH_COOKIE, refreshCookieOptions);
+
+  router.post('/refresh', trustedOrigin, async (req, res) => {
+    try {
+      const { body, refreshToken } = await service.refresh(req.cookies[REFRESH_COOKIE], sessionMeta(req));
+      setRefreshCookie(res, refreshToken);
+      res.json(body);
+    } catch (error) {
+      // A refused session cannot be used again: let the browser drop the cookie.
+      if (error instanceof HttpError) clearRefreshCookie(res);
+      throw error;
+    }
+  });
+
+  // Always succeeds, so that signing out works even with an unknown or expired cookie.
+  router.post('/logout', trustedOrigin, async (req, res) => {
+    await service.logout(req.cookies[REFRESH_COOKIE]);
+    clearRefreshCookie(res);
+    res.status(204).end();
   });
 
   router.get('/me', createAuthenticate(tokenOptions), async (req, res) => {
@@ -93,7 +127,8 @@ export function createAuthModule(database, { store = createAuthStore(database), 
       path: '/api/auth/login',
       tags: ['Auth'],
       summary: 'Sign in with email and password',
-      description: 'Returns a 15-minute access token to send as `Authorization: Bearer <token>`. '
+      description: 'Returns a 15-minute access token to send as `Authorization: Bearer <token>`, '
+        + 'and sets the HttpOnly refresh token cookie (7 days). '
         + 'Five wrong passwords in a row lock the account for 15 minutes.',
       request: { body: { required: true, content: { 'application/json': { schema: loginBody } } } },
       responses: {
@@ -103,6 +138,35 @@ export function createAuthModule(database, { store = createAuthStore(database), 
         403: jsonResponse('Account disabled (ACCOUNT_DISABLED) or email not verified (EMAIL_NOT_VERIFIED)', authError),
         423: jsonResponse('Account temporarily locked (ACCOUNT_LOCKED), see Retry-After', authError),
       },
+    });
+    registry.registerComponent('securitySchemes', 'refreshCookie', {
+      type: 'apiKey', in: 'cookie', name: REFRESH_COOKIE,
+      description: 'HttpOnly refresh token cookie set by POST /api/auth/login, sent only to /api/auth',
+    });
+    const cookieOrigin = 'Request from an origin that is not allowed (ORIGIN_NOT_ALLOWED)';
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/refresh',
+      tags: ['Auth'],
+      summary: 'Get a new access token with the refresh cookie',
+      description: 'Rotates the refresh token: the cookie is replaced and the old value stops working. '
+        + 'Sending an old value again ends every session of that sign-in. Requires an allowed Origin header.',
+      security: [{ refreshCookie: [] }],
+      responses: {
+        200: jsonResponse('New access token and a new refresh cookie', loginResponseSchema),
+        401: jsonResponse('No cookie (REFRESH_TOKEN_MISSING), unknown or expired (INVALID_REFRESH_TOKEN), '
+          + 'or already used (REFRESH_TOKEN_REUSED)', authError),
+        403: jsonResponse(`${cookieOrigin}, or account disabled (ACCOUNT_DISABLED)`, authError),
+      },
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/logout',
+      tags: ['Auth'],
+      summary: 'Sign out this session',
+      description: 'Revokes the refresh tokens of this sign-in and clears the cookie. Requires an allowed Origin header.',
+      security: [{ refreshCookie: [] }],
+      responses: { 204: { description: 'Signed out' }, 403: jsonResponse(cookieOrigin, authError) },
     });
     registry.registerPath({
       method: 'get',

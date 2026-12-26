@@ -9,6 +9,7 @@ import { up as cinemas } from '../src/db/migrations/20261203000100_create_cinema
 import { up as rooms } from '../src/db/migrations/20261203000200_create_rooms_ticket_prices_and_seats.js';
 import { up as movies } from '../src/db/migrations/20261203000300_create_movie_catalog.js';
 import { up as users } from '../src/db/migrations/20261204000000_create_users.js';
+import { up as createTokens } from '../src/db/migrations/20261204000100_create_refresh_tokens_and_user_tokens.js';
 import { up as showtimes } from '../src/db/migrations/20261205000000_create_showtimes.js';
 import { up as holds } from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import { up as bookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
@@ -28,7 +29,7 @@ async function setup(trx, password) {
   const schema = 'customer_history_' + randomUUID().replaceAll('-', '');
   await trx.raw('CREATE SCHEMA ??', [schema]);
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
-  for (const migrate of [prerequisites, cinemas, rooms, movies, users, showtimes, holds, bookings, removeRefunds]) {
+  for (const migrate of [prerequisites, cinemas, rooms, movies, users, createTokens, showtimes, holds, bookings, removeRefunds]) {
     await migrate(trx);
   }
   await seedCinemas(trx);

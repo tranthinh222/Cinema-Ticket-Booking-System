@@ -2,6 +2,7 @@ import { HttpError } from '../errors/httpError.js';
 import { hashPassword, verifyPassword } from './password.js';
 import { toPublicUser } from './store.js';
 import { signAccessToken } from './tokens.js';
+import { createRefreshToken, isRefreshToken, newFamilyId } from './refreshTokens.js';
 import { createVerificationMailer, createVerificationToken, hashToken } from './verification.js';
 
 // Same answer for an unknown email and a wrong password (no user enumeration).
@@ -30,6 +31,39 @@ export function createAuthService({
   }
 
   return {
+    // Returns the raw refresh token to put in the cookie.
+    async startSession(userId, meta = {}) {
+      const { token, tokenHash } = createRefreshToken();
+      await store.insertRefreshToken({ userId, tokenHash, familyId: newFamilyId(), ...meta });
+      return token;
+    },
+
+    async refresh(token, meta = {}) {
+      const signInAgain = (code, message) => new HttpError(401, message, { code });
+      if (token === undefined) throw signInAgain('REFRESH_TOKEN_MISSING', 'No session to refresh');
+      if (!isRefreshToken(token)) throw signInAgain('INVALID_REFRESH_TOKEN', 'Invalid or expired session');
+      const next = createRefreshToken();
+      const result = await store.rotateRefreshToken(hashToken(token), { tokenHash: next.tokenHash, ...meta });
+      if (result.status === 'reused') {
+        throw signInAgain('REFRESH_TOKEN_REUSED', 'This session was ended for safety. Please sign in again');
+      }
+      if (result.status === 'disabled') {
+        throw new HttpError(403, 'This account has been disabled', { code: 'ACCOUNT_DISABLED' });
+      }
+      if (result.status !== 'rotated') throw signInAgain('INVALID_REFRESH_TOKEN', 'Invalid or expired session');
+
+      // Signed from the current row, so a new role or cinema applies at once.
+      const { accessToken, expiresIn } = await signAccessToken(result.user, tokenOptions);
+      return {
+        body: { access_token: accessToken, token_type: 'Bearer', expires_in: expiresIn, user: toPublicUser(result.user) },
+        refreshToken: next.token,
+      };
+    },
+
+    async logout(token) {
+      if (isRefreshToken(token)) await store.revokeSession(hashToken(token));
+    },
+
     async register({ email, password, full_name: fullName, phone }) {
       const { token, tokenHash } = createVerificationToken();
       const passwordHash = await hashPassword(password);

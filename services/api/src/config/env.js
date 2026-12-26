@@ -36,6 +36,13 @@ const webhookEnvSchema = z.object({
   WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(30).max(3600).default(300),
 });
 
+// Browser origins allowed to call the API with cookies (CORS and the Origin check of
+// /auth/refresh and /auth/logout). Comma-separated; defaults to CLIENT_ORIGIN.
+const httpEnvSchema = z.object({
+  CLIENT_ORIGIN: z.url({ protocol: /^https?$/ }).default('http://localhost:5173'),
+  CORS_ORIGINS: z.string().optional(),
+});
+
 function parseEnv(schema, source) {
   const result = schema.safeParse(source);
   if (!result.success) {
@@ -82,10 +89,24 @@ export function loadWebhookConfig(source = process.env) {
   });
 }
 
+export function loadHttpConfig(source = process.env) {
+  const env = parseEnv(httpEnvSchema, source);
+  const origins = (env.CORS_ORIGINS || env.CLIENT_ORIGIN).split(',').map((value) => value.trim()).filter(Boolean);
+  const allowedOrigins = origins.map((value) => {
+    const url = URL.parse(value);
+    if (!url || !['http:', 'https:'].includes(url.protocol)) {
+      throw new Error(`Invalid API environment:\n  CORS_ORIGINS: not an http(s) origin: ${value}`);
+    }
+    return url.origin;
+  });
+  return Object.freeze({ allowedOrigins: Object.freeze([...new Set(allowedOrigins)]) });
+}
+
 let cached;
 let cachedNotification;
 let cachedPayment;
 let cachedWebhook;
+let cachedHttp;
 
 // Read lazily so that importing the app (tests, OpenAPI generation) does not
 // require secrets; server.js calls it at startup to fail fast instead.
@@ -107,4 +128,9 @@ export function getPaymentConfig() {
 export function getWebhookConfig() {
   cachedWebhook ??= loadWebhookConfig();
   return cachedWebhook;
+}
+
+export function getHttpConfig() {
+  cachedHttp ??= loadHttpConfig();
+  return cachedHttp;
 }
