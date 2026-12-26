@@ -12,7 +12,8 @@
     "migrate:rollback": "knex migrate:rollback",
     "migrate:make": "knex migrate:make",
     "seed:run": "knex seed:run",
-    "test:integration": "node --test test/movie-catalog.integration.test.js"
+    "test:integration": "node --test test/movie-catalog.integration.test.js",
+    "test:security": "node --test \"test/security-*.test.js\" test/auth-token-verify.test.js test/authenticate.test.js test/auth-refresh.test.js test/auth-refresh-tokens.test.js test/auth-refresh.integration.test.js test/trusted-origin.test.js test/cors.test.js"
   },
   "keywords": [],
   "author": "",
