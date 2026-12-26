@@ -25,8 +25,8 @@ those users, along with their sessions and email tokens.
 
 The [test overlay](../docker/compose.registration-e2e.yml) runs the stack in its own Compose
 project and binds every port to `127.0.0.1`, so it can run next to a development stack. It
-allows the Playwright origin `http://127.0.0.1:4174` and raises the auth rate limit, because
-repeated runs sign up many times from one IP. The rest of the stack is unchanged.
+allows the Playwright origin `http://127.0.0.1:4174` and raises the per-IP rate limits, because
+every request of a run comes from one IP. The rest of the stack is unchanged.
 
 Run from the repository root. Run `npm ci` once, and `npx playwright install chromium` if
 Chromium is missing.
@@ -102,7 +102,10 @@ The E2E job starts the regular stack with `docker compose up` and runs every spe
 job's `E2E_DATABASE_URL`. Playwright's Vite server proxies `/api` and keeps the browser's
 `Origin` header, so the job adds `http://127.0.0.1:4174` to `CORS_ORIGINS`. Without it,
 `/auth/refresh` would refuse the session restore with 403. The job also raises
-`RATE_LIMIT_AUTH_MAX`, because all specs sign in from the same runner IP.
+`RATE_LIMIT_AUTH_MAX` and `RATE_LIMIT_GLOBAL_MAX`: every request of every spec reaches the API
+from the same IP through the proxy, and the production limits (40 auth requests per 15 minutes,
+300 requests per minute) would refuse the later specs with 429, including the `/auth/refresh`
+call that restores a session after a reload.
 
 ## Results
 
