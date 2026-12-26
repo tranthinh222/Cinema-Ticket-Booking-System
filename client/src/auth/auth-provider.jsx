@@ -46,12 +46,16 @@ export function AuthProvider({ children }) {
     );
   }, [adopt]);
 
-  const signOut = useCallback(() => {
+  // Also used as a click handler: only a { notice } string is read from the argument.
+  const signOut = useCallback((options) => {
     attempt.current++;
     // The local sign-out does not wait: the API revokes the cookie in the background.
     revokeSession().catch(() => {});
-    dispatch({ type: "signed_out" });
+    const notice = typeof options?.notice === "string" ? options.notice : undefined;
+    dispatch({ type: "signed_out", notice });
   }, []);
+
+  const updateUser = useCallback((user) => dispatch({ type: "user_updated", user }), []);
 
   useEffect(() => {
     if (!session) return undefined;
@@ -76,8 +80,8 @@ export function AuthProvider({ children }) {
   useEffect(() => () => queryClient.clear(), [userId, queryClient]);
 
   const value = useMemo(
-    () => ({ ...state, signIn, signOut }),
-    [state, signIn, signOut],
+    () => ({ ...state, signIn, signOut, updateUser }),
+    [state, signIn, signOut, updateUser],
   );
   return <AuthContext value={value}>{children}</AuthContext>;
 }

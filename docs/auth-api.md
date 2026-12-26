@@ -86,6 +86,8 @@ Requires a bearer token. Returns the `user` object above, read fresh from the da
 
 Every auth response has `Cache-Control: no-store`.
 
+Profile edits, password changes and user administration are in [users-api.md](users-api.md).
+
 ## Errors
 
 Errors are `{ "error": "<message>", "code": "<CODE>" }`. The client should branch on `code`, not on the message.
