@@ -63,7 +63,9 @@ React application itself is client-side rendered and does not hydrate that page.
 | `/booking/:showtimeId`, `/booking/result` | Confirm a booking, redirect to mock payment and show its return status |
 | `/guest-bookings`, `/tra-cuu-ve` | Guest ticket lookup and cancellation |
 | `/booking-history` | Signed-in customer's booking history |
+| `/profile` | Signed-in user's name, phone and password |
 | `/admin/movies`, `/admin/bookings`, `/admin/reports` | Representative admin catalog, booking and sales routes |
+| `/admin/users` | Admin user list: roles, cinema assignment and disabling accounts |
 | `/login`, `/register`, `/verify-email` | Authentication and email verification |
 | `*` | Not-found page inside the customer layout |
 
@@ -126,7 +128,9 @@ Override timing per feature: seat availability needs its own polling/stale setti
 `AuthProvider` (`src/auth/auth-provider.jsx`) holds `{ session, expired }` in Context
 with `useReducer`. Import the hooks from `@/lib/session`:
 
-- `useAuth()`: `{ session, expired, signIn, signOut }`.
+- `useAuth()`: `{ session, expired, restoring, notice, signIn, signOut, updateUser }`.
+  `updateUser(user)` shows a saved profile without a new token; `signOut({ notice })`
+  ends the session with a message for the login page (used after a password change).
 - `useSession()`: `{ user, token, expiresAt }`, or `null` for a guest.
 - `adminRequest(path, options)`: API call with the admin's token. A 401 ends the session.
 
