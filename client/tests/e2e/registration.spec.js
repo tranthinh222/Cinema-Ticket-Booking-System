@@ -100,3 +100,45 @@ test("the new customer opens the link, signs in and sees the account", async ({ 
   await expect(page.getByLabel("Họ tên")).toHaveValue(account.fullName);
   await expect(page.getByLabel("Số điện thoại")).toHaveValue(account.phone);
 });
+
+test("sign-in waits for the verified email, and a resent link replaces the old one", async ({ page }) => {
+  const account = customer("resend");
+  await register(page, account);
+  const firstLink = verificationLink(await waitForEmail(account.email));
+
+  await submitSignIn(page, account);
+  await expect(page.getByRole("alert")).toHaveText("Email chưa được xác thực. Vui lòng mở liên kết trong email đã nhận.");
+  await expect(page).toHaveURL(/\/login$/);
+  expect(await database("refresh_tokens").where({ user_id: (await findUser(account.email)).id })).toHaveLength(0);
+
+  // A second email is allowed one minute after the first: move the first one back.
+  const user = await findUser(account.email);
+  await database("user_tokens").where({ user_id: user.id, type: "verify_email" })
+    .update({ created_at: database.raw("now() - interval '2 minutes'") });
+
+  await page.getByRole("button", { name: "Gửi lại email xác thực" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "email mới sẽ đến" })).toBeVisible();
+  const secondLink = verificationLink(await waitForEmail(account.email, { count: 2 }));
+  expect(secondLink.searchParams.get("token")).not.toBe(firstLink.searchParams.get("token"));
+
+  // The first link no longer works once a new one has been sent.
+  await openLink(page, firstLink);
+  await expect(page.getByRole("heading", { name: "Liên kết không còn hiệu lực" })).toBeVisible();
+  await expect(page.getByLabel("Email đã đăng ký")).toBeVisible();
+  expect((await findUser(account.email)).email_verified_at).toBeNull();
+
+  await openLink(page, secondLink);
+  await expect(page.getByRole("heading", { name: "Email đã được xác thực" })).toBeVisible();
+  await submitSignIn(page, account);
+  await expect(accountMenu(page, account)).toBeVisible();
+});
+
+test("a broken or missing token shows the request-a-new-link form", async ({ page }) => {
+  for (const path of ["/verify-email", "/verify-email?token=not-a-real-token-0000000000000000000000000"]) {
+    await page.goto(path);
+    await expect(page.getByRole("heading", { name: "Liên kết không còn hiệu lực" })).toBeVisible();
+  }
+  await page.getByLabel("Email đã đăng ký").fill("nobody@example.test");
+  await page.getByRole("button", { name: "Nhận liên kết mới" }).click();
+  await expect(page.getByRole("button", { name: "Gửi lại email xác thực" })).toBeVisible();
+});
