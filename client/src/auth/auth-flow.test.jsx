@@ -67,13 +67,13 @@ it("finishes public catalog requests when a customer session is restored after a
   let finishRefresh;
   let finishMovies;
   answers["/auth/refresh"] = new Promise((resolve) => { finishRefresh = resolve; });
-  answers["/movies?status=now_showing&sort=release_date&order=desc&limit=4"] = new Promise((resolve) => { finishMovies = resolve; });
+  answers["/movies?status=now_showing&sort=release_date&order=desc&limit=8"] = new Promise((resolve) => { finishMovies = resolve; });
   open("/");
   await screen.findByRole("heading", { name: "Hẹn bạn tại rạp chiếu phim." });
-  await vi.waitFor(() => expect(calls("/movies?status=now_showing&sort=release_date&order=desc&limit=4").length).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(calls("/movies?status=now_showing&sort=release_date&order=desc&limit=8").length).toBeGreaterThan(0));
   await act(async () => finishRefresh(account("customer")));
   await act(async () => finishMovies({ data: [{ id: 42, slug: "test-movie", title: "Phim sau khi quay lại", status: "now_showing" }] }));
-  await screen.findByText("Phim sau khi quay lại");
+  await screen.findByRole("heading", { name: "Phim sau khi quay lại" });
   expect(clear).not.toHaveBeenCalled();
   clear.mockRestore();
 });

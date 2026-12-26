@@ -53,6 +53,8 @@ for (const width of [360, 768, 1280]) {
       for (const link of await page
         .locator('nav a, [data-slot="button"]')
         .all()) {
+        // Parts shown only on wider screens (the featured movie) have no box here.
+        if (!(await link.isVisible())) continue;
         const box = await link.boundingBox();
         expect(box.height).toBeGreaterThanOrEqual(44);
       }
