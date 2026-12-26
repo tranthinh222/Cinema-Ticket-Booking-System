@@ -9,8 +9,8 @@ export function RouteError() {
     <main className="mx-auto flex min-h-svh max-w-2xl flex-col justify-center gap-5 px-6 py-20">
       <title>
         {notFound
-          ? "Không tìm thấy trang | Cinema"
-          : "Không thể tải trang | Cinema"}
+          ? "Không tìm thấy trang | StarReel"
+          : "Không thể tải trang | StarReel"}
       </title>
       <h1 className="text-3xl font-bold tracking-tight">
         {notFound ? "Không tìm thấy trang" : "Không thể tải trang"}

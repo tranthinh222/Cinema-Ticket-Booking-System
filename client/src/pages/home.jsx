@@ -55,7 +55,7 @@ export function Component() {
   const featuredPoster = safeMovieImageUrl(featured?.poster_url);
 
   return <div className="flex flex-col gap-12 sm:gap-16">
-    <title>Cinema — Trang chủ</title>
+    <title>StarReel — Trang chủ</title>
     <section className="relative overflow-hidden rounded-3xl bg-[#1d1640] px-6 py-10 text-white shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:px-10 sm:py-14 lg:px-14">
       {featuredPoster && <img src={featuredPoster} alt="" width="320" height="480" fetchPriority="high" decoding="async" className="pointer-events-none absolute inset-0 size-full scale-110 object-cover opacity-45 blur-lg" />}
       {/* Keeps the text readable whatever the poster behind it looks like. */}

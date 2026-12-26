@@ -172,7 +172,7 @@ export function Component() {
   if (!validId) {
     return (
       <section className="space-y-4">
-        <title>Chọn ghế | Cinema</title>
+        <title>Chọn ghế | StarReel</title>
         <h1 className="text-2xl font-bold">Suất chiếu không hợp lệ</h1>
         <Button asChild variant="outline"><Link to="/showtimes">Quay lại lịch chiếu</Link></Button>
       </section>
@@ -183,7 +183,7 @@ export function Component() {
 
   return (
     <section className="flex flex-col gap-6">
-      <title>{`${showtime?.movie_title ?? "Chọn ghế"} | Cinema`}</title>
+      <title>{`${showtime?.movie_title ?? "Chọn ghế"} | StarReel`}</title>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button asChild variant="link" className="px-0">
           <Link to="/showtimes"><ArrowLeft aria-hidden="true" /> Quay lại lịch chiếu</Link>

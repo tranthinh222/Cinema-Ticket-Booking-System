@@ -7,7 +7,7 @@ export function Component() {
 	const groups = groupsForRole(useSession()?.user.role);
 	return (
 		<>
-			<title>Tổng quan quản trị | Cinema</title>
+			<title>Tổng quan quản trị | StarReel</title>
 			<section className="mt-4 rounded-2xl border bg-secondary p-5 text-secondary-foreground sm:p-8">
 				<h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tổng quan quản trị</h1>
 				<p className="mt-2 max-w-xl leading-relaxed">

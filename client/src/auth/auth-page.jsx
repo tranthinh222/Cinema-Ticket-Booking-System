@@ -2,7 +2,7 @@
 export function AuthPage({ title, description, children }) {
   return (
     <section className="mx-auto flex w-full max-w-md flex-col gap-6">
-      <title>{`${title} | Cinema`}</title>
+      <title>{`${title} | StarReel`}</title>
       <header className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
         {description && <p className="leading-7 text-muted-foreground">{description}</p>}

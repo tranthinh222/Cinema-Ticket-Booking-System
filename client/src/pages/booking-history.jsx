@@ -96,7 +96,7 @@ function BookingHistory({ userId }) {
 
   return (
     <section className="mx-auto max-w-3xl space-y-6">
-      <title>Lịch sử đặt vé | Cinema</title>
+      <title>Lịch sử đặt vé | StarReel</title>
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Lịch sử đặt vé</h1>
       <HistoryFeedback history={history} page={page} />
       {(showPagination || (pagination?.totalPages > 1)) && (

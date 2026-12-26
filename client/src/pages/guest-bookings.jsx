@@ -104,7 +104,7 @@ export function Component() {
   const remaining = booking ? new Date(booking.startsAt).getTime() - now : 0;
 
   return <section className="mx-auto flex max-w-3xl flex-col gap-6">
-    <title>Tra cứu vé | Cinema</title>
+    <title>Tra cứu vé | StarReel</title>
     <header className="space-y-2"><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Tra cứu vé</h1><p className="text-muted-foreground">Nhập mã đặt vé để xem thông tin, tình trạng và hủy vé.</p></header>
     <form onSubmit={lookupForm.handleSubmit(find, invalidLookup)} noValidate className="grid gap-3 rounded-2xl border bg-card p-5 sm:grid-cols-[1fr_auto] sm:items-start">
       <FormField label="Mã đặt vé" autoComplete="off" autoCapitalize="characters" maxLength={32} placeholder="Nhập mã trên xác nhận đặt vé"

@@ -132,7 +132,7 @@ export function Component() {
 
   return (
     <section className="flex flex-col gap-6">
-      <title>Lịch chiếu | Cinema</title>
+      <title>Lịch chiếu | StarReel</title>
       <div className="space-y-1">
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Lịch chiếu</h1>
         <p className="text-sm text-muted-foreground">

@@ -131,7 +131,7 @@ export function Component() {
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-      <title>{`${meta.title} | Cinema`}</title>
+      <title>{`${meta.title} | StarReel`}</title>
 
       <div role={meta.role} className={`flex flex-col gap-4 rounded-2xl border p-6 sm:p-8 ${meta.badgeClass}`}>
         <div className="flex items-start gap-3">

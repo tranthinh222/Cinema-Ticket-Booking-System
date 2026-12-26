@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 export function Component() {
   return (
     <section className="mx-auto flex max-w-xl flex-col items-start gap-5 py-8 sm:py-16">
-      <title>Không tìm thấy trang | Cinema</title>
+      <title>Không tìm thấy trang | StarReel</title>
       <p
         className="text-6xl font-bold tracking-tight text-primary"
         aria-hidden="true"

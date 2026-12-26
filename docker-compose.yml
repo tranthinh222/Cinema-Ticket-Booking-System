@@ -143,7 +143,7 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       SMTP_HOST: mailpit
       SMTP_PORT: 1025
-      MAIL_FROM: ${MAIL_FROM:-"Cinema <no-reply@cinema.local>"}
+      MAIL_FROM: ${MAIL_FROM:-"StarReel <no-reply@cinema.local>"}
       NOTIFICATION_API_KEY: ${NOTIFICATION_API_KEY}
       SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-}
     ports:
