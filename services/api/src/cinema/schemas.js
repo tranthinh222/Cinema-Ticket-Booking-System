@@ -7,6 +7,16 @@ const pathId = z.string().regex(/^\d+$/).transform(Number).pipe(positiveInteger)
 const text = z.string().trim().min(1).refine((value) => !value.includes('\0'));
 const timestamp = z.iso.datetime();
 
+// Vietnamese numbers: mobile (10 digits) or landline (11 digits) starting with 0,
+// or a 1800/1900 hotline. Spaces and dots are allowed between groups of digits.
+export const PHONE_PATTERN = /^(?:0\d{9,10}|1[89]00\d{4,6})$/;
+const phone = z.string().trim().transform((value) => value.replace(/[\s.]/g, ''))
+  .pipe(z.string().regex(PHONE_PATTERN, 'Phone must be a Vietnamese number such as 0901234567'));
+
+// One letter per row (A-Z) and a screen width a real auditorium can have.
+export const MAX_ROOM_ROWS = 26;
+export const MAX_ROOM_COLUMNS = 30;
+
 export const cinemaParams = z.object({ cinemaId: pathId });
 export const roomParams = cinemaParams.extend({ roomId: pathId });
 export const seatParams = roomParams.extend({ seatId: pathId });
@@ -16,7 +26,7 @@ export const cinemaInput = z.strictObject({
   slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   city: text,
   address: text,
-  phone: text.nullable().optional(),
+  phone: phone.nullable().optional(),
   is_active: z.boolean().optional(),
 });
 
@@ -24,8 +34,8 @@ export const roomInput = z.strictObject({
   name: text,
   screen_type: z.enum(['standard', 'imax']).optional(),
   supports_3d: z.boolean().optional(),
-  total_rows: positiveInteger,
-  total_columns: positiveInteger.max(pgIntegerMax - 1),
+  total_rows: positiveInteger.max(MAX_ROOM_ROWS),
+  total_columns: positiveInteger.max(MAX_ROOM_COLUMNS),
   is_active: z.boolean().optional(),
 });
 
@@ -74,6 +84,8 @@ export const roomOutput = roomInput.extend({
   name: z.string(),
   screen_type: z.enum(['standard', 'imax']),
   supports_3d: z.boolean(),
+  // Rooms saved before the size cap must still be readable.
+  total_rows: positiveInteger,
   total_columns: positiveInteger,
   is_active: z.boolean(),
   created_at: timestamp,
