@@ -8,7 +8,7 @@ import { AuthProvider } from "@/auth/auth-provider";
 import { routes } from "@/app/routes";
 import { BookingProvider } from "@/features/booking/booking-provider";
 import { OrderSummary } from "@/components/booking/order-summary";
-import { bookingNavigation } from "@/pages/booking";
+import { bookingNavigation, LAST_BOOKING_STORAGE_KEY } from "@/pages/booking";
 
 const SAMPLE_COMBOS = [
   {
@@ -44,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   router?.dispose();
+  window.sessionStorage.clear();
   vi.unstubAllGlobals();
 });
 
@@ -428,7 +429,15 @@ describe("booking flow UI (CTBS-98)", () => {
     expect(bookingRequests[1].headers["x-hold-token"]).toBe("secret-hold-71");
     expect(bookingRequests[1].body.hold_id).toBe(71);
     expect(bookingRequests[1].body.combos).toEqual([{ combo_id: 1, quantity: 1 }]);
-    expect(bookingRequests[1].body.return_url).toContain("/booking/result");
+    const submittedReturnUrl = new URL(bookingRequests[1].body.return_url);
+    expect(submittedReturnUrl.pathname).toBe("/booking/result");
+    expect(submittedReturnUrl.searchParams.get("showtimeId")).toBe("12");
+    expect(JSON.parse(window.sessionStorage.getItem(LAST_BOOKING_STORAGE_KEY))).toEqual({
+      code: "BK88DEMO",
+      totalAmount: 125000,
+      transactionId: 880,
+      showtimeId: 12,
+    });
     redirectSpy.mockRestore();
   });
 
