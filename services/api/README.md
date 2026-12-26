@@ -92,7 +92,8 @@ The generated OpenAPI document is at `/openapi.json`, with Swagger UI at `/docs/
 ```bash
 npm test -w @cinema/api
 npm run test:integration -w @cinema/api
+npm run test:security -w @cinema/api
 node services/api/scripts/benchmark-api.mjs --base http://localhost:3000 --showtime 1 --concurrency 20 --requests 200
 ```
 
-The first command runs the API's Node test suite. `test:integration` runs only Movie Catalog. Movie Catalog, booking/cancellation and reports accept `MOVIE_CATALOG_TEST_DATABASE_URL`, `BOOKINGS_TEST_DATABASE_URL` and `REPORTS_TEST_DATABASE_URL` respectively, with `DATABASE_URL` as fallback. Login, registration and user schema tests use `AUTH_TEST_DATABASE_URL`. Check-in and showtimes/seat-holds integration tests use `CHECK_IN_TEST_DATABASE_URL` and `SHOWTIMES_TEST_DATABASE_URL`. The [integration guide](../../docs/api-integration-testing.md) lists the dedicated cinema, authorization and Admin Booking variables. Database-dependent suites can skip when the corresponding URL is absent. Use separate local test databases and check the skip count.
+The first command runs the API's Node test suite. `test:integration` runs only Movie Catalog. `test:security` runs the JWT, refresh token, CSRF and CORS tests described in [Security testing](../../docs/auth-security-testing.md). Movie Catalog, booking/cancellation and reports accept `MOVIE_CATALOG_TEST_DATABASE_URL`, `BOOKINGS_TEST_DATABASE_URL` and `REPORTS_TEST_DATABASE_URL` respectively, with `DATABASE_URL` as fallback. Login, registration and user schema tests use `AUTH_TEST_DATABASE_URL`. Check-in and showtimes/seat-holds integration tests use `CHECK_IN_TEST_DATABASE_URL` and `SHOWTIMES_TEST_DATABASE_URL`. The [integration guide](../../docs/api-integration-testing.md) lists the dedicated cinema, authorization and Admin Booking variables. Database-dependent suites can skip when the corresponding URL is absent. Use separate local test databases and check the skip count.
