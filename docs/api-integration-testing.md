@@ -61,3 +61,31 @@ node --test services/api/test/cinema-api.integration.test.js services/api/test/c
 ```
 
 Check that `fail` and `skipped` are both zero. When a database variable is missing, the corresponding suite can skip. Close the PowerShell window when done to clear the process-scoped URLs.
+
+## Auth and users
+
+These suites start the real app on PostgreSQL and call it over HTTP. Each test gets its own schema with the users and cinema seeds, and the schema is dropped afterwards. Verification emails are captured instead of being sent.
+
+| Endpoint | Successful requests | Error cases |
+| --- | --- | --- |
+| `POST /auth/register`, `POST /auth/verify-email`, `POST /auth/resend-verification` | Register (email trimmed and lower-cased), verify with the emailed link, sign in afterwards; a second click on the link is harmless; resend replaces the old link | Missing, invalid or privileged fields (`role`, `cinema_id`) and broken JSON give `400`; a taken email in any case gives `409 EMAIL_TAKEN`; unknown, replaced or expired links give `400 INVALID_VERIFICATION_TOKEN`; resend always answers `202`, sends nothing to unknown or verified emails and at most one email a minute |
+| `POST /auth/login` | Every seeded role signs in and gets a 15-minute token and a refresh cookie | Invalid body gives `400`; a wrong password and an unknown email give the same `401 INVALID_CREDENTIALS`; unverified and disabled accounts give `403` only after the right password; five wrong passwords give `423 ACCOUNT_LOCKED` with `Retry-After`, even for the right password until the lock ends |
+| `GET /auth/me` | Returns the signed-in user | No token gives `401 AUTH_REQUIRED`, a bad one `401 INVALID_TOKEN`; a disabled account gives `403` and a deleted one `401` while its token is still valid |
+| `POST /auth/refresh`, `POST /auth/logout` | Refresh rotates the cookie; logout ends only its own session | Missing, unknown or reused cookies give `401`; a disabled account gives `403` and loses its sessions; a foreign origin gives `403 ORIGIN_NOT_ALLOWED` without using the cookie up; logout always answers `204` and clears the cookie |
+| `PATCH /users/me` | Name and phone change for any role; an empty or null phone removes it; email, role and cinema stay | Empty bodies, bad names or phones and protected fields give `400`; no or bad token gives `401`; a disabled account gives `403` |
+| `PUT /users/me/password` | The new password works, the old one fails and every session of the user is revoked | Wrong current password gives `400 INVALID_CURRENT_PASSWORD` and keeps the session; short, reused or extra fields give `400`; `401` and `403` as above |
+| `GET /admin/users`, `GET /admin/users/{id}` | Search by email or name (`%` taken literally), filter by role, status and cinema, paginate; read one user with the cinema name | Other roles give `403 FORBIDDEN`, no token `401`; bad filters or ids give `400`; an unknown id gives `404` |
+| `PATCH /admin/users/{id}` | Promote to staff with a cinema, move cinema, demote (cinema cleared), disable and enable; role, cinema and disable changes end the user's sessions | Staff or manager without a cinema, an unknown cinema, or a cinema for a customer give `400`; invalid bodies give `400`; an unknown id gives `404`; an admin removing their own access gives `409 CANNOT_CHANGE_OWN_ACCESS` |
+
+Auth and Users report validation errors with `400 VALIDATION_ERROR`, so `422` does not occur on these endpoints; it is used only by bookings and seat layouts.
+
+```bash
+AUTH_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_test npm run test:auth -w @cinema/api
+```
+
+In CI (`CI=true`) these suites use `DATABASE_URL`. Extensions are database-wide, so CI installs `btree_gist`, `citext` and `pg_trgm` before the tests start. When running test files in parallel against a fresh local database, install them once in the same way:
+
+```bash
+psql "$AUTH_TEST_DATABASE_URL" -c 'CREATE EXTENSION IF NOT EXISTS btree_gist' \
+  -c 'CREATE EXTENSION IF NOT EXISTS citext' -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
+```

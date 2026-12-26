@@ -152,3 +152,5 @@ AUTH_TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/cinema_test n
 The tests cover the spec 3.1 JWT checks: a tampered payload, an expired token and `alg: none` all get 401.
 
 `npm run test:security -w @cinema/api` runs the security suite for JWT, refresh tokens, CSRF and CORS. The attacks and results are listed in [Security testing](auth-security-testing.md).
+
+`npm run test:auth -w @cinema/api` runs the Auth and Users suites. The HTTP integration tests and the status codes they check are listed in [integration tests](api-integration-testing.md#auth-and-users).
