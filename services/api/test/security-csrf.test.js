@@ -94,3 +94,45 @@ test('the refresh endpoints only accept POST', async (t) => {
     }
   }
 });
+
+// A page on another site can only send "simple" requests without a CORS preflight:
+// form-encoded, multipart or text/plain bodies. The API reads JSON only, so such a
+// request carries no usable body and stops at validation, before any database access.
+const simpleBodies = [
+  ['form', 'application/x-www-form-urlencoded', 'email=customer%40cinema.local&password=Cinema%40123'],
+  ['multipart', 'multipart/form-data; boundary=x', '--x\r\nContent-Disposition: form-data; name="email"\r\n\r\ncustomer@cinema.local\r\n--x--\r\n'],
+  ['text/plain JSON', 'text/plain', JSON.stringify({ email: 'customer@cinema.local', password: 'Cinema@123' })],
+];
+
+test('public JSON endpoints ignore cross-site form and text/plain posts', async (t) => {
+  const { request, reached } = await serve(t);
+  for (const path of [
+    '/api/auth/login',
+    '/api/auth/register',
+    '/api/auth/verify-email',
+    '/api/auth/resend-verification',
+    '/api/showtimes/1/holds',
+    '/api/bookings',
+    '/api/guest-bookings/ABC123/cancel',
+  ]) {
+    for (const [name, type, body] of simpleBodies) {
+      const response = await request(path, { origin: 'https://evil.example', 'content-type': type }, { body });
+      assert.equal(response.status, 400, `${path} ${name}`);
+      assert.equal(response.headers.get('set-cookie'), null, `${path} ${name}`);
+      assert.equal(response.headers.get('access-control-allow-origin'), null, `${path} ${name}`);
+    }
+  }
+  assert.deepEqual(reached, [], 'nothing may be read or written');
+});
+
+test('bearer endpoints refuse a cross-site post that has no Authorization header', async (t) => {
+  const { request, reached } = await serve(t);
+  for (const path of ['/api/check-in', '/api/check-in/lookup', '/api/showtimes']) {
+    for (const [name, type, body] of simpleBodies) {
+      const response = await request(path, { origin: 'https://evil.example', 'content-type': type, cookie }, { body });
+      assert.equal(response.status, 401, `${path} ${name}`);
+      assert.equal((await response.json()).code, 'AUTH_REQUIRED', `${path} ${name}`);
+    }
+  }
+  assert.deepEqual(reached, []);
+});
