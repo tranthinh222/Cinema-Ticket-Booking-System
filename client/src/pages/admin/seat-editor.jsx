@@ -1,9 +1,10 @@
 import { adminRequest } from "@/lib/session";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router";
-import { ArrowLeft, ArrowRight, Plus, RotateCcw, Save } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus, RotateCcw, Save, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { generateSeats, rowLabel } from "./seat-layout";
 
 const seatTypes = {
 	standard: { label: "Ghế thường", span: 1, style: "border-slate-300 bg-slate-100 text-slate-900" },
@@ -17,16 +18,6 @@ const control = "min-h-11 w-full rounded-lg border border-input bg-card px-3 py-
 function rowNumber(label) {
 	if (!/^[A-Z]{1,7}$/.test(label)) return 0;
 	return [...label].reduce((row, letter) => row * 26 + letter.charCodeAt(0) - 64, 0);
-}
-
-function rowLabel(number) {
-	let label = "";
-	while (number > 0) {
-		number -= 1;
-		label = String.fromCharCode(65 + (number % 26)) + label;
-		number = Math.floor(number / 26);
-	}
-	return label;
 }
 
 function seatCode(seat) {
@@ -279,11 +270,52 @@ function DraftForm({ seat, apply, discard, remove, onDirty, returnToGrid }) {
 	);
 }
 
+function AutoFillForm({ room, onGenerate, onClose }) {
+	const heading = useRef(null);
+	useEffect(() => { heading.current?.focus(); }, []);
+	const field = (name, label, hint, max, defaultValue) => (
+		<label className="space-y-1 text-sm font-medium">{label}
+			<input name={name} type="number" min={0} max={max} step={1} defaultValue={defaultValue} aria-describedby={`${name}-hint`} className={control} />
+			<span id={`${name}-hint`} className="block text-xs font-normal text-muted-foreground">{hint}</span>
+		</label>
+	);
+
+	function submit(event) {
+		event.preventDefault();
+		const fields = new FormData(event.currentTarget);
+		onGenerate({
+			vipRows: Number(fields.get("vipRows")),
+			coupleRows: Number(fields.get("coupleRows")),
+			aisleAfter: Number(fields.get("aisleAfter")),
+		});
+	}
+
+	return (
+		<form onSubmit={submit} aria-labelledby="auto-fill-title" className="space-y-3 rounded-2xl border bg-card p-4">
+			<h2 id="auto-fill-title" ref={heading} tabIndex={-1} className="rounded text-lg font-semibold">Tạo ghế tự động</h2>
+			<p className="text-sm text-muted-foreground">
+				Điền ghế vào mọi ô trống của {room.total_rows} × {room.total_columns} ô. Ghế đã có được giữ nguyên;
+				sau đó bạn vẫn chỉnh từng ghế rồi bấm "Lưu sơ đồ".
+			</p>
+			<div className="grid gap-3 sm:grid-cols-3">
+				{field("vipRows", "Số hàng VIP", "Đặt ở giữa phòng.", room.total_rows, Math.min(2, Math.max(room.total_rows - 2, 0)))}
+				{field("coupleRows", "Số hàng ghế đôi", "Đặt ở cuối phòng, mỗi ghế chiếm 2 cột.", room.total_rows, room.total_rows > 3 ? 1 : 0)}
+				{field("aisleAfter", "Lối đi sau cột", "Để 0 nếu không cần lối đi.", room.total_columns - 1, 0)}
+			</div>
+			<div className="flex flex-wrap gap-2">
+				<Button type="submit"><WandSparkles aria-hidden="true" /> Thêm vào bản nháp</Button>
+				<Button type="button" variant="outline" onClick={onClose}>Đóng</Button>
+			</div>
+		</form>
+	);
+}
+
 export function SeatEditor({ room, seats, path, reload }) {
 	const [draft, setDraft] = useState({});
 	const [selection, setSelection] = useState(null);
 	const [start, setStart] = useState({ row: 1, column: 1 });
 	const [message, setMessage] = useState("");
+	const [autoFill, setAutoFill] = useState(false);
 	const nextKey = useRef(0);
 	const saved = seats.map((seat) => ({ ...seat, key: `seat-${seat.id}` }));
 	const changes = Object.values(draft);
@@ -364,6 +396,24 @@ export function SeatEditor({ room, seats, path, reload }) {
 		setMessage(`Đã cập nhật ghế ${seatCode(candidate)} trong bản nháp.`);
 	}
 
+	function generate(options) {
+		const seats = generateSeats(room, layout, options);
+		setAutoFill(false);
+		if (!seats.length) {
+			setMessage("Không còn ô trống để thêm ghế.");
+			return;
+		}
+		setDraft((previous) => {
+			const updated = { ...previous };
+			for (const seat of seats) {
+				const key = `draft-${++nextKey.current}`;
+				updated[key] = { ...seat, key };
+			}
+			return updated;
+		});
+		setMessage(`Đã thêm ${seats.length} ghế vào bản nháp. Bấm "Lưu sơ đồ" để lưu.`);
+	}
+
 	function discard(key) {
 		setDraft((previous) => {
 			const updated = { ...previous };
@@ -381,6 +431,9 @@ export function SeatEditor({ room, seats, path, reload }) {
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<p className="text-sm text-muted-foreground" role="status">{layout.length} ghế · {changes.length} thay đổi nháp{formDirty && " · Đang chỉnh"}<span> {message}</span></p>
 				<div className="flex flex-wrap gap-2">
+					<Button type="button" variant="outline" aria-expanded={autoFill} onClick={() => setAutoFill((open) => !open)}>
+						<WandSparkles aria-hidden="true" /> Tạo ghế tự động
+					</Button>
 					<Button type="button" variant="outline" onClick={() => addAt(rowLabel(start.row), start.column)}>
 						<Plus aria-hidden="true" /> Thêm ghế nháp
 					</Button>
@@ -393,6 +446,7 @@ export function SeatEditor({ room, seats, path, reload }) {
 					<Button type="button" disabled={busy || !changes.length || formDirty} onClick={() => persist(false)} variant="outline"><Save aria-hidden="true" /> Lưu sơ đồ</Button>
 				</div>
 			</div>
+			{autoFill && <AutoFillForm room={room} onGenerate={generate} onClose={() => setAutoFill(false)} />}
 			<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
 				<SeatBoard room={room} layout={layout} draft={draft} selected={edited?.key} start={start} setStart={setStart}
 					boardRef={boardRef} onSeat={({ key }) => { if (key !== edited?.key) choose({ key }); }} onCell={addAt} />
