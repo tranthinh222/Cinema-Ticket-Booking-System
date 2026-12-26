@@ -220,6 +220,12 @@ export function Component({ onRedirectToPayment } = {}) {
       throw new Error("Bạn chưa giữ ghế cho suất chiếu này. Vui lòng chọn ghế trước khi xác nhận đặt vé.");
     }
 
+    const resolvedShowtimeId = parsePositiveInt(parsedShowtimeId ?? state.showtime?.id);
+    const returnUrl = new URL("/booking/result", window.location.origin);
+    if (resolvedShowtimeId !== null) {
+      returnUrl.searchParams.set("showtimeId", String(resolvedShowtimeId));
+    }
+
     try {
       const response = await api("/bookings", {
         method: "POST",
@@ -238,14 +244,16 @@ export function Component({ onRedirectToPayment } = {}) {
             email: customer.email,
             phone: customer.phone,
           },
-          return_url: `${window.location.origin}/booking/result`,
+          return_url: returnUrl.toString(),
         },
       });
 
+      const summaryShowtimeId = parsePositiveInt(response?.booking?.showtime_id) ?? resolvedShowtimeId;
       const summary = {
         code: response?.booking?.code ?? null,
         totalAmount: response?.booking?.total_amount ?? pricing.totalAmount,
         transactionId: response?.payment?.transaction_id ?? null,
+        showtimeId: summaryShowtimeId ?? null,
       };
       saveLastBookingSummary(summary);
 
