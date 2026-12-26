@@ -33,6 +33,15 @@ async function setup(t) {
       await db.destroy();
     }
   });
+  // Extensions are database-wide: install them in public, never in the schema dropped below,
+  // or other test files running at the same time would lose them.
+  for (const name of ['btree_gist', 'citext']) {
+    try {
+      await db.raw('CREATE EXTENSION IF NOT EXISTS ?? WITH SCHEMA public', [name]);
+    } catch (error) {
+      if (!['23505', '42710'].includes(error.code)) throw error;
+    }
+  }
   await db.raw('CREATE SCHEMA ??', [schema]);
   await db.transaction(async (trx) => {
     await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
