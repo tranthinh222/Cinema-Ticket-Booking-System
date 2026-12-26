@@ -11,14 +11,18 @@ function samePhone(left, right) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function findGuest(db, code, phone) {
+async function findBooking(db, code, { phone, userId } = {}) {
   const booking = await db('bookings as b')
     .join('showtimes as s', 's.id', 'b.showtime_id')
     .join('movies as m', 'm.id', 's.movie_id')
     .join('cinemas as c', 'c.id', 's.cinema_id')
     .join('rooms as r', 'r.id', 's.room_id')
-    .where('b.code', code).whereNull('b.user_id')
-    .first('b.id', 'b.code', 'b.customer_phone', 'b.status', 'b.cancelled_at',
+    .where('b.code', code)
+    .where((query) => {
+      query.whereNull('b.user_id');
+      if (userId != null) query.orWhere('b.user_id', userId);
+    })
+    .first('b.id', 'b.code', 'b.user_id', 'b.customer_phone', 'b.status', 'b.cancelled_at',
       'b.seats_amount', 'b.combos_amount', 'b.total_amount', 'b.showtime_id', 'b.hold_id',
       's.starts_at', 's.ends_at', 'm.title as movie_title', 'm.poster_url',
       'c.name as cinema_name', 'r.name as room_name');
@@ -35,9 +39,11 @@ async function findGuest(db, code, phone) {
 }
 
 function publicBooking(booking, now) {
-  const cancellation = cancellationEligibility(booking, now);
+  const accountBooking = booking.user_id != null;
+  const cancellation = accountBooking ? { eligible: false } : cancellationEligibility(booking, now);
   return {
     code: booking.code,
+    accountBooking,
     status: booking.status,
     checkedIn: booking.checked_in,
     cancelledAt: booking.cancelled_at,
@@ -62,15 +68,15 @@ function publicBooking(booking, now) {
 
 export function createGuestBookingStore(database, { now = () => new Date() } = {}) {
   return {
-    async lookup(code) {
-      return publicBooking(await findGuest(database, code), now());
+    async lookup(code, userId = null) {
+      return publicBooking(await findBooking(database, code, { userId }), now());
     },
     async cancel(code, phone) {
-      const candidate = await findGuest(database, code, phone);
+      const candidate = await findBooking(database, code, { phone });
       return database.transaction(async (trx) => {
         // Serialize repeated cancellation requests for the same booking.
         await trx.raw('SELECT pg_advisory_xact_lock(?, ?)', [20712, candidate.id]);
-        const booking = await findGuest(trx, code, phone);
+        const booking = await findBooking(trx, code, { phone });
         if (!cancellationEligibility(booking, now()).eligible) throw conflict();
         const [updated] = await trx('bookings').where({ id: booking.id }).update({
           status: 'cancelled', cancelled_at: trx.fn.now(),
