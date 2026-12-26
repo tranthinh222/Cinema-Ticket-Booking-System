@@ -1,5 +1,4 @@
 import {
-	Clapperboard,
 	ExternalLink,
 	LogOut,
 	Menu,
@@ -10,6 +9,7 @@ import {
 import { Link } from "react-router";
 import { adminPath } from "@/app/admin-navigation";
 import { Button } from "@/components/ui/button";
+import { BrandMark, BrandName } from "@/components/common/brand-mark";
 
 export function AdminHeader({
 	collapsed,
@@ -57,11 +57,8 @@ export function AdminHeader({
 					to={adminPath}
 					className="inline-flex min-h-11 items-center gap-2 font-bold tracking-tight"
 				>
-					<Clapperboard
-						aria-hidden="true"
-						className="size-6 shrink-0 text-primary"
-					/>
-					Cinema
+					<BrandMark className="size-7" />
+					<BrandName />
 					<span className="hidden text-sm font-medium text-muted-foreground sm:inline">
 						Quản trị
 					</span>
