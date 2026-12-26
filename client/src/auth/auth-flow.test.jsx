@@ -62,6 +62,22 @@ it("restores the session after a reload with a single refresh, even under Strict
   expect(calls("/auth/login")).toHaveLength(0);
 });
 
+it("finishes public catalog requests when a customer session is restored after a full navigation", async () => {
+  const clear = vi.spyOn(QueryClient.prototype, "clear");
+  let finishRefresh;
+  let finishMovies;
+  answers["/auth/refresh"] = new Promise((resolve) => { finishRefresh = resolve; });
+  answers["/movies?status=now_showing&sort=release_date&order=desc&limit=4"] = new Promise((resolve) => { finishMovies = resolve; });
+  open("/");
+  await screen.findByRole("heading", { name: "Hẹn bạn tại rạp chiếu phim." });
+  await vi.waitFor(() => expect(calls("/movies?status=now_showing&sort=release_date&order=desc&limit=4").length).toBeGreaterThan(0));
+  await act(async () => finishRefresh(account("customer")));
+  await act(async () => finishMovies({ data: [{ id: 42, slug: "test-movie", title: "Phim sau khi quay lại", status: "now_showing" }] }));
+  await screen.findByText("Phim sau khi quay lại");
+  expect(clear).not.toHaveBeenCalled();
+  clear.mockRestore();
+});
+
 it("returns an admin to the page that required signing in, then signs out", async () => {
   answers["/auth/login"] = account("admin");
   open("/admin/reports?year=2026");

@@ -105,7 +105,7 @@ it("uses the API page, shows loading and keeps private data out of the cache aft
   fireEvent.click(screen.getByRole("button", { name: "Đăng xuất" }));
   await screen.findByRole("heading", { name: "Đăng nhập" });
   expect(screen.queryByText("HISTORY-PAGE-2")).toBeNull();
-  expect(queryClient.getQueriesData({ queryKey: ["customer-booking-history"] })).toEqual([]);
+  expect(queryClient.getQueriesData({ queryKey: ["customer-booking-history"] }).every(([, data]) => data === undefined)).toBe(true);
 });
 
 it("allows retry after a server error without exposing the response body", async () => {

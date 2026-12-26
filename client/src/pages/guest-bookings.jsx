@@ -7,6 +7,7 @@ import { z } from "zod";
 import { Dialog } from "radix-ui";
 import { Copy, LoaderCircle, Ticket, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/api-client";
+import { sessionRequest, useAuth } from "@/lib/session";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
 import { FormField } from "@/components/common/form-field";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ function statusOf(booking, now) {
 }
 
 export function Component() {
+  const { session, restoring } = useAuth();
   const [booking, setBooking] = useState(null);
   const [notice, setNotice] = useState("");
   const [lookupError, setLookupError] = useState("");
@@ -40,7 +42,10 @@ export function Component() {
   const deepLinkHandled = useRef(false);
   const lookupForm = useForm({ resolver: zodResolver(lookupSchema), defaultValues: { code: "" }, mode: "onSubmit" });
   const cancelForm = useForm({ resolver: zodResolver(cancelSchema), defaultValues: { phone: "" }, mode: "onSubmit" });
-  const lookup = useMutation({ mutationFn: ({ code }) => api(`/guest-bookings/${encodeURIComponent(code)}`) });
+  const lookup = useMutation({ mutationFn: ({ code }) => {
+    const path = `/guest-bookings/${encodeURIComponent(code)}`;
+    return session?.user.role === "customer" ? sessionRequest(path) : api(path);
+  } });
   const cancel = useMutation({ mutationFn: ({ code, phone }) => api(`/guest-bookings/${encodeURIComponent(code)}/cancel`, { method: "POST", body: { phone } }) });
   const lookupRequest = lookup.mutateAsync;
   const codeField = lookupForm.register("code");
@@ -60,13 +65,13 @@ export function Component() {
   }, []);
 
   useEffect(() => {
-    if (deepLinkHandled.current) return;
+    if (restoring || deepLinkHandled.current) return;
     deepLinkHandled.current = true;
     const code = new URLSearchParams(window.location.search).get("ma");
     if (!code) return;
     lookupForm.setValue("code", normalizeCode(code));
     void lookupForm.handleSubmit(find, invalidLookup)();
-  }, [lookupForm, find, invalidLookup]);
+  }, [restoring, lookupForm, find, invalidLookup]);
 
   useEffect(() => { if (booking) bookingRef.current?.focus(); }, [booking]);
   useEffect(() => {
@@ -94,7 +99,7 @@ export function Component() {
   const status = booking ? statusOf(booking, now) : null;
   const cutoff = booking ? cutoffOf(booking) : null;
   const canCancel = Boolean(booking?.cancellation.eligible && new Date(cutoff).getTime() > now);
-  const cancelWindowClosed = booking && ["pending", "confirmed"].includes(booking.status) && !booking.checkedIn
+  const cancelWindowClosed = booking && !booking.accountBooking && ["pending", "confirmed"].includes(booking.status) && !booking.checkedIn
     && new Date(booking.startsAt).getTime() > now && !canCancel;
   const remaining = booking ? new Date(booking.startsAt).getTime() - now : 0;
 
@@ -105,7 +110,7 @@ export function Component() {
       <FormField label="Mã đặt vé" autoComplete="off" autoCapitalize="characters" maxLength={32} placeholder="Nhập mã trên xác nhận đặt vé"
         error={lookupForm.formState.errors.code?.message} {...codeField}
         onChange={(event) => { event.target.value = normalizeCode(event.target.value); codeField.onChange(event); setBooking(null); setLookupError(""); setCancelError(""); setNotice(""); }} />
-      <Button type="submit" className="w-full sm:mt-6 sm:w-auto" disabled={lookup.isPending}>
+      <Button type="submit" className="w-full sm:mt-6 sm:w-auto" disabled={restoring || lookup.isPending}>
         {lookup.isPending && <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{lookup.isPending ? "Đang tra cứu…" : "Tra cứu"}
       </Button>
     </form>
@@ -134,8 +139,9 @@ export function Component() {
         </dl>
       </div>
       <div className="space-y-4 border-t bg-muted/20 p-5">
-        <div><h3 className="font-semibold">Chính sách hủy</h3><p className="mt-1 text-sm text-muted-foreground">Hủy cả đơn trước giờ chiếu ít nhất 3 giờ. Nếu đã thanh toán, số tiền không được hoàn lại.</p><p className="mt-1 text-sm font-medium">Hạn hủy của vé này: {formatVietnamDateTime(cutoff)}</p></div>
-        {canCancel ? <form onSubmit={cancelForm.handleSubmit(() => setConfirmOpen(true))} noValidate className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
+        {!booking.accountBooking && <div><h3 className="font-semibold">Chính sách hủy</h3><p className="mt-1 text-sm text-muted-foreground">Hủy cả đơn trước giờ chiếu ít nhất 3 giờ. Nếu đã thanh toán, số tiền không được hoàn lại.</p><p className="mt-1 text-sm font-medium">Hạn hủy của vé này: {formatVietnamDateTime(cutoff)}</p></div>}
+        {booking.accountBooking ? <p className="text-sm text-muted-foreground">Vé này thuộc tài khoản của bạn. Bạn có thể <Link to="/booking-history" className="font-medium text-primary underline-offset-4 hover:underline">xem lịch sử đặt vé</Link>.</p>
+          : canCancel ? <form onSubmit={cancelForm.handleSubmit(() => setConfirmOpen(true))} noValidate className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
           <FormField label="Số điện thoại đã đặt vé" type="tel" autoComplete="tel" error={cancelForm.formState.errors.phone?.message} {...cancelForm.register("phone")} />
           <Button type="submit" variant="destructive" className="w-full text-red-800 sm:mt-6 sm:w-auto dark:text-red-200">Hủy vé</Button>
         </form> : cancelWindowClosed ? <div className="space-y-2"><Button type="button" variant="destructive" className="text-red-800 dark:text-red-200" disabled>Đã quá hạn hủy</Button><p className="text-sm text-muted-foreground">Đã quá hạn hủy lúc {formatVietnamDateTime(cutoff)}.</p></div>

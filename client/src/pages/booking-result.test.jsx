@@ -50,7 +50,7 @@ describe("booking result page (/booking/result)", () => {
     expect(document.body.textContent).toContain("245.000");
 
     const lookupLink = screen.getByRole("link", { name: /Tra cứu đặt chỗ/ });
-    expect(lookupLink.getAttribute("href")).toBe("/guest-bookings");
+    expect(lookupLink.getAttribute("href")).toBe("/guest-bookings?ma=BK778899");
     const moviesLink = screen.getByRole("link", { name: /Xem phim khác/ });
     expect(moviesLink.getAttribute("href")).toBe("/movies");
     expect(screen.queryByRole("link", { name: /Đặt lại/ })).toBeNull();
@@ -70,7 +70,9 @@ describe("booking result page (/booking/result)", () => {
 
     const retryLink = screen.getByRole("link", { name: /Đặt lại ghế/ });
     expect(retryLink.getAttribute("href")).toBe("/showtimes/42/seats");
-    expect(screen.getByRole("link", { name: /Tra cứu đặt chỗ/ }).getAttribute("href")).toBe("/guest-bookings");
+    expect(screen.getByRole("link", { name: /Tra cứu đặt chỗ/ }).getAttribute("href")).toBe(
+      "/guest-bookings?ma=BKFAIL42",
+    );
     expect(screen.getByRole("link", { name: /Xem phim khác/ }).getAttribute("href")).toBe("/movies");
   });
 

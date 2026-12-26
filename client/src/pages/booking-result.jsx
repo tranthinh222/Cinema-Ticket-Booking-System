@@ -127,6 +127,7 @@ export function Component() {
       : null;
   const showtimeId = queryShowtimeId ?? parsePositiveInt(matchedSummary?.showtimeId);
   const errorDetail = meta.isRetryable ? resolveErrorDetail(searchParams) : null;
+  const lookupHref = code ? `/guest-bookings?ma=${encodeURIComponent(code)}` : "/guest-bookings";
 
   return (
     <section className="mx-auto flex w-full max-w-2xl flex-col gap-6">
@@ -178,7 +179,7 @@ export function Component() {
                 </Link>
               </Button>
               <Button asChild variant="outline">
-                <Link to="/guest-bookings">
+                <Link to={lookupHref}>
                   <Ticket aria-hidden="true" data-icon="inline-start" />
                   Tra cứu đặt chỗ
                 </Link>
@@ -195,7 +196,7 @@ export function Component() {
           ) : (
             <>
               <Button asChild>
-                <Link to="/guest-bookings">
+                <Link to={lookupHref}>
                   <Ticket aria-hidden="true" data-icon="inline-start" />
                   Tra cứu đặt chỗ
                 </Link>

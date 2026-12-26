@@ -12,6 +12,7 @@ export function AuthProvider({ children }) {
   const queryClient = useQueryClient();
   const attempt = useRef(0);
   const { session } = state;
+  const previousUserId = useRef(null);
 
   const expire = useCallback((token) => {
     dispatch({ type: "session_expired", token });
@@ -75,9 +76,15 @@ export function AuthProvider({ children }) {
     };
   }, [session, expire, adopt]);
 
-  // Another user, or none: drop the private data cached for the previous one.
+  // Clear private data when an established session ends or changes owners.
+  // Resetting refetches active public queries; clearing left them stuck loading.
   const userId = session?.user.id;
-  useEffect(() => () => queryClient.clear(), [userId, queryClient]);
+  useEffect(() => {
+    if (previousUserId.current !== null && previousUserId.current !== userId) {
+      void queryClient.resetQueries();
+    }
+    previousUserId.current = userId;
+  }, [userId, queryClient]);
 
   const value = useMemo(
     () => ({ ...state, signIn, signOut, updateUser }),

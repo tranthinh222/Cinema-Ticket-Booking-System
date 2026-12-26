@@ -218,17 +218,20 @@ backend Docker Compose. See `docs/accessibility.md` for verification limits.
 
 ### Guest-flow E2E and performance
 
-Start the local Docker Compose stack and set `E2E_DATABASE_URL` to its local
-`cinema_api` database before running
-`npm run test:e2e -- guest-flow.spec.js booking-payment.spec.js` from the
-repository root. The separate system-setup E2E requires its dedicated database
-when run locally; CI runs the full suite against its disposable Compose database.
-The Playwright test starts a separate Vite server on port 4174 and creates a
+From the repository root, run `npm run test:e2e` after installing Docker Compose
+and Playwright Chromium (`npx playwright install chromium`). The command creates
+an isolated, disposable Compose project with its own database and free loopback
+ports, runs all E2E specs, then removes only that project's containers and volume.
+It does not use the development database. It reuses existing local backend images
+when available; run `E2E_REBUILD=1 npm run test:e2e` after backend code changes
+to rebuild them. To run one spec, append its name, for
+example `npm run test:e2e -- guest-flow.spec.js`. If `E2E_DATABASE_URL` is set,
+the command uses the supplied stack instead, as in CI and the dedicated
+system-setup guide. Playwright starts a separate Vite server on port 4174 and creates a
 unique showtime fixture. It finds the movie, selects a seat, books and pays as a
 guest through the UI, then uses the displayed booking code to look up and cancel
 the ticket. It checks wrong-phone rejection and seat release, then removes the
-fixture. It uses the real API and PostgreSQL, without intercepted responses. CI
-supplies the database URL automatically.
+fixture. It uses the real API and PostgreSQL, without intercepted responses.
 
 After `npm run build -w client`, run `npm run perf:budget -w client` to check the
 250 KiB gzip budget for initial JS/CSS. The reports page loads Recharts only
