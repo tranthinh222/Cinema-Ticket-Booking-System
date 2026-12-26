@@ -28,7 +28,8 @@ function parseAllowedOrigins(raw) {
  */
 export function createApp({
   db,
-  store = db ? createPaymentStore(db) : undefined,
+  paymentExpiryMinutes = Number(process.env.PAYMENT_EXPIRY_MINUTES) || 10,
+  store = db ? createPaymentStore(db, { defaultExpiryMinutes: paymentExpiryMinutes }) : undefined,
   webhookUrl = process.env.API_WEBHOOK_URL || 'http://localhost:3000/api/webhooks/payment',
   webhookSecret = process.env.WEBHOOK_HMAC_SECRET,
   internalApiKeyHash = process.env.INTERNAL_API_KEY_HASH,
@@ -99,6 +100,7 @@ export function createApp({
       webhookMaxTotalAttempts,
       webhookRetryDelaysMs,
       webhookBaseNextRetryDelayMs,
+      paymentExpiryMinutes,
       fetchFn,
     }),
   );

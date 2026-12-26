@@ -28,6 +28,9 @@ const envSchema = z.object({
   WEBHOOK_MAX_TOTAL_ATTEMPTS: z.coerce.number().int().min(1).max(50).default(8),
   WEBHOOK_RETRY_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
   WEBHOOK_RETRY_BATCH_SIZE: z.coerce.number().int().min(1).max(100).default(20),
+  PAYMENT_EXPIRY_MINUTES: z.coerce.number().int().min(1).max(1440).default(10),
+  PAYMENT_EXPIRY_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(30_000),
+  PAYMENT_EXPIRY_BATCH_SIZE: z.coerce.number().int().min(1).max(200).default(50),
 
   // Optional at skeleton stage; enforced when internal/webhook endpoints are enabled.
   INTERNAL_API_KEY_HASH: z
