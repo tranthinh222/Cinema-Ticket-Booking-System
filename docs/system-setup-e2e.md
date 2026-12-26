@@ -45,7 +45,7 @@ The existing [Compose stack](../docker-compose.yml) applies Core migrations and 
 
 If a host port is busy, choose unused values for `POSTGRES_PORT` and `API_PORT` before running. Playwright starts its own Vite server at port `4174`. Use the unique project name printed by the script when inspecting Docker resources. The cleanup stops only that Compose project and preserves volumes. Close the PowerShell window when done.
 
-The existing GitHub Actions E2E job runs the regular Compose stack in its own runner. The spec accepts that job's `cinema_api` URL on GitHub Actions. Local runs require `cinema_system_setup_e2e`. Playwright failure traces can contain fixture form inputs, so treat them as test artifacts.
+The existing GitHub Actions E2E job runs the regular Compose stack in its own runner. The spec accepts that job's `cinema_api` URL on GitHub Actions. The root `npm run test:e2e` command also accepts `cinema_api` when it creates its own isolated, disposable Compose project. A manually supplied local stack still requires `cinema_system_setup_e2e`. Playwright failure traces can contain fixture form inputs, so treat them as test artifacts.
 
 ## Check discovery without Docker
 
