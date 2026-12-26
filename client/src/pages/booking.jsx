@@ -25,7 +25,7 @@ const BOOKING_ERROR_MESSAGES = {
   PAYMENT_SERVICE_ERROR: "Không thể khởi tạo giao dịch thanh toán. Vui lòng thử lại.",
 };
 
-function parsePositiveInt(value) {
+export function parsePositiveInt(value) {
   if (value === null || value === undefined || value === "") return null;
   const parsed = Number(value);
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;

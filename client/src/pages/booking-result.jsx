@@ -2,13 +2,7 @@ import { CheckCircle2, Clock, Film, RotateCcw, Ticket, XCircle } from "lucide-re
 import { Link, useSearchParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { formatVnd } from "@/lib/formatters";
-import { LAST_BOOKING_STORAGE_KEY } from "./booking";
-
-function parsePositiveInt(value) {
-  if (value === null || value === undefined || value === "") return null;
-  const parsed = Number(value);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
-}
+import { LAST_BOOKING_STORAGE_KEY, parsePositiveInt } from "./booking";
 
 function readLastBookingSummary() {
   try {
@@ -36,9 +30,7 @@ const ERROR_REASON_MESSAGES = {
 function resolveErrorDetail(searchParams) {
   const raw = (searchParams.get("reason") || searchParams.get("error") || "").trim();
   if (!raw) return null;
-  const mapped = ERROR_REASON_MESSAGES[raw.toLowerCase()];
-  if (mapped) return mapped;
-  return raw.slice(0, 200);
+  return ERROR_REASON_MESSAGES[raw.toLowerCase()] ?? null;
 }
 
 function resolveMatchingSavedSummary(savedSummary, queryCode, queryTransactionId) {
@@ -125,9 +117,13 @@ export function Component() {
       ? String(matchedSummary.transactionId).trim()
       : "") ||
     null;
+  const rawTotalAmount = matchedSummary?.totalAmount;
   const totalAmount =
-    matchedSummary && Number.isFinite(Number(matchedSummary.totalAmount))
-      ? Number(matchedSummary.totalAmount)
+    rawTotalAmount !== null &&
+    rawTotalAmount !== undefined &&
+    rawTotalAmount !== "" &&
+    Number.isFinite(Number(rawTotalAmount))
+      ? Number(rawTotalAmount)
       : null;
   const showtimeId = queryShowtimeId ?? parsePositiveInt(matchedSummary?.showtimeId);
   const errorDetail = meta.isRetryable ? resolveErrorDetail(searchParams) : null;

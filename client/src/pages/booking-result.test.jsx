@@ -120,7 +120,7 @@ describe("booking result page (/booking/result)", () => {
     expect(screen.queryByRole("link", { name: /Xem phim khác/ })).toBeNull();
   });
 
-  it("renders mapped reason codes and safe custom error text on failed/expired states", async () => {
+  it("renders allowlisted reason codes and ignores arbitrary custom error text on failed/expired states", async () => {
     renderResultRoute("/booking/result?status=failed&reason=payment_failed");
     await findHeading("Thanh toán chưa thành công");
     expect(screen.getByRole("alert").textContent).toContain(
@@ -139,9 +139,25 @@ describe("booking result page (/booking/result)", () => {
     cleanup();
     router?.dispose();
 
-    renderResultRoute("/booking/result?status=failed&error=Ng%C3%A2n%20h%C3%A0ng%20t%E1%BB%AB%20ch%E1%BB%91i");
+    renderResultRoute("/booking/result?status=failed&error=Chuyen%20khoan%20vao%20STK%20lua%20dao");
     await findHeading("Thanh toán chưa thành công");
-    expect(screen.getByRole("alert").textContent).toContain("Chi tiết: Ngân hàng từ chối");
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).not.toContain("Chi tiết:");
+    expect(alert.textContent).not.toContain("lua dao");
+  });
+
+  it("renders em-dash instead of 0 VND when sessionStorage totalAmount is null", async () => {
+    window.sessionStorage.setItem(
+      LAST_BOOKING_STORAGE_KEY,
+      JSON.stringify({ code: "BKNULL99", totalAmount: null, transactionId: 808, showtimeId: 12 }),
+    );
+
+    renderResultRoute("/booking/result?transactionId=808&status=failed&showtimeId=12");
+
+    await findHeading("Thanh toán chưa thành công");
+    expect(document.body.textContent).toContain("BKNULL99");
+    expect(document.body.textContent).not.toMatch(/0\s*₫/);
+    expect(document.body.textContent).toContain("—");
   });
 
   it("ignores stale sessionStorage summary when query transactionId does not match", async () => {
