@@ -80,6 +80,7 @@ async function shutdown(signal) {
       paymentExpirationWorker.stop(),
       new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
+        server.closeIdleConnections?.();
       }),
     ]);
     await db.destroy();

@@ -235,5 +235,38 @@ describe('payment expiration migration, config, worker, and checkout guard', () 
     const html = await htmlRes.text();
     expect(html).toContain('Giao dịch đã hết hạn thanh toán');
     expect(html).toContain('status=expired');
+
+    const secondExpiredRes = await server.request('/payments', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY },
+      body: JSON.stringify({
+        bookingId: 12,
+        amount: 110000,
+        idempotencyKey: 'booking-12-past',
+        returnUrl: 'http://localhost:5173/booking/result?code=EXP12222',
+        expiresAt: pastIso,
+      }),
+    });
+    expect(secondExpiredRes.status).toBe(201);
+    const secondBody = await secondExpiredRes.json();
+    const secondToken = new URL(secondBody.checkoutUrl).searchParams.get('token');
+
+    const jsonGetRes = await server.request(`/payments/${secondBody.transaction.id}`, {
+      headers: { accept: 'application/json', 'x-api-key': INTERNAL_API_KEY },
+    });
+    expect(jsonGetRes.status).toBe(200);
+    expect((await jsonGetRes.json()).transaction.status).toBe('expired');
+
+    const formRes = await server.request(`/payments/${secondBody.transaction.id}/complete`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: `outcome=succeeded&token=${encodeURIComponent(secondToken)}`,
+      redirect: 'manual',
+    });
+    expect(formRes.status).toBe(303);
+    expect(formRes.headers.get('location')).toBe(
+      `http://localhost:5173/booking/result?code=EXP12222&transactionId=${secondBody.transaction.id}&status=expired`,
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

@@ -599,6 +599,23 @@ export function createPaymentsRouter({
     }
   });
 
+  async function resolveExpiredIfPending(transaction) {
+    if (!transaction || transaction.status !== 'pending') {
+      return transaction;
+    }
+    if (typeof store.expireTransactionIfDue === 'function') {
+      return (
+        (await store.expireTransactionIfDue(transaction.id, {
+          expiryMinutes: paymentExpiryMinutes,
+        })) ?? transaction
+      );
+    }
+    if (isLocallyExpired(transaction, paymentExpiryMinutes)) {
+      return { ...transaction, status: 'expired' };
+    }
+    return transaction;
+  }
+
   router.get('/:id', async (req, res, next) => {
     const wantsHtml = req.accepts(['json', 'html']) === 'html';
     if (!wantsHtml) {
@@ -617,7 +634,8 @@ export function createPaymentsRouter({
               },
             });
           }
-          return res.status(200).json({ transaction });
+          const resolvedTransaction = await resolveExpiredIfPending(transaction);
+          return res.status(200).json({ transaction: resolvedTransaction });
         } catch (error) {
           return next(error);
         }
@@ -648,17 +666,7 @@ export function createPaymentsRouter({
         });
       }
 
-      let resolvedTransaction = transaction;
-      if (resolvedTransaction.status === 'pending') {
-        if (typeof store.expireTransactionIfDue === 'function') {
-          resolvedTransaction =
-            (await store.expireTransactionIfDue(transactionId, {
-              expiryMinutes: paymentExpiryMinutes,
-            })) ?? resolvedTransaction;
-        } else if (isLocallyExpired(resolvedTransaction, paymentExpiryMinutes)) {
-          resolvedTransaction = { ...resolvedTransaction, status: 'expired' };
-        }
-      }
+      const resolvedTransaction = await resolveExpiredIfPending(transaction);
 
       const token = checkoutTokenSecret ? createCheckoutToken(resolvedTransaction, checkoutTokenSecret) : null;
       return res.status(200).type('html').send(renderMockCheckoutHtml(resolvedTransaction, { token }));
