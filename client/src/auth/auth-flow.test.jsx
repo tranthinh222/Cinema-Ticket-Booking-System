@@ -22,7 +22,7 @@ beforeAll(async () => {
 });
 beforeEach(() => {
   vi.stubGlobal("scrollTo", vi.fn());
-  answers = {};
+  answers = { "/auth/refresh": failure(401, "REFRESH_TOKEN_MISSING") };
   api.mockImplementation(async (path) => {
     const answer = answers[path];
     if (answer instanceof Error) throw answer;
@@ -37,9 +37,9 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+const failure = (status, code) => new ApiError(status, { code });
 const calls = (path) => api.mock.calls.filter(([called]) => called === path);
 const account = (role) => ({ access_token: "token", expires_in: 900, user: { id: 1, email: "a@example.com", full_name: "Người dùng thử", role } });
-const failure = (status, code) => new ApiError(status, { code });
 
 function open(path) {
   router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -54,6 +54,14 @@ async function signIn() {
   fireEvent.click(screen.getByRole("button", { name: "Đăng nhập" }));
 }
 
+it("restores the session after a reload with a single refresh, even under StrictMode", async () => {
+  answers["/auth/refresh"] = account("admin");
+  open("/admin");
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+  expect(calls("/auth/refresh")).toHaveLength(1);
+  expect(calls("/auth/login")).toHaveLength(0);
+});
+
 it("returns an admin to the page that required signing in, then signs out", async () => {
   answers["/auth/login"] = account("admin");
   open("/admin/reports?year=2026");
@@ -66,6 +74,8 @@ it("returns an admin to the page that required signing in, then signs out", asyn
 
   fireEvent.click(screen.getByRole("button", { name: "Đăng xuất" }));
   await screen.findByRole("heading", { name: "Đăng nhập" });
+  expect(calls("/auth/logout")).toHaveLength(1);
+  expect(calls("/auth/login")[0][1].credentials).toBe("include");
   expect(screen.queryByText(/Phiên đã hết hạn/)).toBeNull();
   await expect(adminRequest("/combos", {})).rejects.toMatchObject({ status: 403 });
 });
@@ -113,6 +123,20 @@ it("expires the session when the token lifetime ends", async () => {
   await signIn();
   await screen.findByRole("heading", { name: "Tổng quan quản trị" });
   await screen.findByText(/Phiên đã hết hạn/, {}, { timeout: 2500 });
+});
+
+it("renews the access token before it expires", async () => {
+  answers["/auth/login"] = { ...account("admin"), expires_in: 61 };
+  open("/admin");
+  await signIn();
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+  answers["/auth/refresh"] = { ...account("admin"), access_token: "renewed" };
+  await vi.waitFor(() => expect(calls("/auth/refresh")).toHaveLength(2), { timeout: 2500 });
+  await vi.waitFor(async () => {
+    await adminRequest("/combos", {});
+    expect(api).toHaveBeenLastCalledWith("/combos", { token: "renewed" });
+  });
+  expect(screen.getByRole("heading", { name: "Tổng quan quản trị" })).toBeTruthy();
 });
 
 it("shows field errors without calling the API, and server errors in Vietnamese", async () => {

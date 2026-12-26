@@ -11,6 +11,7 @@ import { up as createCinemas } from '../src/db/migrations/20261203000100_create_
 import { up as createRooms } from '../src/db/migrations/20261203000200_create_rooms_ticket_prices_and_seats.js';
 import { up as createMovies } from '../src/db/migrations/20261203000300_create_movie_catalog.js';
 import { up as createUsers } from '../src/db/migrations/20261204000000_create_users.js';
+import { up as createTokens } from '../src/db/migrations/20261204000100_create_refresh_tokens_and_user_tokens.js';
 
 const connection = process.env.AUTHORIZATION_TEST_DATABASE_URL
   || (process.env.CI === 'true' ? process.env.DATABASE_URL : undefined);
@@ -31,7 +32,7 @@ async function prepareFixtures(trx) {
   const schema = 'authz_' + randomUUID().replaceAll('-', '');
   await trx.raw('CREATE SCHEMA ??', [schema]);
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
-  for (const migration of [installPrerequisites, createCinemas, createRooms, createMovies, createUsers]) {
+  for (const migration of [installPrerequisites, createCinemas, createRooms, createMovies, createUsers, createTokens]) {
     await migration(trx);
   }
 

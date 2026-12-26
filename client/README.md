@@ -63,7 +63,9 @@ React application itself is client-side rendered and does not hydrate that page.
 | `/booking/:showtimeId`, `/booking/result` | Confirm a booking, redirect to mock payment and show its return status |
 | `/guest-bookings`, `/tra-cuu-ve` | Guest ticket lookup and cancellation |
 | `/booking-history` | Signed-in customer's booking history |
+| `/profile` | Signed-in user's name, phone and password |
 | `/admin/movies`, `/admin/bookings`, `/admin/reports` | Representative admin catalog, booking and sales routes |
+| `/admin/users` | Admin user list: roles, cinema assignment and disabling accounts |
 | `/login`, `/register`, `/verify-email` | Authentication and email verification |
 | `*` | Not-found page inside the customer layout |
 
@@ -126,12 +128,22 @@ Override timing per feature: seat availability needs its own polling/stale setti
 `AuthProvider` (`src/auth/auth-provider.jsx`) holds `{ session, expired }` in Context
 with `useReducer`. Import the hooks from `@/lib/session`:
 
-- `useAuth()`: `{ session, expired, signIn, signOut }`.
+- `useAuth()`: `{ session, expired, restoring, notice, signIn, signOut, updateUser }`.
+  `updateUser(user)` shows a saved profile without a new token; `signOut({ notice })`
+  ends the session with a message for the login page (used after a password change).
 - `useSession()`: `{ user, token, expiresAt }`, or `null` for a guest.
 - `adminRequest(path, options)`: API call with the admin's token. A 401 ends the session.
 
-The token stays in memory, so reloading the page signs the user out until refresh
-tokens are added. Private cached queries are cleared when a session ends.
+The access token stays in memory. The API also sets an HttpOnly refresh cookie at
+sign-in, so the session survives a reload: on start-up `AuthProvider` calls
+`/auth/refresh` (pages behind `RequireRole` wait for it), renews the access token a
+minute before it expires, and calls `/auth/logout` on sign-out. Requests that carry
+the cookie use `credentials: "include"` (`src/auth/session-api.js`); only one refresh
+runs at a time, across tabs too, because the API treats a reused refresh token as
+theft. Private cached queries are cleared when the user changes.
+
+The cookie is `SameSite=Strict`: the SPA and the API must be on the same site
+(`localhost` in development; in production, serve `/api` from the SPA domain).
 
 To protect a route, set `handle: { roles: ["customer"] }` on it and wrap its layout
 or page in `RequireRole` (`src/auth/require-role.jsx`), as the admin layout does.

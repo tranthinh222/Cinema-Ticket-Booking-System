@@ -49,7 +49,7 @@ The whole backend stack runs with Docker Compose: PostgreSQL (one server with th
 Copy-Item .env.example .env
 ```
 
-Set local values for `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `NOTIFICATION_API_KEY` in `.env` before starting Compose. For Payment internal calls and outgoing signed delivery, configure `INTERNAL_API_KEY_HASH` and `WEBHOOK_HMAC_SECRET` as described in the [Payment README](services/payment/README.md). Keep all secret values in local environment configuration.
+Set local values for `POSTGRES_PASSWORD`, `JWT_ACCESS_SECRET`, and `NOTIFICATION_API_KEY` in `.env` before starting Compose. For Payment internal calls and outgoing signed delivery, configure `INTERNAL_API_KEY_HASH` and `WEBHOOK_HMAC_SECRET` as described in the [Payment README](services/payment/README.md). To sign api → notification calls with Ed25519 service tokens, run `npm run service-token:keys -w @cinema/notification` and put the two printed lines in `.env` (see [server-to-server security](docs/notification-s2s-security.md)). Keep all secret values in local environment configuration.
 
 ```powershell
 docker compose config --quiet

@@ -4,6 +4,7 @@ const messages = {
   ACCOUNT_DISABLED: "Tài khoản đã bị khóa. Vui lòng liên hệ rạp để được hỗ trợ.",
   ACCOUNT_LOCKED: "Tài khoản tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.",
   EMAIL_TAKEN: "Email này đã được đăng ký.",
+  INVALID_CURRENT_PASSWORD: "Mật khẩu hiện tại chưa đúng.",
   VALIDATION_ERROR: "Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.",
 };
 

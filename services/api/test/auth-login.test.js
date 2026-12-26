@@ -28,6 +28,7 @@ async function loginServer(t) {
     findUserByEmail: async (email) => (email === admin.email ? admin : undefined),
     recordFailedLogin: async () => null,
     resetFailedLogins: async () => {},
+    insertRefreshToken: async () => {},
   };
   const fixture = express();
   fixture.use(express.json());
@@ -46,6 +47,7 @@ test('POST /api/auth/login returns a token that is never cached', async (t) => {
   const response = await login({ email: 'ADMIN@cinema.local', password: 'Cinema@123' });
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.match(response.headers.get('set-cookie'), /^refresh_token=[\w-]{43}; Max-Age=604800; Path=\/api\/auth; Expires=.+; HttpOnly; Secure; SameSite=Strict$/);
   const body = await response.json();
   assert.equal(body.token_type, 'Bearer');
   assert.equal(body.expires_in, 900);

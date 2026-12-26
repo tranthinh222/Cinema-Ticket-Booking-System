@@ -149,8 +149,12 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/',
     '/api/admin/bookings',
     '/api/admin/bookings/{id}',
+    '/api/admin/users',
+    '/api/admin/users/{id}',
     '/api/auth/login',
+    '/api/auth/logout',
     '/api/auth/me',
+    '/api/auth/refresh',
     '/api/auth/register',
     '/api/auth/resend-verification',
     '/api/auth/verify-email',
@@ -175,6 +179,8 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/showtimes/{id}/seats',
     '/api/ticket-prices',
     '/api/ticket-prices/{id}',
+    '/api/users/me',
+    '/api/users/me/password',
     '/api/webhooks/payment',
   ]);
   for (const path of ['/api/admin/bookings', '/api/admin/bookings/{id}']) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { loadAuthConfig } from '../src/config/env.js';
+import { loadAuthConfig, loadHttpConfig } from '../src/config/env.js';
 
 const secret = 'a'.repeat(32);
 
@@ -31,4 +31,19 @@ test('auth config errors never echo the secret', () => {
     () => loadAuthConfig({ JWT_ACCESS_SECRET: 'short-secret-value' }),
     (error) => !error.message.includes('short-secret-value'),
   );
+});
+
+test('allowed origins default to the client origin and are normalized', () => {
+  assert.deepEqual(loadHttpConfig({}).allowedOrigins, ['http://localhost:5173']);
+  assert.deepEqual(loadHttpConfig({ CLIENT_ORIGIN: 'https://cinema.example/app/' }).allowedOrigins, ['https://cinema.example']);
+  assert.deepEqual(
+    loadHttpConfig({ CORS_ORIGINS: 'https://a.example, https://b.example:8443/,https://a.example' }).allowedOrigins,
+    ['https://a.example', 'https://b.example:8443'],
+  );
+});
+
+test('allowed origins refuse wildcards and other schemes', () => {
+  for (const CORS_ORIGINS of ['*', 'javascript:alert(1)', 'cinema.example']) {
+    assert.throws(() => loadHttpConfig({ CORS_ORIGINS }), /CORS_ORIGINS/, CORS_ORIGINS);
+  }
 });

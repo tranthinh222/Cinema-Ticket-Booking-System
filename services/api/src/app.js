@@ -6,6 +6,7 @@ import pinoHttp from 'pino-http';
 import routes from './routes/index.js';
 import db from './db/knex.js';
 import { createAdminBookingModule } from './admin-bookings/router.js';
+import { getHttpConfig } from './config/env.js';
 import { createAuthModule } from './auth/router.js';
 import { createBookingModule } from './bookings/router.js';
 import { createCatalogModule } from './catalog/router.js';
@@ -25,6 +26,7 @@ import { createShowtimeRouter } from './showtimes/router.js';
 import { createGuestBookingRouter } from './guest-bookings/router.js';
 import { createReportsRouter } from './reports/router.js';
 import { createPaymentWebhookModule } from './webhooks/router.js';
+import { createUserModule } from './users/router.js';
 
 // TRUST_PROXY=1 when the API runs behind one reverse proxy (Render, Nginx) so that
 // req.ip, and therefore rate limiting, uses the real client IP.
@@ -48,6 +50,7 @@ export function createApp({
   jsonLimit = '100kb',
   trustProxy = process.env.TRUST_PROXY,
   logLevel = process.env.NODE_ENV === 'test' ? 'silent' : (process.env.LOG_LEVEL || 'info'),
+  allowedOrigins = getHttpConfig().allowedOrigins,
 } = {}) {
   const app = express();
   const logger = pino({
@@ -55,12 +58,13 @@ export function createApp({
     base: { service: 'api' },
     redact: ['req.headers.authorization', 'req.headers["x-hold-token"]'],
   });
-  const auth = createAuthModule(database, { sendVerificationEmail });
+  const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database);
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
   const customerBookings = createCustomerBookingModule(database);
+  const users = createUserModule(database);
   const paymentWebhooks = createPaymentWebhookModule(database, {
     ...(paymentWebhookStore ? { store: paymentWebhookStore } : {}),
     ...(webhookConfig !== undefined ? { webhookConfig } : {}),
@@ -71,6 +75,7 @@ export function createApp({
     customerBookings.registerOperations,
     paymentWebhooks.registerOperations,
     ...auth.documentation,
+    users.registerOperations,
     registerCinemaOperations(cinemaReads),
     ...catalog.documentation,
     registerShowtimeOperations,
@@ -97,7 +102,8 @@ export function createApp({
       },
     }),
   );
-  app.use(cors());
+  // Never `*`: the refresh cookie needs credentials, so only listed origins may read responses.
+  app.use(cors({ origin: [...allowedOrigins], credentials: true }));
   applyRateLimits(app, rateLimits);
   app.use(express.json({
     limit: jsonLimit,
@@ -109,6 +115,7 @@ export function createApp({
     res.json({ message: 'Cinema API is running' });
   });
   app.use('/api/auth', auth.router);
+  app.use('/api', users.router);
   app.use('/api', adminBookings.router);
   app.use('/api', customerBookings.router);
   app.use('/api', routes, createCinemaRouter(database, cinemaWriteAccess));
