@@ -609,6 +609,7 @@ Payment Service's simulated transactions for Core orders.
 | `idempotency_key` | `text` | Yes | — | — | Caller key for deduplication |
 | `return_url` | `text` | Yes | — | — | Client redirect URL after mock checkout |
 | `paid_at` | `timestamp with time zone` | No | — | — | Successful payment timestamp |
+| `expires_at` | `timestamp with time zone` | No | — | — | Payment expiry timestamp aligned with the Core seat hold |
 | `created_at` | `timestamp with time zone` | Yes | `now()` | — | Creation timestamp |
 | `updated_at` | `timestamp with time zone` | Yes | `now()` | — | Last update timestamp |
 
@@ -737,6 +738,7 @@ Key or predicate uses PostgreSQL's rendered definition. Constraint-backed indexe
 | --- | --- | --- | --- | --- |
 | `payment_transactions_booking_id_idx` | `payment_transactions` | BTREE | `(booking_id)` | Transactions associated with a Core booking |
 | `payment_transactions_idempotency_key_key` | `payment_transactions` | Unique BTREE | `(idempotency_key)` | Enforce `payment_transactions_idempotency_key_key` |
+| `payment_transactions_pending_expires_at_idx` | `payment_transactions` | BTREE | `(expires_at) WHERE (status = 'pending'::payment_status)` | Pending transaction expiration scans |
 | `payment_transactions_pkey` | `payment_transactions` | Unique BTREE | `(id)` | Enforce `payment_transactions_pkey` |
 | `payment_transactions_status_idx` | `payment_transactions` | BTREE | `(status)` | Transaction state lookup |
 | `webhook_deliveries_event_id_key` | `webhook_deliveries` | Unique BTREE | `(event_id)` | Enforce `webhook_deliveries_event_id_key` |
