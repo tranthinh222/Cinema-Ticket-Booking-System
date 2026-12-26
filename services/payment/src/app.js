@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import pino from 'pino';
 import pinoHttp from 'pino-http';
 import { errorHandler, notFound } from './middlewares/errorHandler.js';
+import { createDocumentationRouter } from './openapi/router.js';
 import { createPaymentStore } from './repositories/paymentStore.js';
 import { createHealthRouter } from './routes/health.js';
 import { createPaymentsRouter } from './routes/payments.js';
@@ -104,6 +105,7 @@ export function createApp({
       fetchFn,
     }),
   );
+  app.use(createDocumentationRouter({ serverUrl: publicBaseUrl }));
 
   app.use(notFound);
   app.use(errorHandler);
