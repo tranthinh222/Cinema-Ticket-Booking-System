@@ -1,7 +1,9 @@
 import { adminRequest } from "@/lib/session";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Popcorn, Plus } from "lucide-react";
+import { Armchair, Briefcase, Building2, CircleCheck, CirclePause, Crown, Globe, PartyPopper, Pencil, Plus, Sofa, Sparkles, Trash2 } from "lucide-react";
+import { ComboArt } from "@/components/booking/combo-art";
+import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +15,27 @@ const formats = { "2D": "2D", "3D": "3D", IMAX: "IMAX" };
 const seatTypes = { standard: "Ghế thường", vip: "Ghế VIP", couple: "Ghế đôi" };
 const dayTypes = { weekday: "Ngày thường", weekend: "Cuối tuần", holiday: "Ngày lễ" };
 const activeStates = { true: "Đang bán", false: "Ngừng bán" };
+const formatTones = {
+	"2D": "bg-teal-100 text-teal-800 ring-teal-200",
+	"3D": "bg-blue-100 text-blue-800 ring-blue-200",
+	IMAX: "bg-orange-100 text-orange-800 ring-orange-200",
+};
+const seatStyles = {
+	standard: [Armchair, "bg-slate-100 text-slate-700"],
+	vip: [Crown, "bg-violet-100 text-violet-800"],
+	couple: [Sofa, "bg-pink-100 text-pink-800"],
+};
+const dayStyles = {
+	weekday: [Briefcase, "bg-sky-100 text-sky-800"],
+	weekend: [PartyPopper, "bg-amber-100 text-amber-800"],
+	holiday: [Sparkles, "bg-rose-100 text-rose-800"],
+};
+
+function Chip({ icon: Icon, tone, children }) {
+	return <span className={cn("inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold", tone)}>
+		<Icon aria-hidden="true" className="size-3.5" />{children}
+	</span>;
+}
 
 async function cinemaNames({ signal }) {
 	const names = {};
@@ -36,43 +59,72 @@ function Filter({ label, options, value = "", onChange }) {
 	</label>;
 }
 
-function RowActions({ name, row, onAction }) {
-	return <div className="flex gap-1">
-		{[["edit", "Sửa"], ["delete", "Xóa"]].map(([action, label]) => <Button key={action} variant="ghost" disabled={!onAction}
-			onClick={() => onAction({ action, row })} aria-label={label + " " + name}>{label}</Button>)}
+function RowButtons({ row, label, onAction }) {
+	return <div className="flex justify-end gap-1">
+		{[["edit", "Sửa", Pencil, ""], ["delete", "Xóa", Trash2, "text-destructive hover:bg-destructive/10 hover:text-destructive"]].map(([action, text, Icon, tone]) =>
+			<Button key={action} variant="ghost" disabled={!onAction} className={tone}
+				onClick={() => onAction({ action, row })} aria-label={text + " " + label}><Icon aria-hidden="true" />{text}</Button>)}
 	</div>;
 }
 
 function Prices({ rows, names, onAction }) {
-	return <ul aria-label="Các mức giá" className="divide-y rounded-xl border bg-card">
-		{rows.map(row => {
-			const scope = row.cinema_id === null ? "Toàn chuỗi" : names[row.cinema_id] ?? `Cụm rạp #${row.cinema_id}`;
-			return <li key={row.id} className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3">
-				<div className="min-w-40 flex-1">
-					<h2 className="font-semibold">{scope}</h2>
-					<p className="text-sm text-muted-foreground">{row.format} · {seatTypes[row.seat_type]} · {dayTypes[row.day_type]}</p>
-				</div>
-				<strong className="whitespace-nowrap tabular-nums">{currency.format(row.price)}</strong>
-				<RowActions row={row} onAction={onAction} name={`mức giá ${scope} ${row.format} ${seatTypes[row.seat_type]} ${dayTypes[row.day_type]}`} />
-			</li>;
-		})}
-	</ul>;
+	return <div role="region" aria-label="Các mức giá" tabIndex={0} className="overflow-x-auto rounded-2xl border bg-card shadow-sm focus-visible:outline-2 focus-visible:outline-ring">
+		<table className="w-full min-w-[44rem] text-sm">
+			<caption className="sr-only">Các mức giá vé</caption>
+			<thead><tr>
+				{["Phạm vi", "Định dạng", "Ghế", "Ngày áp dụng"].map(text => <th key={text} scope="col" className="px-4 py-3 text-left">{text}</th>)}
+				<th scope="col" className="px-4 py-3 text-right">Giá</th>
+				<th scope="col" className="px-4 py-3 text-right">Thao tác</th>
+			</tr></thead>
+			<tbody>
+				{rows.map(row => {
+					const global = row.cinema_id === null;
+					const scope = global ? "Toàn chuỗi" : names[row.cinema_id] ?? `Cụm rạp #${row.cinema_id}`;
+					const [SeatIcon, seatTone] = seatStyles[row.seat_type] ?? seatStyles.standard;
+					const [DayIcon, dayTone] = dayStyles[row.day_type] ?? dayStyles.weekday;
+					return <tr key={row.id} className="border-t">
+						<th scope="row" className="px-4 py-2 text-left font-medium">
+							<span className="flex items-center gap-1.5">
+								{global ? <Globe aria-hidden="true" className="size-4 shrink-0 text-violet-600" /> : <Building2 aria-hidden="true" className="size-4 shrink-0 text-sky-600" />}
+								{scope}
+							</span>
+						</th>
+						<td className="px-4 py-2"><span className={cn("inline-block rounded-md px-2 py-0.5 text-xs font-bold ring-1", formatTones[row.format] ?? formatTones["2D"])}>{row.format}</span></td>
+						<td className="px-4 py-2"><Chip icon={SeatIcon} tone={seatTone}>{seatTypes[row.seat_type]}</Chip></td>
+						<td className="px-4 py-2"><Chip icon={DayIcon} tone={dayTone}>{dayTypes[row.day_type]}</Chip></td>
+						<td className="px-4 py-2 text-right font-semibold tabular-nums">{currency.format(row.price)}</td>
+						<td className="px-4 py-1"><RowButtons row={row} onAction={onAction}
+							label={`mức giá ${scope} ${row.format} ${seatTypes[row.seat_type]} ${dayTypes[row.day_type]}`} /></td>
+					</tr>;
+				})}
+			</tbody>
+		</table>
+	</div>;
 }
 
 function Combos({ rows, onAction }) {
 	return <ul className="grid items-stretch gap-4 lg:grid-cols-2">
-		{rows.map(combo => <li key={combo.id} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
-			<div className="flex items-center gap-3">
-				{combo.image_url && /^https?:\/\//i.test(combo.image_url)
-					? <img src={combo.image_url} alt="" loading="lazy" className="size-14 rounded-lg object-cover" />
-					: <Popcorn aria-hidden="true" className="size-12 shrink-0 rounded-lg bg-secondary p-2 text-secondary-foreground" />}
-				<div className="min-w-0"><h2 className="break-words font-semibold">{combo.name}</h2>
-					<span className="text-sm text-muted-foreground">{activeStates[combo.is_active]}</span></div>
+		{rows.map(combo => <li key={combo.id} className={cn("flex flex-col gap-3 rounded-2xl border bg-card p-4 shadow-sm", !combo.is_active && "opacity-75")}>
+			<div className="flex items-start gap-3">
+				<div className="aspect-[16/10] w-24 shrink-0 overflow-hidden rounded-xl">
+					{combo.image_url && /^https?:\/\//i.test(combo.image_url)
+						? <img src={combo.image_url} alt="" loading="lazy" className="size-full object-cover" />
+						: <ComboArt combo={combo} className="size-full" />}
+				</div>
+				<div className="min-w-0 flex-1">
+					<div className="flex items-start justify-between gap-3">
+						<h2 className="min-w-0 break-words font-semibold">{combo.name}</h2>
+						<strong className="shrink-0 tabular-nums">{currency.format(combo.price)}</strong>
+					</div>
+					<span className={cn("mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold",
+						combo.is_active ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-700")}>
+						{combo.is_active ? <CircleCheck aria-hidden="true" className="size-3.5" /> : <CirclePause aria-hidden="true" className="size-3.5" />}
+						{activeStates[combo.is_active]}
+					</span>
+				</div>
 			</div>
-			{combo.description && <p className="break-words text-sm">{combo.description}</p>}
-			<div className="mt-auto flex flex-wrap items-center justify-between border-t pt-2">
-				<strong className="tabular-nums">{currency.format(combo.price)}</strong><RowActions row={combo} name={combo.name} onAction={onAction} />
-			</div>
+			{combo.description && <p className="break-words text-sm text-muted-foreground">{combo.description}</p>}
+			<div className="mt-auto border-t pt-2"><RowButtons row={combo} label={combo.name} onAction={onAction} /></div>
 		</li>)}
 	</ul>;
 }
