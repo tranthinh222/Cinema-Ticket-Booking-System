@@ -60,4 +60,18 @@ describe("booking result page (/booking/result)", () => {
     expect(document.body.textContent).toContain("BKFAIL01");
     expect(document.body.textContent).toContain("#99");
   });
+
+  it("renders expired state with transaction details from query and sessionStorage", async () => {
+    window.sessionStorage.setItem(
+      LAST_BOOKING_STORAGE_KEY,
+      JSON.stringify({ code: "UF3FSF7V", totalAmount: 770000, transactionId: 69 }),
+    );
+
+    renderResultRoute("/booking/result?transactionId=69&status=expired");
+
+    await screen.findByRole("heading", { name: "Giao dịch đã hết hạn" });
+    expect(document.body.textContent).toContain("UF3FSF7V");
+    expect(document.body.textContent).toContain("#69");
+    expect(document.body.textContent).toContain("770.000");
+  });
 });
