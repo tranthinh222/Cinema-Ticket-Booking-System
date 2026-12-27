@@ -47,10 +47,10 @@ function seatClasses(seat, selected) {
     return `${base} ${width} border-primary bg-primary text-primary-foreground`;
   }
   if (seat.seat_type === "vip") {
-    return `${base} ${width} border-violet-500/60 bg-violet-50 text-violet-900 hover:bg-violet-100 dark:bg-violet-950/50 dark:text-violet-100`;
+    return `${base} ${width} border-violet-500/60 bg-violet-50 text-violet-900 hover:bg-violet-100 dark:bg-violet-950/50 dark:text-violet-100 dark:hover:bg-violet-900/60`;
   }
   if (seat.seat_type === "couple") {
-    return `${base} ${width} border-rose-500/60 bg-rose-50 text-rose-900 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-100`;
+    return `${base} ${width} border-rose-500/60 bg-rose-50 text-rose-900 hover:bg-rose-100 dark:bg-rose-950/50 dark:text-rose-100 dark:hover:bg-rose-900/60`;
   }
   return `${base} ${width} border-input bg-background hover:bg-accent`;
 }
@@ -257,10 +257,10 @@ export function Component() {
             <div className="mt-6 flex flex-wrap justify-center gap-4 border-t pt-4 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-input bg-background" /> Trống</span>
               <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-primary bg-primary" /> Đang chọn</span>
-              <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-amber-400 bg-amber-100" /> Đang giữ</span>
+              <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-amber-400 bg-amber-100 dark:bg-amber-950" /> Đang giữ</span>
               <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-muted bg-muted" /> Đã bán</span>
-              <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-violet-500/60 bg-violet-50" /> VIP</span>
-              <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-rose-500/60 bg-rose-50" /> Ghế đôi</span>
+              <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-violet-500/60 bg-violet-50 dark:bg-violet-950/50" /> VIP</span>
+              <span className="inline-flex items-center gap-1.5"><span className="size-4 rounded border border-rose-500/60 bg-rose-50 dark:bg-rose-950/50" /> Ghế đôi</span>
             </div>
           </div>
 

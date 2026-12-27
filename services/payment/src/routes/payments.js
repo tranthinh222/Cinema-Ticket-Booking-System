@@ -118,10 +118,10 @@ function isLocallyExpired(transaction, expiryMinutes) {
 }
 
 const STATUS_STYLES = {
-  pending: { bg: '#fef3c7', fg: '#92400e', border: '#fcd34d' },
-  succeeded: { bg: '#dcfce7', fg: '#166534', border: '#86efac' },
-  failed: { bg: '#fee2e2', fg: '#991b1b', border: '#fca5a5' },
-  expired: { bg: '#eceef6', fg: '#475569', border: '#cbd5e1' },
+  pending: { bg: 'rgb(245 158 11 / 0.16)', fg: '#fde68a', border: 'rgb(245 158 11 / 0.38)' },
+  succeeded: { bg: 'rgb(16 185 129 / 0.16)', fg: '#a7f3d0', border: 'rgb(16 185 129 / 0.38)' },
+  failed: { bg: 'rgb(244 63 94 / 0.16)', fg: '#fecdd3', border: 'rgb(244 63 94 / 0.38)' },
+  expired: { bg: 'rgb(148 163 184 / 0.16)', fg: '#cbd5e1', border: 'rgb(148 163 184 / 0.35)' },
 };
 
 function renderMockCheckoutHtml(transaction, { token = null } = {}) {
@@ -174,14 +174,15 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
   <title>Cổng thanh toán giả lập - #${safeId}</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
+    :root { color-scheme: dark; }
     body {
       margin: 0;
       min-height: 100vh;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      color: #20243d;
+      font-family: "Geist Variable", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      color: #eeedf7;
       background:
-        radial-gradient(900px 420px at 50% -10%, rgba(89, 64, 181, 0.14), transparent 70%),
-        #f6f7fc;
+        radial-gradient(70% 55% at 50% 0%, rgb(140 110 255 / 0.32), transparent 75%),
+        #1a1734;
       display: flex;
       align-items: center;
       justify-content: center;
@@ -191,15 +192,15 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
     .card {
       width: 100%;
       max-width: 440px;
-      background: #ffffff;
-      border: 1px solid #d7dbe8;
+      background: #25214a;
+      border: 1px solid rgb(255 255 255 / 0.13);
       border-radius: 16px;
-      box-shadow: 0 16px 40px -18px rgba(32, 36, 61, 0.18);
+      box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.65);
       overflow: hidden;
     }
     .card-header {
       padding: 22px 24px 18px;
-      border-bottom: 1px solid #eceef6;
+      border-bottom: 1px solid rgb(255 255 255 / 0.11);
       display: flex;
       align-items: flex-start;
       justify-content: space-between;
@@ -214,8 +215,9 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
       width: 38px;
       height: 38px;
       border-radius: 10px;
-      background: #eae5fa;
-      color: #5940b5;
+      background: #3a3070;
+      color: #b3a1ff;
+      border: 1px solid rgb(255 255 255 / 0.13);
       display: grid;
       place-items: center;
       flex-shrink: 0;
@@ -225,11 +227,12 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
       font-size: 1.1rem;
       font-weight: 700;
       letter-spacing: -0.01em;
+      color: #eeedf7;
     }
     .subtitle {
       margin: 2px 0 0;
       font-size: 0.8rem;
-      color: #596078;
+      color: #b6b3d4;
     }
     .badge {
       display: inline-flex;
@@ -247,8 +250,8 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
       padding: 22px 24px 24px;
     }
     .amount-box {
-      background: #f6f7fc;
-      border: 1px solid #e4e7f2;
+      background: #2e2a56;
+      border: 1px solid rgb(255 255 255 / 0.13);
       border-radius: 12px;
       padding: 16px;
       text-align: center;
@@ -256,7 +259,7 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
     }
     .amount-label {
       font-size: 0.78rem;
-      color: #596078;
+      color: #b6b3d4;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       font-weight: 600;
@@ -265,8 +268,9 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
       margin-top: 4px;
       font-size: 1.85rem;
       font-weight: 800;
-      color: #5940b5;
+      color: #b3a1ff;
       letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
     }
     .details {
       margin: 0 0 20px;
@@ -278,12 +282,12 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
       justify-content: space-between;
       align-items: center;
       padding: 10px 0;
-      border-bottom: 1px dashed #e5e8f2;
+      border-bottom: 1px dashed rgb(255 255 255 / 0.12);
       font-size: 0.92rem;
     }
     .details li:last-child { border-bottom: 0; }
-    .details .label { color: #596078; }
-    .details .value { font-weight: 600; color: #20243d; }
+    .details .label { color: #b6b3d4; }
+    .details .value { font-weight: 600; color: #eeedf7; }
     .actions {
       display: flex;
       flex-direction: column;
@@ -301,44 +305,49 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
       cursor: pointer;
       text-decoration: none;
       border: 1px solid transparent;
-      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
+      transition: filter 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
     }
     .btn:active { transform: translateY(1px); }
-    .btn:focus-visible { outline: 2px solid #5940b5; outline-offset: 2px; }
+    .btn:focus-visible { outline: 2px solid #b3a1ff; outline-offset: 2px; }
     .btn-primary {
-      background: #5940b5;
-      color: #ffffff;
+      background-image: linear-gradient(120deg, #ff6b9d 0%, #ff9f5a 55%, #ffc35a 100%);
+      color: #2a0a1c;
+      box-shadow: 0 10px 28px -12px rgb(255 107 157 / 0.7);
     }
-    .btn-primary:hover { background: #4a349c; }
+    .btn-primary:hover {
+      filter: brightness(1.07) saturate(1.05);
+      box-shadow: 0 14px 32px -12px rgb(255 140 90 / 0.8);
+    }
     .btn-danger {
-      background: #ffffff;
-      color: #b91c1c;
-      border-color: #fecaca;
+      background: rgb(255 138 138 / 0.12);
+      color: #ff8a8a;
+      border-color: rgb(255 138 138 / 0.35);
     }
     .btn-danger:hover {
-      background: #fef2f2;
-      border-color: #fca5a5;
+      background: rgb(255 138 138 / 0.22);
+      border-color: rgb(255 138 138 / 0.55);
     }
     .hint {
       margin: 12px 0 0;
       font-size: 0.8rem;
-      color: #596078;
+      color: #b6b3d4;
       text-align: center;
     }
     .result-box {
       border-radius: 12px;
       padding: 14px 16px;
-      border: 1px solid #e4e7f2;
-      background: #f8f9fc;
+      border: 1px solid rgb(255 255 255 / 0.13);
+      background: #2e2a56;
     }
     .result-success {
-      background: #f0fdf4;
-      border-color: #bbf7d0;
+      background: rgb(16 185 129 / 0.14);
+      border-color: rgb(16 185 129 / 0.38);
     }
     .result-text {
       margin: 0 0 12px;
       font-size: 0.92rem;
       text-align: center;
+      color: #eeedf7;
     }
   </style>
 </head>
@@ -354,7 +363,7 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
         </div>
         <div>
           <h1 class="title">Cổng thanh toán giả lập</h1>
-          <p class="subtitle">Cinema Ticket Booking System</p>
+          <p class="subtitle">StarReel · Thanh toán trực tuyến</p>
         </div>
       </div>
       <span class="badge">${safeStatusLabel}</span>
