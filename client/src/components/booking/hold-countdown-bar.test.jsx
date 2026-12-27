@@ -1,13 +1,30 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, it } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HoldCountdownBar } from "./hold-countdown-bar";
 
 const seats = [{ label: "A1" }, { label: "A2" }];
 const renderBar = (props) => render(<MemoryRouter><HoldCountdownBar seats={seats} showtimeId={79} {...props} /></MemoryRouter>);
 
-afterEach(cleanup);
+afterEach(() => {
+	cleanup();
+	vi.useRealTimers();
+});
+
+function SeatsStub() {
+	const location = useLocation();
+	return <p data-testid="seats-page">{JSON.stringify(location.state)}</p>;
+}
+
+const renderBookingRoute = (props) => render(
+	<MemoryRouter initialEntries={["/booking/79"]}>
+		<Routes>
+			<Route path="/booking/:showtimeId" element={<HoldCountdownBar seats={seats} showtimeId={79} remaining={0} phase="expired" {...props} />} />
+			<Route path="/showtimes/:id/seats" element={<SeatsStub />} />
+		</Routes>
+	</MemoryRouter>,
+);
 
 describe("HoldCountdownBar", () => {
 	it("shows the held seats and the time left", () => {
@@ -26,6 +43,25 @@ describe("HoldCountdownBar", () => {
 		renderBar({ remaining: 0, phase: "expired" });
 		expect(screen.getByRole("alert").textContent).toContain("Hết thời gian giữ ghế");
 		expect(screen.getByRole("link", { name: "Chọn lại ghế" }).getAttribute("href")).toBe("/showtimes/79/seats");
+	});
+
+	it("returns to the seat map on its own a few seconds after the hold expires", () => {
+		vi.useFakeTimers();
+		renderBookingRoute();
+		expect(screen.getByRole("alert").textContent).toContain("Tự động quay lại trang chọn ghế sau 5 giây");
+		for (let i = 0; i < 4; i += 1) act(() => { vi.advanceTimersByTime(1_000); });
+		expect(screen.queryByTestId("seats-page")).toBeNull();
+		expect(screen.getByRole("alert").textContent).toContain("sau 1 giây");
+		act(() => { vi.advanceTimersByTime(1_000); });
+		expect(screen.getByTestId("seats-page").textContent).toBe(JSON.stringify({ holdExpired: true }));
+	});
+
+	it("stays put after expiry when auto return is turned off", () => {
+		vi.useFakeTimers();
+		renderBookingRoute({ autoReturn: false });
+		for (let i = 0; i < 10; i += 1) act(() => { vi.advanceTimersByTime(1_000); });
+		expect(screen.queryByTestId("seats-page")).toBeNull();
+		expect(screen.getByRole("alert").textContent).not.toContain("Tự động quay lại");
 	});
 
 	it("renders nothing without a hold", () => {

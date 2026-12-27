@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 // The API keeps held seats for 10 minutes; warn the customer for the last two.
 export const HOLD_WARNING_MS = 2 * 60_000;
 
+// Seconds the expired notice stays up before the customer is sent back to the seat map.
+export const HOLD_EXPIRED_RETURN_SECONDS = 5;
+
 // Milliseconds left on a hold, never negative; null when there is no usable expiry time.
 export function holdRemainingMs(expiresAt, now = Date.now()) {
   if (!expiresAt) return null;

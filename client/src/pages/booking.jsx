@@ -133,7 +133,13 @@ function BookingWorkspace({ combosQuery }) {
 
   return (
     <div className="flex flex-col gap-6">
-      <HoldCountdownBar remaining={remaining} phase={phase} seats={state.seats} showtimeId={state.showtime?.id} />
+      <HoldCountdownBar
+        remaining={remaining}
+        phase={phase}
+        seats={state.seats}
+        showtimeId={state.showtime?.id}
+        autoReturn={!["submitting", "succeeded"].includes(state.submission.status)}
+      />
       <BookingStepper />
       {state.step === "summary" ? (
         <OrderSummary mode="final" />
