@@ -125,7 +125,7 @@ export function CustomerLayout() {
         id="main-content"
         tabIndex={-1}
         aria-busy={pending}
-        className="mx-auto w-full max-w-6xl flex-1 px-5 pt-6 pb-14 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring sm:px-8 sm:pt-10"
+        className="mx-auto w-full max-w-6xl flex-1 px-5 pt-6 pb-14 focus:outline-none sm:px-8 sm:pt-10"
       >
         <Outlet />
       </main>

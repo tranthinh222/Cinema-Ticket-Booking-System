@@ -67,7 +67,7 @@ function AdminLayout() {
 					ref={mainRef}
 					tabIndex={-1}
 					aria-busy={pending}
-					className="min-w-0 flex-1 px-4 pt-3 pb-12 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-ring sm:px-6 lg:px-8"
+					className="min-w-0 flex-1 px-4 pt-3 pb-12 focus:outline-none sm:px-6 lg:px-8"
 				>
 					<div className="mx-auto max-w-6xl">
 						<AdminBreadcrumb />
