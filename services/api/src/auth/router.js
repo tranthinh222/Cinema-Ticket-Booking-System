@@ -8,7 +8,7 @@ import { requireTrustedOrigin } from '../middlewares/requireTrustedOrigin.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
 import {
-  loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
+  googleLoginBody, loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
   registerBody, registerResponseSchema, resendVerificationBody, verifyEmailBody,
 } from './schemas.js';
 import { REFRESH_COOKIE, refreshCookieMaxAge, refreshCookieOptions } from './refreshTokens.js';
@@ -24,9 +24,10 @@ function noStore(req, res, next) {
 }
 
 export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail,
+  googleClientId, verifyGoogleToken,
   allowedOrigins = getHttpConfig().allowedOrigins,
 } = {}) {
-  const service = createAuthService({ store, tokenOptions, sendVerificationEmail });
+  const service = createAuthService({ store, tokenOptions, sendVerificationEmail, googleClientId, verifyGoogleToken });
   const router = Router();
   router.use(noStore);
   router.use(cookieParser());
@@ -47,6 +48,12 @@ export function createAuthModule(database, { store = createAuthStore(database), 
 
   router.post('/login', validate({ body: loginBody }), async (req, res) => {
     const body = await service.login(res.locals.validated.body);
+    setRefreshCookie(res, await service.startSession(body.user.id, sessionMeta(req)));
+    res.json(body);
+  });
+
+  router.post('/google', validate({ body: googleLoginBody }), async (req, res) => {
+    const body = await service.loginWithGoogle(res.locals.validated.body);
     setRefreshCookie(res, await service.startSession(body.user.id, sessionMeta(req)));
     res.json(body);
   });
@@ -81,7 +88,7 @@ export function createAuthModule(database, { store = createAuthStore(database), 
     const authError = authErrorSchema.meta({ id: 'AuthError' });
     registry.registerComponent('securitySchemes', 'bearerAuth', {
       type: 'http', scheme: 'bearer', bearerFormat: 'JWT',
-      description: 'Access token from POST /api/auth/login, valid for 15 minutes',
+      description: 'Access token from POST /api/auth/login or /api/auth/google, valid for 15 minutes',
     });
     const message = messageResponseSchema.meta({ id: 'MessageResponse' });
     const jsonBody = (schema) => ({ body: { required: true, content: { 'application/json': { schema } } } });
@@ -139,9 +146,25 @@ export function createAuthModule(database, { store = createAuthStore(database), 
         423: jsonResponse('Account temporarily locked (ACCOUNT_LOCKED), see Retry-After', authError),
       },
     });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/google',
+      tags: ['Auth'],
+      summary: 'Sign in a customer with a Google ID token',
+      description: 'Verifies the Google ID token on the server, then returns the same access token '
+        + 'and HttpOnly refresh cookie as password sign-in.',
+      request: jsonBody(googleLoginBody),
+      responses: {
+        200: jsonResponse('Signed in', loginResponseSchema),
+        400: invalidRequest,
+        401: jsonResponse('Invalid Google token or account mismatch', authError),
+        403: jsonResponse('Account disabled or not a customer', authError),
+        503: jsonResponse('Google sign-in not configured', authError),
+      },
+    });
     registry.registerComponent('securitySchemes', 'refreshCookie', {
       type: 'apiKey', in: 'cookie', name: REFRESH_COOKIE,
-      description: 'HttpOnly refresh token cookie set by POST /api/auth/login, sent only to /api/auth',
+      description: 'HttpOnly refresh token cookie set by password or Google sign-in, sent only to /api/auth',
     });
     const cookieOrigin = 'Request from an origin that is not allowed (ORIGIN_NOT_ALLOWED)';
     registry.registerPath({

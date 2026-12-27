@@ -75,6 +75,7 @@ services:
       DB_USER: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       # Extra browser origins for CORS and the /auth/refresh Origin check (comma-separated).
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       RATE_LIMIT_AUTH_MAX: ${RATE_LIMIT_AUTH_MAX:-}

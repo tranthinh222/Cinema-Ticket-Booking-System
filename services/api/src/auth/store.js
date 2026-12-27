@@ -7,6 +7,7 @@ const SIGN_IN_COLUMNS = [
   'id', 'email', 'password_hash', 'full_name', 'phone', 'role', 'cinema_id',
   'email_verified_at', 'locked_until', 'disabled_at',
 ];
+const GOOGLE_COLUMNS = [...SIGN_IN_COLUMNS, 'google_sub'];
 
 export function createAuthStore(database) {
   const insertVerificationToken = (trx, userId, tokenHash) => trx('user_tokens').insert({
@@ -86,6 +87,36 @@ export function createAuthStore(database) {
           .returning(SIGN_IN_COLUMNS);
         if (user) await insertVerificationToken(trx, user.id, tokenHash);
         return user;
+      });
+    },
+
+    // A Google subject is stable even if its email later changes. Email linking
+    // and creation share one transaction so parallel first sign-ins cannot fork accounts.
+    findOrCreateGoogleCustomer({ sub, email, fullName, allowEmailLink }) {
+      return database.transaction(async (trx) => {
+        const linked = await trx('users').where({ google_sub: sub }).forUpdate().first(GOOGLE_COLUMNS);
+        if (linked) return { user: linked };
+
+        let user = await trx('users').where({ email }).forUpdate().first(GOOGLE_COLUMNS);
+        if (!user) {
+          const [created] = await trx('users').insert({
+            email, google_sub: sub, password_hash: null, full_name: fullName,
+            role: 'customer', email_verified_at: trx.fn.now(),
+          }).onConflict('email').ignore().returning(GOOGLE_COLUMNS);
+          if (created) return { user: created };
+          user = await trx('users').where({ email }).forUpdate().first(GOOGLE_COLUMNS);
+        }
+
+        if (user.role !== 'customer') return { status: 'not_customer' };
+        if (user.google_sub && user.google_sub !== sub) return { status: 'different_google_account' };
+        if (user.disabled_at) return { status: 'disabled' };
+        if (!allowEmailLink) return { status: 'link_requires_password' };
+        const [updated] = await trx('users').where({ id: user.id }).update({
+          google_sub: sub,
+          email_verified_at: user.email_verified_at ?? trx.fn.now(),
+          updated_at: trx.fn.now(),
+        }, GOOGLE_COLUMNS);
+        return { user: updated };
       });
     },
 

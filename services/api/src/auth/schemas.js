@@ -13,6 +13,8 @@ export const loginBody = z.strictObject({
   password: loginPasswordSchema,
 });
 
+export const googleLoginBody = z.strictObject({ credential: z.string().min(1).max(8192) });
+
 export const MIN_PASSWORD_LENGTH = 8;
 
 // A new password uses printable keyboard characters only: no accents, emoji or control
