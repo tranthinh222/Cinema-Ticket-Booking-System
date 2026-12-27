@@ -160,6 +160,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/auth/verify-email',
     '/api/bookings',
     '/api/bookings/mine',
+    '/api/bookings/mine/{code}/cancel',
     '/api/check-in',
     '/api/check-in/lookup',
     '/api/cinemas',
@@ -170,6 +171,8 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/cinemas/{cinemaId}/rooms/{roomId}/seats/{seatId}',
     '/api/combos',
     '/api/combos/{id}',
+    '/api/guest-bookings/{code}',
+    '/api/guest-bookings/{code}/cancel',
     '/api/health',
     '/api/holds/{id}',
     '/api/showtimes',
@@ -196,7 +199,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
   assert.deepEqual(bookingQuery.find(({ name }) => name === 'status').schema.enum,
     ['pending', 'confirmed', 'cancelled', 'expired']);
   assert.ok(components.schemas.AdminBookingDetail);
-  assert.doesNotMatch(JSON.stringify(components.schemas.AdminBookingDetail), /refunded_at/);
+  assert.match(JSON.stringify(components.schemas.AdminBookingDetail), /refunded_at/);
   // The default app mounts cinema writes behind admin sign-in.
   for (const [path, operations] of Object.entries(paths)) {
     if (!path.startsWith('/api/cinemas')) continue;

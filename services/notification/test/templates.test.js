@@ -15,6 +15,8 @@ const samples = {
     cinemaName: 'Rạp mẫu Sao Mai',
     roomName: 'Phòng 01',
     startsAt: '2026-12-20T19:30:00+07:00',
+    fullRefundDeadline: '2026-12-19T12:30:00Z',
+    cancellationDeadline: '2026-12-20T09:30:00Z',
     tickets: [{ seat: 'A1', qrToken: 'qr-token-seat-a1-0001' }, { seat: 'A2', qrToken: 'qr-token-seat-a2-0001' }],
     totalAmount: 130000,
   },
@@ -23,6 +25,8 @@ const samples = {
     bookingCode: 'BK7Q2M',
     movieTitle: 'Phim mẫu',
     startsAt: '2026-12-20T19:30:00+07:00',
+    refundAmount: 91000,
+    refundPercent: 70,
   },
 };
 
@@ -44,6 +48,14 @@ describe('email templates', () => {
     const { text } = renderTemplate('e_ticket', samples.e_ticket);
     assert.match(text, /19:30/);
     assert.match(text, /130\.000\s?₫/);
+    assert.match(text, /hoàn 100%/);
+    assert.match(text, /hoàn 70%/);
+  });
+
+  test('cancellation email states the simulated refund amount and tier', () => {
+    const { text } = renderTemplate('booking_cancelled', samples.booking_cancelled);
+    assert.match(text, /91\.000\s?₫/);
+    assert.match(text, /70%/);
   });
 
   test('e_ticket needs one valid, distinct QR token per seat', () => {

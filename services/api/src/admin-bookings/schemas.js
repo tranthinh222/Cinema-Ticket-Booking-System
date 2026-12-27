@@ -50,4 +50,7 @@ export const bookingDetail = bookingSummary.extend({
   })),
   confirmed_at: timestamp.nullable(),
   cancelled_at: timestamp.nullable(),
+  refund_amount: amount,
+  refund_percent: z.union([z.literal(70), z.literal(100)]).nullable(),
+  refunded_at: timestamp.nullable(),
 }).meta({ id: 'AdminBookingDetail' });

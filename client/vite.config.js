@@ -5,7 +5,7 @@ import { defineConfig } from "vitest/config";
 
 // https://vite.dev/config/
 export default defineConfig({
-  test: { include: ["src/**/*.test.{js,jsx}"] },
+  test: { include: ["src/**/*.test.{js,jsx}"], maxWorkers: 4 },
   server: { proxy: { "/api": process.env.E2E_API_BASE_URL ? new URL(process.env.E2E_API_BASE_URL).origin : "http://127.0.0.1:3000" } },
   plugins: [react(), tailwindcss()],
   resolve: {

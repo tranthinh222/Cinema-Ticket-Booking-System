@@ -16,6 +16,7 @@ import { up as createShowtimes } from '../src/db/migrations/20261205000000_creat
 import { up as createSeatHolds } from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import { up as createBookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
 import { up as removeRefunds } from '../src/db/migrations/20261220000001_remove_refunds.js';
+import { up as addRefunds } from '../src/db/migrations/20261227000000_add_booking_refunds.js';
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
@@ -39,7 +40,7 @@ async function setup(trx) {
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
   for (const migration of [
     installPrerequisites, createCinemas, createRooms, createMovies, createUsers, createTokens,
-    createShowtimes, createSeatHolds, createBookings, removeRefunds,
+    createShowtimes, createSeatHolds, createBookings, removeRefunds, addRefunds,
   ]) {
     await migration(trx);
   }
@@ -224,6 +225,7 @@ test('admin booking reads on local PostgreSQL', {
         })),
         combos: [{ name: savedCombo.name, quantity: combo.quantity, unit_price: combo.unit_price }],
         confirmed_at: confirmed.confirmed_at.toISOString(), cancelled_at: null,
+        refund_amount: 0, refund_percent: null, refunded_at: null,
       });
 
       // A pending booking may already have a payment reference and amount.
@@ -236,6 +238,11 @@ test('admin booking reads on local PostgreSQL', {
       const cancelledDetail = await get(path + '/' + cancelled.id, { token: manager });
       assert.equal(cancelledDetail.status, 'cancelled');
       assert.equal(cancelledDetail.cancelled_at, cancelled.cancelled_at.toISOString());
+      await trx('bookings').where({ id: cancelled.id }).update({ refund_amount: Math.floor(cancelled.total_amount * 0.7), refund_percent: 70, refunded_at: trx.fn.now() });
+      const refundedDetail = await get(path + '/' + cancelled.id, { token: manager });
+      assert.equal(refundedDetail.refund_amount, Math.floor(cancelled.total_amount * 0.7));
+      assert.equal(refundedDetail.refund_percent, 70);
+      assert.ok(refundedDetail.refunded_at);
 
       const empty = await get(path + '/' + bookingB.id, { token: admin });
       assert.deepEqual(empty.seats, []);

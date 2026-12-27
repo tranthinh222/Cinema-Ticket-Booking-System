@@ -89,6 +89,8 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
       return_url: z.url({ protocol: /^https?$/ }),
       expires_at: z.iso.datetime().nullable(),
       paid_at: z.iso.datetime().nullable(),
+      refund_amount: z.number().int().nonnegative(),
+      refunded_at: z.iso.datetime().nullable(),
       created_at: z.iso.datetime(),
       updated_at: z.iso.datetime(),
     })
@@ -225,6 +227,25 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
       401: jsonContent('Missing or invalid internal API key', errorResponseSchema),
       409: jsonContent('IDEMPOTENCY_KEY_CONFLICT — key reused with different parameters', errorResponseSchema),
       503: jsonContent('PAYMENT_STORE_UNAVAILABLE or INTERNAL_AUTH_NOT_CONFIGURED', errorResponseSchema),
+    },
+  });
+
+  registry.registerPath({
+    method: 'post', path: '/payments/refunds', tags: ['Payments'],
+    summary: 'Record an idempotent simulated refund for a successful transaction',
+    security: [{ InternalApiKey: [] }],
+    request: { body: { required: true, content: { 'application/json': { schema: z.object({
+      transactionId: z.number().int().positive().max(PG_INT4_MAX),
+      bookingId: z.number().int().positive().max(PG_INT4_MAX),
+      refundAmount: z.number().int().positive().max(PG_INT4_MAX),
+    }) } } } },
+    responses: {
+      201: jsonContent('Refund recorded', z.object({ transaction: paymentTransactionSchema, alreadyRefunded: z.literal(false) })),
+      200: jsonContent('Idempotent replay', z.object({ transaction: paymentTransactionSchema, alreadyRefunded: z.literal(true) })),
+      400: jsonContent('Validation error', validationErrorResponseSchema),
+      401: jsonContent('Internal key required', errorResponseSchema),
+      404: jsonContent('Transaction not found', errorResponseSchema),
+      409: jsonContent('Transaction or refund conflict', errorResponseSchema),
     },
   });
 

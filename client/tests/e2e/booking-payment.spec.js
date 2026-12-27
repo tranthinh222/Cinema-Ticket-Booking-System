@@ -253,6 +253,8 @@ test("customer books and pays for a ticket, then cancels it via guest-bookings a
   expect(cancelRes.status()).toBe(200);
   const cancelBody = await cancelRes.json();
   expect(cancelBody.status).toBe("cancelled");
+  expect(cancelBody.refundAmount).toBeGreaterThan(0);
+  expect([70, 100]).toContain(cancelBody.refundPercent);
 
   const dbBooking = await database("bookings").where({ id: booking.id }).first("status");
   expect(dbBooking.status).toBe("cancelled");

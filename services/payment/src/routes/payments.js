@@ -481,6 +481,11 @@ export function createPaymentsRouter({
     returnUrl: safeHttpUrl,
     expiresAt: expiresAtSchema.optional(),
   });
+  const refundSchema = z.object({
+    transactionId: z.number().int().positive().max(PG_INT4_MAX),
+    bookingId: z.number().int().positive().max(PG_INT4_MAX),
+    refundAmount: z.number().int().positive().max(PG_INT4_MAX),
+  }).strict();
 
   function requireStore(res) {
     if (!store) {
@@ -555,6 +560,20 @@ export function createPaymentsRouter({
         transaction: result.transaction,
         checkoutUrl,
       });
+    } catch (error) {
+      return next(error);
+    }
+  });
+
+  router.post('/refunds', internalAuth, async (req, res, next) => {
+    if (!requireStore(res)) return;
+    const parsed = refundSchema.safeParse(req.body);
+    if (!parsed.success) return sendValidationError(res, parsed.error);
+    try {
+      const result = await store.refundTransaction(parsed.data);
+      if (!result) return res.status(404).json({ error: { code: 'TRANSACTION_NOT_FOUND', message: 'Payment transaction not found' } });
+      if (result.conflict) return res.status(409).json({ error: { code: 'REFUND_CONFLICT', message: 'Payment transaction cannot be refunded with this amount' } });
+      return res.status(result.alreadyRefunded ? 200 : 201).json(result);
     } catch (error) {
       return next(error);
     }

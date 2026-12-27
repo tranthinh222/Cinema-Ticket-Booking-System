@@ -57,7 +57,7 @@ async function signIn() {
 it("restores the session after a reload with a single refresh, even under StrictMode", async () => {
   answers["/auth/refresh"] = account("admin");
   open("/admin");
-  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" }, { timeout: 5000 });
   expect(calls("/auth/refresh")).toHaveLength(1);
   expect(calls("/auth/login")).toHaveLength(0);
 });

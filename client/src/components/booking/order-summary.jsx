@@ -56,6 +56,7 @@ export function OrderSummary({ mode = "sidebar" }) {
   const { phase: holdPhase } = useHoldCountdown(state.holdExpiresAt);
   const holdExpired = holdPhase === "expired";
   const confirmDisabled = isSubmitting || holdExpired || pricesLoading || Boolean(pricesError) || Boolean(pricingError);
+  const showtimeMs = Date.parse(showtime.startsAt);
 
   return (
     <section
@@ -224,6 +225,10 @@ export function OrderSummary({ mode = "sidebar" }) {
           <dd className="text-primary tabular-nums">{formatVnd(pricing.totalAmount)}</dd>
         </div>
       </dl>
+
+      {isFinal && Number.isFinite(showtimeMs) && <p className="rounded-xl border bg-muted/50 p-3 text-xs leading-relaxed text-muted-foreground">
+        Chính sách hủy cả đơn: chậm nhất {formatVietnamDateTime(new Date(showtimeMs - 24 * 3_600_000))} hoàn 100%; sau đó đến chậm nhất {formatVietnamDateTime(new Date(showtimeMs - 3 * 3_600_000))} hoàn 70%; sau đó không thể hủy. Số tiền hoàn gồm vé và combo, làm tròn xuống đến đồng. Đơn chưa thanh toán không phát sinh hoàn tiền.
+      </p>}
 
       {isFinal && submission.status === "succeeded" && (
         <div

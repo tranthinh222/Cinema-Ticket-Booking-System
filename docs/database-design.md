@@ -179,7 +179,7 @@ These references are carried in service contracts and independent seed files. Po
 
 ### Schema after PR #27
 
-Fresh installs already use Core booking statuses `pending`, `confirmed`, `cancelled`, `expired` and Payment statuses `pending`, `succeeded`, `failed`, `expired`. The upgrade migrations map old Core refunded rows to `cancelled` and old Payment refunded transactions to `succeeded`, preserving or recovering `paid_at` on Payment. They remove obsolete refund columns, constraints and refund event records. The refund status, `refunded_at` and `refund_amount` belong only to the old design or migration history. The checked-in upgrade migrations are intentionally irreversible. See [Core cleanup](../services/api/src/db/migrations/20261220000001_remove_refunds.js) and [Payment cleanup](../services/payment/src/db/migrations/20261220000001_remove_refunds.js).
+Fresh installs use Core booking statuses `pending`, `confirmed`, `cancelled`, `expired` and Payment statuses `pending`, `succeeded`, `failed`, `expired`. The earlier upgrade migrations map legacy refunded rows to `cancelled`/`succeeded` and remove the obsolete refund state and columns. New [Core refund](../services/api/src/db/migrations/20261227000000_add_booking_refunds.js) and [Payment refund](../services/payment/src/db/migrations/20261227000000_add_payment_refunds.js) migrations add `refund_amount` and `refunded_at` again under the current policy; Core also stores `refund_percent` (70 or 100). A refund does not change Payment status or emit another payment outcome webhook. The old cleanup migrations remain unchanged.
 
 Other draft differences include `holidays` and `payment_attempts` tables that are absent from Core migrations. `day_type` still supports a `holiday` pricing category. Showtimes reach cinemas through the composite room FK rather than a second direct FK, and `showtime_seats` has no persisted sold-booking pointer. The key lists below show the actual FK targets.
 
@@ -502,6 +502,9 @@ Order ownership, contact snapshot, stored totals and lifecycle.
 | `payment_amount` | `integer` | No | — | — | Recorded transaction amount in VND |
 | `confirmed_at` | `timestamp with time zone` | No | — | — | Booking confirmation timestamp |
 | `cancelled_at` | `timestamp with time zone` | No | — | — | Booking cancellation timestamp |
+| `refund_amount` | `integer` | Yes | `0` | — | Simulated refund in VND, including tickets and combos |
+| `refund_percent` | `integer` | No | — | — | Policy tier: 70 or 100 for a paid cancellation |
+| `refunded_at` | `timestamp with time zone` | No | — | — | Time of simulated refund |
 | `cancel_reason` | `text` | No | — | — | Recorded cancellation reason |
 | `created_at` | `timestamp with time zone` | Yes | `now()` | — | Creation timestamp |
 | `updated_at` | `timestamp with time zone` | Yes | `now()` | — | Last update timestamp |
@@ -510,6 +513,7 @@ Order ownership, contact snapshot, stored totals and lifecycle.
 - `bookings_combos_amount_check` — `CHECK ((combos_amount >= 0))`
 - `bookings_confirmed_at_when_confirmed` — `CHECK (((status <> 'confirmed'::booking_status) OR (confirmed_at IS NOT NULL)))`
 - `bookings_seats_amount_check` — `CHECK ((seats_amount >= 0))`
+- `bookings_refund_fields_together` — `CHECK` refund fields are all absent for no refund, or all present on a cancelled booking with `refund_amount <= total_amount`.
 - `bookings_hold_id_fkey` — `FOREIGN KEY (hold_id) REFERENCES seat_holds(id)`
 - `bookings_showtime_id_fkey` — `FOREIGN KEY (showtime_id) REFERENCES showtimes(id)`
 - `bookings_user_id_fkey` — `FOREIGN KEY (user_id) REFERENCES users(id)`
@@ -609,12 +613,15 @@ Payment Service's simulated transactions for Core orders.
 | `idempotency_key` | `text` | Yes | — | — | Caller key for deduplication |
 | `return_url` | `text` | Yes | — | — | Client redirect URL after mock checkout |
 | `paid_at` | `timestamp with time zone` | No | — | — | Successful payment timestamp |
+| `refund_amount` | `integer` | Yes | `0` | — | Simulated refunded amount in VND |
+| `refunded_at` | `timestamp with time zone` | No | — | — | Time of simulated refund |
 | `expires_at` | `timestamp with time zone` | No | — | — | Payment expiry timestamp aligned with the Core seat hold |
 | `created_at` | `timestamp with time zone` | Yes | `now()` | — | Creation timestamp |
 | `updated_at` | `timestamp with time zone` | Yes | `now()` | — | Last update timestamp |
 
 - `payment_transactions_amount_check` — `CHECK ((amount > 0))`
 - `payment_transactions_paid_at_when_succeeded` — `CHECK (((status <> 'succeeded'::payment_status) OR (paid_at IS NOT NULL)))`
+- `payment_refund_fields_together` — `CHECK` positive refunds have a timestamp and a successful payment status; zero refunds have no timestamp.
 - `payment_transactions_pkey` — `PRIMARY KEY (id)`
 - `payment_transactions_idempotency_key_key` — `UNIQUE (idempotency_key)`
 
@@ -756,6 +763,6 @@ Key or predicate uses PostgreSQL's rendered definition. Constraint-backed indexe
 
 ## Verification
 
-Reference inventory from clean PostgreSQL 17 databases after applying the committed migrations. The inventory contains 22 business tables, 195 columns, 96 named constraints and 69 indexes. PostgreSQL 17 exposes NOT NULL through column metadata. This verifies the final schema installed from scratch. Running the legacy refund upgrade against a populated historical database and measuring query performance are outside this report.
+The inventory below is a historical snapshot from PostgreSQL 17 before the 2026-12-27 refund migrations. Its 22 business tables, 195 columns, 96 named constraints and 69 indexes no longer describe the latest schema counts. PostgreSQL 17 exposes NOT NULL through column metadata. Running the legacy refund upgrade against a populated historical database and measuring query performance are outside this report.
 
 For setup, seeds, API entry points and detached test database instructions, see the [project README](../README.md), [Core API README](../services/api/README.md) and [API integration testing guide](api-integration-testing.md).

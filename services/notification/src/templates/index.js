@@ -68,6 +68,8 @@ export const templates = {
       })).min(1).max(20)
         .refine((tickets) => new Set(tickets.map(({ qrToken }) => qrToken)).size === tickets.length, 'QR tokens must be unique'),
       totalAmount: z.number().int().nonnegative(),
+      fullRefundDeadline: z.iso.datetime({ offset: true }).optional(),
+      cancellationDeadline: z.iso.datetime({ offset: true }).optional(),
       manageUrl: url.optional(),
     }),
     redact: ({ manageUrl, ...data }) => ({
@@ -105,10 +107,12 @@ export const templates = {
     <p>Cảm ơn bạn đã đặt vé. Thông tin vé của bạn:</p>
     <table style="border-collapse:collapse">${table}</table>
     <p>Vui lòng đưa mã QR của từng vé cho nhân viên soát vé. Không chia sẻ mã QR cho người khác.</p>
+    ${data.fullRefundDeadline && data.cancellationDeadline ? `<p>Hủy toàn bộ đơn chậm nhất ${escapeHtml(formatDateTime(data.fullRefundDeadline))}: hoàn 100%. Sau mốc đó đến chậm nhất ${escapeHtml(formatDateTime(data.cancellationDeadline))}: hoàn 70%. Sau thời điểm này không thể hủy vé. Số tiền hoàn được làm tròn xuống đến đồng.</p>` : ''}
     ${ticketBlocks}
     ${data.manageUrl ? button(data.manageUrl, 'Xem chi tiết đặt chỗ') : ''}`,
       });
-      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}\n\nMã QR nằm trong phần hình ảnh của email. Nếu không xem được, hãy đọc mã đặt chỗ ${data.bookingCode} cho nhân viên tại quầy.${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
+      const policyText = data.fullRefundDeadline && data.cancellationDeadline ? `\n\nHủy toàn bộ đơn chậm nhất ${formatDateTime(data.fullRefundDeadline)}: hoàn 100%. Sau đó đến chậm nhất ${formatDateTime(data.cancellationDeadline)}: hoàn 70%. Sau đó không thể hủy vé.` : '';
+      const text = `Xin chào ${data.customerName},\n\nĐặt vé thành công.\n${rows.map(([l, v]) => `${l}: ${v}`).join('\n')}\n\nMã QR nằm trong phần hình ảnh của email. Nếu không xem được, hãy đọc mã đặt chỗ ${data.bookingCode} cho nhân viên tại quầy.${policyText}${data.manageUrl ? `\n\nXem chi tiết: ${data.manageUrl}` : ''}`;
       return { subject, html, text, qrCodes };
     },
   },
@@ -119,6 +123,8 @@ export const templates = {
       bookingCode: z.string().min(1).max(32),
       movieTitle: z.string().min(1).max(200),
       startsAt: z.iso.datetime({ offset: true }),
+      refundAmount: z.number().int().nonnegative(),
+      refundPercent: z.number().int().min(0).max(100),
     }),
     render: (data) => {
       const subject = `Đã hủy đặt chỗ ${data.bookingCode}`;
@@ -126,9 +132,10 @@ export const templates = {
         title: 'Đặt chỗ đã được hủy',
         body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
     <p>Đặt chỗ <strong>${escapeHtml(data.bookingCode)}</strong> cho phim <strong>${escapeHtml(data.movieTitle)}</strong>
-    (suất ${escapeHtml(formatDateTime(data.startsAt))}) đã được hủy.</p>`,
+    (suất ${escapeHtml(formatDateTime(data.startsAt))}) đã được hủy.</p>
+    <p>${data.refundPercent ? `Đã hoàn ${escapeHtml(formatCurrency(data.refundAmount))} (${data.refundPercent}%) qua cổng thanh toán giả lập.` : 'Đơn chưa thanh toán nên không phát sinh hoàn tiền.'}</p>`,
       });
-      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.`;
+      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.\n${data.refundPercent ? `Đã hoàn ${formatCurrency(data.refundAmount)} (${data.refundPercent}%) qua cổng thanh toán giả lập.` : 'Đơn chưa thanh toán nên không phát sinh hoàn tiền.'}`;
       return { subject, html, text };
     },
   },

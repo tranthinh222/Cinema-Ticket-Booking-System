@@ -3,6 +3,7 @@ import knex from 'knex';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as migration from '../src/db/migrations/20261206000000_create_payment_transactions_and_webhook_deliveries.js';
 import * as expiresAtMigration from '../src/db/migrations/20261226000000_add_payment_expires_at.js';
+import * as refundMigration from '../src/db/migrations/20261227000000_add_payment_refunds.js';
 import { seed } from '../src/db/seeds/20261206000000_payment_transactions_and_webhook_deliveries.js';
 import { createPaymentStore } from '../src/repositories/paymentStore.js';
 
@@ -46,6 +47,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
   it('applies migration, seeds idempotently, enforces constraints, and rolls back cleanly', async () => {
     await migration.up(trx);
     await expiresAtMigration.up(trx);
+    await refundMigration.up(trx);
 
     await seed(trx);
     await seed(trx);
@@ -57,6 +59,12 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
 
     const succeeded = transactions.find((row) => row.status === 'succeeded');
     expect(succeeded).toBeTruthy();
+    const refundStore = createPaymentStore(trx);
+    const refund = await refundStore.refundTransaction({ transactionId: succeeded.id, bookingId: succeeded.booking_id, refundAmount: Math.floor(succeeded.amount * 0.7) });
+    expect(refund.alreadyRefunded).toBe(false);
+    expect(refund.transaction.refunded_at).toBeTruthy();
+    expect((await refundStore.refundTransaction({ transactionId: succeeded.id, bookingId: succeeded.booking_id, refundAmount: Math.floor(succeeded.amount * 0.7) })).alreadyRefunded).toBe(true);
+    expect((await refundStore.refundTransaction({ transactionId: succeeded.id, bookingId: succeeded.booking_id, refundAmount: succeeded.amount })).conflict).toBe(true);
 
     // payment_transactions CHECK and UNIQUE constraints
     await expectPgError(
@@ -125,6 +133,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     );
 
     // Rollback and re-apply cleanly
+    await refundMigration.down(trx);
     await expiresAtMigration.down(trx);
     await migration.down(trx);
     for (const relation of ['webhook_deliveries', 'payment_transactions']) {
@@ -135,6 +144,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     }
     await migration.up(trx);
     await expiresAtMigration.up(trx);
+    await refundMigration.up(trx);
 
     // Exercise createPaymentStore against real PostgreSQL tables
     const store = createPaymentStore(trx);

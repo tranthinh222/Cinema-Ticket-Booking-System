@@ -23,7 +23,7 @@ import { registerSeatHoldOperations } from './seat-holds/openapi.js';
 import { createSeatHoldRouter } from './seat-holds/router.js';
 import { registerShowtimeOperations } from './showtimes/openapi.js';
 import { createShowtimeRouter } from './showtimes/router.js';
-import { createGuestBookingRouter } from './guest-bookings/router.js';
+import { createGuestBookingRouter, registerGuestBookingOperations } from './guest-bookings/router.js';
 import { createReportsRouter } from './reports/router.js';
 import { createPaymentWebhookModule } from './webhooks/router.js';
 import { createUserModule } from './users/router.js';
@@ -44,6 +44,7 @@ export function createApp({
   movieWriteAccess,
   sendVerificationEmail,
   bookingStore,
+  cancellationStore,
   paymentWebhookStore,
   webhookConfig,
   rateLimits = null,
@@ -63,7 +64,7 @@ export function createApp({
   const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database);
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
-  const customerBookings = createCustomerBookingModule(database);
+  const customerBookings = createCustomerBookingModule(database, cancellationStore ? { cancellationStore } : undefined);
   const users = createUserModule(database);
   const paymentWebhooks = createPaymentWebhookModule(database, {
     ...(paymentWebhookStore ? { store: paymentWebhookStore } : {}),
@@ -73,6 +74,7 @@ export function createApp({
     adminBookings.registerOperations,
     bookings.registerOperations,
     customerBookings.registerOperations,
+    registerGuestBookingOperations,
     paymentWebhooks.registerOperations,
     ...auth.documentation,
     users.registerOperations,
@@ -126,7 +128,7 @@ export function createApp({
   app.use('/api', checkIn.router);
   app.use('/api', bookings.router);
   app.use('/api', paymentWebhooks.router);
-  app.use('/api', createGuestBookingRouter(database));
+  app.use('/api', createGuestBookingRouter(database, cancellationStore ? { store: cancellationStore } : undefined));
   app.use('/api', createReportsRouter(database));
   app.use(createDocumentationRouter(documentation));
   app.use(errorHandler);

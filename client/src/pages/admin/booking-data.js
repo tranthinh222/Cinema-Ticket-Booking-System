@@ -51,6 +51,9 @@ export const bookingSource = {
       })),
       confirmedAt: row.confirmed_at,
       cancelledAt: row.cancelled_at,
+      refundAmount: row.refund_amount,
+      refundPercent: row.refund_percent,
+      refundedAt: row.refunded_at,
     };
   },
 
