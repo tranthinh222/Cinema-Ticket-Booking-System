@@ -5,9 +5,30 @@ import { authenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { createGuestBookingStore } from './store.js';
 import { createGuestBookingRateLimit } from './rate-limit.js';
+import { jsonResponse } from '../openapi/schemas.js';
 
 const params = z.object({ code: z.string().trim().regex(/^[A-Za-z0-9-]{6,32}$/) }).strict();
 const cancelBody = z.object({ phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/) }).strict();
+const cancellationResponse = z.object({
+  code: z.string(), status: z.enum(['pending', 'confirmed', 'cancelled', 'expired']),
+  totalAmount: z.number().int().nonnegative(), refundAmount: z.number().int().nonnegative(),
+  refundPercent: z.number().nullable(), refundedAt: z.iso.datetime().nullable(),
+  cancellation: z.object({ eligible: z.boolean(), refundPercent: z.number(), refundAmount: z.number(),
+    fullRefundDeadline: z.iso.datetime(), deadline: z.iso.datetime() }),
+}).passthrough();
+
+export function registerGuestBookingOperations(registry, shared) {
+  registry.registerPath({ method: 'get', path: '/api/guest-bookings/{code}', tags: ['Guest bookings'],
+    summary: 'Look up a guest booking, or an owned booking with a customer token',
+    request: { params }, responses: { 200: jsonResponse('Booking and cancellation quote', cancellationResponse),
+      404: jsonResponse('Booking not found', shared.apiError), 429: jsonResponse('Rate limit exceeded', shared.apiError) } });
+  registry.registerPath({ method: 'post', path: '/api/guest-bookings/{code}/cancel', tags: ['Guest bookings'],
+    summary: 'Cancel a guest booking using its booking phone number',
+    request: { params, body: { required: true, content: { 'application/json': { schema: cancelBody } } } },
+    responses: { 200: jsonResponse('Cancelled booking and refund', cancellationResponse),
+      404: jsonResponse('Booking not found', shared.apiError), 409: jsonResponse('Cancellation unavailable', shared.apiError),
+      429: jsonResponse('Rate limit exceeded', shared.apiError) } });
+}
 
 export function createGuestBookingRouter(database, { store = createGuestBookingStore(database) } = {}) {
   const router = Router();

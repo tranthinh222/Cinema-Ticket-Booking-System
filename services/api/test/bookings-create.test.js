@@ -231,6 +231,22 @@ test('createPaymentClient sends x-api-key, x-request-id and maps errors cleanly'
   );
 });
 
+test('createPaymentClient records an idempotent refund without exposing the internal key', async () => {
+  let request;
+  const client = createPaymentClient({ config: { url: 'http://payment.local/', apiKey: 'secret-key-1234' },
+    request: async (url, options) => {
+      request = { url, options };
+      return new Response(JSON.stringify({ transaction: { id: 77, refund_amount: 129500, refunded_at: '2026-12-27T00:00:00Z' } }), { status: 201 });
+    } });
+  const result = await client.refundPayment({ transactionId: 77, bookingId: 12, refundAmount: 129500 });
+  assert.equal(request.url, 'http://payment.local/payments/refunds');
+  assert.equal(request.options.headers['x-api-key'], 'secret-key-1234');
+  assert.deepEqual(JSON.parse(request.options.body), { transactionId: 77, bookingId: 12, refundAmount: 129500 });
+  assert.equal(result.refund_amount, 129500);
+  const failed = createPaymentClient({ config: { url: 'http://payment.local', apiKey: 'secret-key-1234' }, request: async () => new Response('private error', { status: 409 }) });
+  await assert.rejects(failed.refundPayment({ transactionId: 77, bookingId: 12, refundAmount: 129500 }), (error) => error.code === 'PAYMENT_REFUND_ERROR' && !error.message.includes('private error'));
+});
+
 test('POST /api/bookings creates guest & user bookings with server pricing and idempotency', async (t) => {
   const db = createFakeDb();
   const paymentCalls = [];

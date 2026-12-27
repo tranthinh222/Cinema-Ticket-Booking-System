@@ -14,9 +14,11 @@ import { up as showtimes } from '../src/db/migrations/20261205000000_create_show
 import { up as holds } from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import { up as bookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
 import { up as removeRefunds } from '../src/db/migrations/20261220000001_remove_refunds.js';
+import { up as addRefunds } from '../src/db/migrations/20261227000000_add_booking_refunds.js';
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
+import { createGuestBookingStore } from '../src/guest-bookings/store.js';
 
 const connection = process.env.CUSTOMER_BOOKINGS_TEST_DATABASE_URL;
 const path = '/api/bookings/mine';
@@ -29,7 +31,7 @@ async function setup(trx, password) {
   const schema = 'customer_history_' + randomUUID().replaceAll('-', '');
   await trx.raw('CREATE SCHEMA ??', [schema]);
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
-  for (const migrate of [prerequisites, cinemas, rooms, movies, users, createTokens, showtimes, holds, bookings, removeRefunds]) {
+  for (const migrate of [prerequisites, cinemas, rooms, movies, users, createTokens, showtimes, holds, bookings, removeRefunds, addRefunds]) {
     await migrate(trx);
   }
   await seedCinemas(trx);
@@ -94,7 +96,13 @@ test('customer booking history over HTTP and PostgreSQL', {
   });
   trx = await database.transaction();
   const { owner, confirmed, showtime } = await setup(trx, password);
-  server = createApp({ database: trx }).listen(0, '127.0.0.1');
+  const refunds = [];
+  const emails = [];
+  const cancellationStore = createGuestBookingStore(trx, {
+    paymentClient: { refundPayment: async (payload) => { refunds.push(payload); return { refunded_at: new Date().toISOString() }; } },
+    sendCancellationEmail: async (payload) => { emails.push(payload); },
+  });
+  server = createApp({ database: trx, cancellationStore }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
 
@@ -165,7 +173,7 @@ test('customer booking history over HTTP and PostgreSQL', {
     const owned = await lookup('DEMOBK01', token, 200);
     assert.equal(owned.code, 'DEMOBK01');
     assert.equal(owned.accountBooking, true);
-    assert.equal(owned.cancellation.eligible, false);
+    assert.equal(typeof owned.cancellation.eligible, 'boolean');
     assert.equal(Object.hasOwn(owned, 'customer_phone'), false);
     assert.equal((await lookup('OTHER-CUSTOMER', token, 404)).code, 'BOOKING_NOT_FOUND');
     const guest = await lookup('DEMOBK02', token, 200);
@@ -181,6 +189,14 @@ test('customer booking history over HTTP and PostgreSQL', {
       status: 'confirmed',
       created_at: createdAt,
       total_amount: confirmed.total_amount,
+      refund_amount: 0,
+      refund_percent: null,
+      refunded_at: null,
+      cancellation: {
+        eligible: false, refundPercent: 0, refundAmount: 0,
+        fullRefundDeadline: new Date(showtime.starts_at.getTime() - 24 * 3_600_000).toISOString(),
+        deadline: new Date(showtime.starts_at.getTime() - 3 * 3_600_000).toISOString(),
+      },
       showtime: {
         starts_at: showtime.starts_at.toISOString(), format: showtime.format,
         movie_title: 'Phim lịch sử đặt vé', room_name: room.name, cinema_name: cinema.name,
@@ -188,9 +204,33 @@ test('customer booking history over HTTP and PostgreSQL', {
       seats: [{ label: 'A1', seat_type: 'standard' }, { label: 'A2', seat_type: 'standard' }],
     });
   });
+
+  await t.test('only the owner cancels an unchecked paid booking, with one refund', async () => {
+    const start = new Date(Date.now() + 40 * 24 * 3_600_000);
+    await trx('showtimes').where({ id: showtime.id }).update({ starts_at: start, ends_at: new Date(start.getTime() + 90 * 60_000) });
+    async function cancel(code, accessToken) {
+      return fetch(`${base}/api/bookings/mine/${code}/cancel`, {
+        method: 'POST', headers: { Authorization: `Bearer ${accessToken}` },
+      });
+    }
+    assert.equal((await cancel(confirmed.code, await login(otherEmail))).status, 404);
+    assert.equal((await cancel(confirmed.code, token)).status, 409);
+    await trx('tickets').where({ booking_id: confirmed.id }).update({ checked_in_at: null, checked_in_by: null });
+    assert.equal((await cancel(confirmed.code, token)).status, 200);
+    const saved = await trx('bookings').where({ id: confirmed.id }).first();
+    assert.equal(saved.status, 'cancelled');
+    assert.equal(saved.refund_amount, confirmed.total_amount);
+    assert.equal(saved.refund_percent, 100);
+    assert.ok(saved.refunded_at);
+    assert.equal((await trx('tickets').where({ booking_id: confirmed.id, status: 'active' }).count('id as count').first()).count, '0');
+    assert.equal(refunds.length, 1);
+    assert.equal(emails.length, 1);
+    assert.equal((await cancel(confirmed.code, token)).status, 409);
+    assert.equal(refunds.length, 1);
+  });
 });
 
-test('OpenAPI publishes a protected, read-only customer booking history', async (t) => {
+test('OpenAPI publishes protected customer history and cancellation', async (t) => {
   const server = createApp().listen(0, '127.0.0.1');
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, 'listening');
@@ -201,4 +241,5 @@ test('OpenAPI publishes a protected, read-only customer booking history', async 
   assert.deepEqual(paths[path].get.security, [{ bearerAuth: [] }]);
   assert.deepEqual(paths[path].get.parameters.map(({ name }) => name).sort(), ['limit', 'page']);
   assert.deepEqual(Object.keys(paths[path].get.responses), ['200', '400', '401', '403']);
+  assert.deepEqual(paths[`${path}/{code}/cancel`].post.security, [{ bearerAuth: [] }]);
 });

@@ -53,6 +53,7 @@ export function createAdminBookingStore(database) {
           ...summaryColumns,
           's.id as showtime_id', 's.starts_at', 's.format', 'm.title as movie_title', 'r.name as room_name',
           'b.seats_amount', 'b.combos_amount', 'b.confirmed_at', 'b.cancelled_at',
+          'b.refund_amount', 'b.refund_percent', 'b.refunded_at',
         );
       if (!row) throw new HttpError(404, 'Resource not found', { code: 'NOT_FOUND' });
 
@@ -84,6 +85,9 @@ export function createAdminBookingStore(database) {
         combos,
         confirmed_at: row.confirmed_at,
         cancelled_at: row.cancelled_at,
+        refund_amount: row.refund_amount,
+        refund_percent: row.refund_percent,
+        refunded_at: row.refunded_at,
       };
     },
   };
