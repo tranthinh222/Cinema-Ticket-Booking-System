@@ -84,6 +84,27 @@ export function createPaymentStore(db, { defaultExpiryMinutes = 10 } = {}) {
       return db('payment_transactions').where({ id }).first();
     },
 
+    async refundTransaction({ transactionId, bookingId, refundAmount }) {
+      return db.transaction(async (trx) => {
+        const transaction = await trx('payment_transactions').where({ id: transactionId }).forUpdate().first();
+        if (!transaction) return null;
+        if (transaction.booking_id !== bookingId || transaction.status !== 'succeeded' || refundAmount > transaction.amount) {
+          return { conflict: true };
+        }
+        if (transaction.refunded_at) {
+          return transaction.refund_amount === refundAmount
+            ? { transaction, alreadyRefunded: true }
+            : { conflict: true };
+        }
+        const [updated] = await trx('payment_transactions').where({ id: transactionId }).update({
+          refund_amount: refundAmount,
+          refunded_at: trx.fn.now(),
+          updated_at: trx.fn.now(),
+        }).returning('*');
+        return { transaction: updated, alreadyRefunded: false };
+      });
+    },
+
     async expireTransactionIfDue(transactionId, { expiryMinutes = defaultExpiryMinutes } = {}) {
       const result = await db.raw(
         `UPDATE payment_transactions

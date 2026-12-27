@@ -68,6 +68,8 @@ sequenceDiagram
 
 Transactions follow four states: `pending`, `succeeded`, `failed`, and `expired`.
 
+An internal `POST /payments/refunds` endpoint records a **simulated refund** for an existing successful transaction. It requires `x-api-key` and JSON `{ "transactionId": 1, "bookingId": 1, "refundAmount": 129500 }`. The booking ID must match the transaction and the refund must be positive and no greater than the original amount. The first request returns `201` with the transaction and `alreadyRefunded: false`; an identical replay returns `200` with `alreadyRefunded: true`. Conflicting amounts or an unfinished payment return `409`. The successful payment status stays `succeeded`; `refund_amount` and `refunded_at` record the reversal without another outcome webhook. The Core API chooses 100% or 70% from the showtime cutoff and calls this endpoint before finalizing a cancellation.
+
 1. **Initiation (`POST /payments`)**
    - Requires `x-api-key` matching `INTERNAL_API_KEY_HASH` (SHA-256 hex compared in constant time).
    - Validates `{ bookingId, amount, idempotencyKey, returnUrl, expiresAt? }`. `returnUrl` must use `http`/`https` and match `ALLOWED_RETURN_ORIGINS`. `idempotencyKey` may also be passed via the `Idempotency-Key` header (if both are supplied, they must match).
