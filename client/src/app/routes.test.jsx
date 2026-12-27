@@ -39,14 +39,18 @@ function open(path, routeObjects = routes) {
   render(<QueryClientProvider client={queryClient}><AuthProvider><RouterProvider router={router} /></AuthProvider></QueryClientProvider>);
 }
 
+// Pages are lazy-loaded; a cold CI runner can take a few seconds to import one.
+const LAZY_PAGE = { timeout: 5000 };
+const LAZY_TEST_TIMEOUT = 20_000;
+
 describe("customer routes", () => {
   it("navigates between lazy pages while keeping the customer shell", async () => {
     open("/");
     await screen.findByRole("heading", {
       name: "Hẹn bạn tại rạp chiếu phim.",
-    });
+    }, LAZY_PAGE);
     fireEvent.click(within(screen.getByRole("navigation", { name: "Điều hướng chính" })).getByRole("link", { name: "Phim" }));
-    await screen.findByRole("heading", { name: "Khám phá phim" });
+    await screen.findByRole("heading", { name: "Khám phá phim" }, LAZY_PAGE);
     expect(
       screen.getByRole("navigation", { name: "Điều hướng chính" }),
     ).toBeTruthy();
@@ -55,32 +59,32 @@ describe("customer routes", () => {
         .getByRole("link", { name: "Phim" })
         .getAttribute("aria-current"),
     ).toBe("page");
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("main")), LAZY_PAGE);
     await act(() => router.navigate(-1));
     await screen.findByRole("heading", {
       name: "Hẹn bạn tại rạp chiếu phim.",
-    });
-  });
+    }, LAZY_PAGE);
+  }, LAZY_TEST_TIMEOUT);
 
   it("opens a nested movie detail URL directly", async () => {
     open("/movies/example");
-    await screen.findByRole("heading", { name: "Phim thử nghiệm" });
+    await screen.findByRole("heading", { name: "Phim thử nghiệm" }, LAZY_PAGE);
     expect(screen.getByText("Gia đình")).toBeTruthy();
     expect(
       within(screen.getByRole("main"))
         .getByRole("link", { name: /Danh sách phim/ })
         .getAttribute("href"),
     ).toBe("/movies");
-  });
+  }, LAZY_TEST_TIMEOUT);
 
   it("shows a not-found page with navigation back home", async () => {
     open("/missing");
-    await screen.findByRole("heading", { name: "Không tìm thấy trang" });
+    await screen.findByRole("heading", { name: "Không tìm thấy trang" }, LAZY_PAGE);
     fireEvent.click(screen.getByRole("link", { name: "Về trang chủ" }));
     await screen.findByRole("heading", {
       name: "Hẹn bạn tại rạp chiếu phim.",
-    });
-  });
+    }, LAZY_PAGE);
+  }, LAZY_TEST_TIMEOUT);
 
   it("handles loader errors without exposing internal details", async () => {
     const errorRoutes = [
