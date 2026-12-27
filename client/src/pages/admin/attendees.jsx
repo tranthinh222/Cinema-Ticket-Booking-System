@@ -9,6 +9,7 @@ import { api } from "@/lib/api-client";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { sessionRequest, useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { SelectField } from "@/components/ui/select-field";
 
 const seatTypeLabels = {
   standard: "Thường",
@@ -169,7 +170,7 @@ export function Component() {
             {isAdmin && (
               <label className="grid min-w-52 flex-1 gap-1 text-sm font-medium">
                 <span className={labelRow}><Building2 aria-hidden="true" />Cụm rạp</span>
-                <select
+                <SelectField
                   className={fieldClass}
                   value={cinemaFilter}
                   onChange={(event) => {
@@ -181,7 +182,7 @@ export function Component() {
                   {cinemasQuery.data?.data?.map((cinema) => (
                     <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
                   ))}
-                </select>
+                </SelectField>
               </label>
             )}
             <label className="grid min-w-44 gap-1 text-sm font-medium">
@@ -223,22 +224,15 @@ export function Component() {
                 }}
               />
             </label>
-            <label className="grid gap-1 text-sm font-medium">
+            <div className="grid min-w-0 gap-1 text-sm font-medium">
               <span className={labelRow}><Clapperboard aria-hidden="true" />Suất chiếu</span>
-              <select
-                className={fieldClass}
-                value={activeShowtimeId}
-                disabled={showtimes.length === 0}
-                onChange={(event) => handleShowtimeChange(event.target.value)}
-              >
-                {showtimes.length === 0 && <option value="">Không có suất chiếu</option>}
-                {showtimeGroups.map(([title, items]) => (
-                  <optgroup key={title} label={title}>
-                    {items.map((item) => <option key={item.id} value={item.id}>{showtimeOption(item)}</option>)}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
+              <SelectField value={activeShowtimeId} onChange={(event) => handleShowtimeChange(event.target.value)}
+                disabled={showtimes.length === 0} aria-label="Suất chiếu" placeholder="Không có suất chiếu" className={fieldClass}>
+                {showtimeGroups.map(([title, items]) => <optgroup key={title} label={title}>
+                  {items.map((item) => <option key={item.id} value={String(item.id)}>{showtimeOption(item)}</option>)}
+                </optgroup>)}
+              </SelectField>
+            </div>
           </div>
         </div>
       </div>

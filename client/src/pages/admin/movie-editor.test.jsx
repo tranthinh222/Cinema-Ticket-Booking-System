@@ -31,7 +31,7 @@ describe("biểu mẫu quản trị phim", () => {
     fireEvent.change(screen.getByLabelText("Tên phim"), { target: { value: "Phim mới" } });
     expect(screen.getByLabelText(/Mã phim/).value).toBe("phim-moi");
     fireEvent.change(screen.getByLabelText("Thời lượng (phút)"), { target: { value: "105" } });
-    fireEvent.change(screen.getByLabelText("Phân loại độ tuổi"), { target: { value: "T13" } });
+    fireEvent.change(screen.getByLabelText("Phân loại độ tuổi").nextElementSibling, { target: { value: "T13" } });
     fireEvent.click(screen.getByRole("button", { name: "Thêm phim" }));
     expect(await screen.findByText("Hãy chọn ít nhất một thể loại.")).toBeTruthy();
     expect(request).not.toHaveBeenCalled();

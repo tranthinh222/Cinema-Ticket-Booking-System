@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { adminToast } from "@/components/ui/admin-toast";
 import { cinemaRoles, roleLabels, useUpdateUser, userErrorMessage } from "./users-data";
+import { SelectField } from "@/components/ui/select-field";
 
 const field = "h-11 w-full rounded-lg border border-input bg-background px-3";
 
@@ -10,15 +12,14 @@ export function UserAccessForm({ user, viewer, source, cinemas, onDone }) {
   const cinemaId = useId();
   const [role, setRole] = useState(user.role);
   const [cinema, setCinema] = useState(user.cinema_id ? String(user.cinema_id) : "");
-  const [notice, setNotice] = useState("");
   const update = useUpdateUser(source, viewer);
   const self = user.id === viewer.id;
   const needsCinema = cinemaRoles.includes(role);
 
   function save(changes, message) {
-    setNotice("");
     update.mutate({ id: user.id, changes }, {
-      onSuccess: () => { setNotice(message); onDone?.(); },
+      onSuccess: () => { adminToast.success(message); onDone?.(); },
+      onError: (error) => adminToast.error(userErrorMessage(error)),
     });
   }
 
@@ -30,18 +31,18 @@ export function UserAccessForm({ user, viewer, source, cinemas, onDone }) {
       }}>
         <div className="grid gap-1 font-medium">
           <label htmlFor={roleId}>Vai trò</label>
-          <select id={roleId} className={field} value={role} disabled={self} onChange={(event) => setRole(event.target.value)}>
+          <SelectField id={roleId} className={field} value={role} disabled={self} onChange={(event) => setRole(event.target.value)}>
             {Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </SelectField>
         </div>
         {needsCinema && (
           <div className="grid gap-1 font-medium">
             <label htmlFor={cinemaId}>Cụm rạp</label>
-            <select id={cinemaId} className={field} value={cinema} required disabled={!cinemas.data}
+            <SelectField id={cinemaId} className={field} value={cinema} required disabled={!cinemas.data}
               onChange={(event) => setCinema(event.target.value)}>
               <option value="">Chọn cụm rạp</option>
               {cinemas.data?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-            </select>
+            </SelectField>
           </div>
         )}
         <Button type="submit" disabled={self || update.isPending || (needsCinema && !cinema)}>Lưu phân quyền</Button>
@@ -59,8 +60,6 @@ export function UserAccessForm({ user, viewer, source, cinemas, onDone }) {
           <p className="text-muted-foreground">Đổi vai trò, cụm rạp hoặc khóa tài khoản sẽ đăng xuất người dùng khỏi mọi thiết bị.</p>
         </div>
       )}
-      {update.isError && <p role="alert" className="text-destructive">{userErrorMessage(update.error)}</p>}
-      {notice && <p role="status" className="text-green-800 dark:text-green-200">{notice}</p>}
     </div>
   );
 }

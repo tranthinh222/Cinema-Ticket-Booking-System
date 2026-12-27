@@ -7,8 +7,11 @@ import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pager } from "@/components/ui/pager";
 import { Empty, EmptyTitle, EmptyDescription } from "@/components/ui/empty";
 import { CatalogEditor } from "./catalog-editor";
+import { adminToast } from "@/components/ui/admin-toast";
+import { SelectField } from "@/components/ui/select-field";
 
 const currency = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" });
 const formats = { "2D": "2D", "3D": "3D", IMAX: "IMAX" };
@@ -51,17 +54,17 @@ async function cinemaNames({ signal }) {
 function Filter({ label, options, value = "", onChange }) {
 	return <label className="grid min-w-0 gap-1 text-sm font-medium">
 		{label}
-		<select value={value} onChange={event => onChange(event.target.value)}
+		<SelectField value={value} onChange={event => onChange(event.target.value)}
 			className="h-11 min-w-0 rounded-lg border border-input bg-card px-3">
 			<option value="">Tất cả</option>
 			{Object.entries(options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-		</select>
+		</SelectField>
 	</label>;
 }
 
 function RowButtons({ row, label, onAction }) {
 	return <div className="flex justify-end gap-1">
-		{[["edit", "Sửa", Pencil, ""], ["delete", "Xóa", Trash2, "text-destructive hover:bg-destructive/10 hover:text-destructive"]].map(([action, text, Icon, tone]) =>
+		{[["edit", "Sửa", Pencil, ""], ["delete", "Xóa", Trash2, "text-red-700 hover:bg-destructive/10 hover:text-red-800"]].map(([action, text, Icon, tone]) =>
 			<Button key={action} variant="ghost" disabled={!onAction} className={tone}
 				onClick={() => onAction({ action, row })} aria-label={text + " " + label}><Icon aria-hidden="true" />{text}</Button>)}
 	</div>;
@@ -132,7 +135,6 @@ function Combos({ rows, onAction }) {
 function CatalogPage({ prices, adminRequest }) {
 	const title = prices ? "Bảng giá vé" : "Combo bắp nước";
 	const path = prices ? "/ticket-prices" : "/combos";
-	const [notice, setNotice] = useState("");
 	const [page, setPage] = useState(1);
 	const [filters, setFilters] = useState({});
 	const [selection, setSelection] = useState(null);
@@ -154,13 +156,12 @@ function CatalogPage({ prices, adminRequest }) {
 		<title>{title + " | StarReel Quản trị"}</title>
 		<header className="flex flex-wrap items-center justify-between gap-3">
 			<h1 className="text-3xl font-bold tracking-tight">{title}</h1>
-			<Button disabled={!onAction} variant="outline"
-				onClick={() => onAction({ action: "create" })}><Plus aria-hidden="true" />{prices ? "Thêm mức giá" : "Thêm combo"}</Button>
+			<Button disabled={!onAction}
+				onClick={() => onAction({ action: "create" })}><Plus aria-hidden="true" data-icon="inline-start" />{prices ? "Thêm mức giá" : "Thêm combo"}</Button>
 		</header>
 
-		{notice && <p role="status">{notice}</p>}
 		{adminRequest && selection && <CatalogEditor selection={selection} path={path} adminRequest={adminRequest}
-			onSaved={() => setNotice("Đã cập nhật danh mục.")} options={{ cinemas: names.data, formats, seatTypes, dayTypes }} onClose={() => setSelection(null)}
+			onSaved={() => adminToast.success(`${selection.action === "delete" ? "Đã xóa" : selection.action === "create" ? "Đã thêm" : "Đã cập nhật"} ${prices ? "mức giá vé" : `combo${selection.row?.name ? ` “${selection.row.name}”` : ""}`}.`)} options={{ cinemas: names.data, formats, seatTypes, dayTypes }} onClose={() => setSelection(null)}
 			onDeleted={() => setPage(1)} />}
 		<div className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2 lg:grid-cols-4">
 			{prices ? <>
@@ -170,6 +171,9 @@ function CatalogPage({ prices, adminRequest }) {
 				<Filter label="Loại ngày" options={dayTypes} value={filters.day_type} onChange={v => select("day_type", v)} />
 			</> : <Filter label="Trạng thái" options={activeStates} value={filters.is_active} onChange={v => select("is_active", v)} />}
 		</div>
+		{result && <Pager label={prices ? "Phân trang bảng giá vé" : "Phân trang combo"} page={page}
+			totalPages={Math.max(1, result.pagination.totalPages)} total={result.pagination.total}
+			pending={query.isFetching} error={query.isError} force={page > 1} onChange={setPage} />}
 		{prices && names.isError && <p role="alert">Chưa tải được tên cụm rạp. <Button variant="link" onClick={() => names.refetch()}>Tải lại danh sách rạp</Button></p>}
 		{query.isPending && <div role="status"><span className="sr-only">Đang tải {title.toLowerCase()}</span><Skeleton className="h-24 rounded-xl" /></div>}
 		{query.isError && <p role="alert">Không tải được dữ liệu. <Button variant="outline" onClick={() => query.refetch()}>Thử lại</Button></p>}
@@ -177,11 +181,6 @@ function CatalogPage({ prices, adminRequest }) {
 			? (prices ? <Prices rows={result.data} names={names.data ?? {}} onAction={onAction} /> : <Combos rows={result.data} onAction={onAction} />)
 			: <Empty className="border bg-card"><EmptyTitle>{prices ? "Chưa có mức giá phù hợp" : "Chưa có combo phù hợp"}</EmptyTitle>
 				<EmptyDescription>{Object.keys(filters).length ? "Hãy thay đổi bộ lọc để xem dữ liệu khác." : "Danh mục hiện đang trống."}</EmptyDescription></Empty>)}
-		{result && (result.pagination.totalPages > 1 || page > 1) && <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-end gap-3">
-			<Button variant="outline" disabled={page === 1} onClick={() => setPage(page - 1)}>Trước</Button>
-			<span className="text-sm">Trang {page} / {result.pagination.totalPages}</span>
-			<Button variant="outline" disabled={page >= result.pagination.totalPages} onClick={() => setPage(page + 1)}>Sau</Button>
-		</nav>}
 	</section>;
 }
 

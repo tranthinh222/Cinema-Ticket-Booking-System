@@ -9,6 +9,8 @@ import { adminRequest } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pager } from "@/components/ui/pager";
+import { adminToast } from "@/components/ui/admin-toast";
 
 const inputClass = "min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm";
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -62,6 +64,7 @@ function GenreEditor({ selection, allGenres, onClose, onSaved }) {
     },
     onError: (error) => {
       if (error.data?.field) setErrors((current) => ({ ...current, [error.data.field]: errorMessage(error, action) }));
+      else adminToast.error(errorMessage(error, action));
     },
   });
 
@@ -112,7 +115,6 @@ function GenreEditor({ selection, allGenres, onClose, onSaved }) {
                 : <p id="genre-slug-hint" className="mt-1 text-sm text-muted-foreground">Xem trước: <code>/the-loai/{slug || "..."}</code>{genre ? ". Đổi mã có thể làm thay đổi URL hoặc bộ lọc đang dùng." : ""}</p>}
             </div>
           </fieldset>}
-          {mutation.isError && !mutation.error.data?.field && <p role="alert" className="text-sm text-destructive">{errorMessage(mutation.error, action)}</p>}
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant={action === "delete" ? "destructive" : "default"} disabled={mutation.isPending || (action === "delete" && Boolean(genre.movie_count))}>
               {mutation.isPending ? "Đang xử lý…" : action === "delete" ? "Xác nhận xóa" : genre ? "Lưu thay đổi" : "Lưu thể loại"}
@@ -131,7 +133,6 @@ export function Component() {
   const [search, setSearch] = useState("");
   const [sortOrder, setSortOrder] = useState("asc");
   const [selection, setSelection] = useState(null);
-  const [notice, setNotice] = useState("");
   const [highlightId, setHighlightId] = useState(null);
   useEffect(() => {
     if (!highlightId) return;
@@ -139,9 +140,11 @@ export function Component() {
     return () => clearTimeout(timer);
   }, [highlightId]);
   useEffect(() => {
-    const timer = setTimeout(() => { setSearch(searchText.trim()); setPage(1); }, 250);
+    const next = searchText.trim();
+    if (next === search) return;
+    const timer = setTimeout(() => { setSearch(next); setPage(1); }, 250);
     return () => clearTimeout(timer);
-  }, [searchText]);
+  }, [searchText, search]);
   const params = new URLSearchParams({ page, limit: 10, order: sortOrder });
   if (search) params.set("q", search);
   const genres = useQuery({ queryKey: ["genres", "admin", params.toString()], queryFn: ({ signal }) => api(`/genres?${params}`, { signal }) });
@@ -162,7 +165,6 @@ export function Component() {
   };
 
   function open(action, genre = null) {
-    setNotice("");
     setSelection({ action, genre });
   }
 
@@ -172,9 +174,8 @@ export function Component() {
       <div><h1 className="text-3xl font-bold tracking-tight">Quản lý thể loại</h1><p className="mt-1 text-sm text-muted-foreground">Tổ chức thể loại dùng trong danh mục phim.</p></div>
       <Button onClick={() => open("create")} disabled={Boolean(selection)}><Plus aria-hidden="true" data-icon="inline-start" />Thêm thể loại</Button>
     </header>
-    {notice && <p role="status" className="fixed bottom-4 right-4 z-40 max-w-[calc(100vw-2rem)] rounded-lg border bg-card p-3 text-sm shadow-lg">{notice}</p>}
     {selection && <GenreEditor key={`${selection.action}-${selection.genre?.id ?? "new"}`} selection={selection} allGenres={allGenres.data ?? []} onClose={() => setSelection(null)} onSaved={(message, id) => {
-      setNotice(message);
+      adminToast.success(message);
       setHighlightId(id ?? null);
       if (selection.action === "delete" && genres.data?.data.length === 1 && page > 1) setPage(page - 1);
     }} />}
@@ -192,7 +193,10 @@ export function Component() {
       <label className="w-full max-w-sm text-sm font-medium"><span className="flex items-center gap-1.5"><Search aria-hidden="true" className="size-4 text-violet-600" />Tìm thể loại</span>
         <input type="search" maxLength={100} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Ví dụ: hanh dong" className={`${inputClass} mt-1`} />
       </label>
-      {genres.data && <span className="text-sm text-muted-foreground">{genres.data.pagination.total} thể loại{search ? " phù hợp" : ""}</span>}
+      {genres.data && <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+        {genres.data.pagination.totalPages <= 1 && <span className="text-sm text-muted-foreground">{genres.data.pagination.total} thể loại{search ? " phù hợp" : ""}</span>}
+        <Pager label="Phân trang thể loại" page={page} totalPages={genres.data.pagination.totalPages} total={genres.data.pagination.total} pending={genres.isFetching} error={genres.isError} onChange={setPage} />
+      </div>}
     </div>
     {genres.isPending ? <div role="status" aria-label="Đang tải thể loại" className="space-y-2">{[0, 1, 2].map((n) => <Skeleton key={n} className="h-12" />)}</div>
       : genres.isError ? <p role="alert" className="rounded-xl border bg-card p-5">Không tải được danh sách thể loại. <Button variant="link" onClick={() => genres.refetch()}>Thử lại</Button></p>
@@ -219,15 +223,10 @@ export function Component() {
                     </span>
                   </span>
                 </td>
-                <td className="px-4 py-1 text-right whitespace-nowrap"><Button type="button" variant="ghost" size="icon" title={`Sửa thể loại ${genre.name}`} aria-label={`Sửa thể loại ${genre.name}`} onClick={() => open("edit", genre)}><Pencil aria-hidden="true" /></Button><Button type="button" variant="ghost" size="icon" title={`Xóa thể loại ${genre.name}`} aria-label={`Xóa thể loại ${genre.name}`} className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => open("delete", genre)}><Trash2 aria-hidden="true" /></Button></td>
+                <td className="px-4 py-1 whitespace-nowrap"><div className="flex justify-end gap-1"><Button type="button" variant="ghost" aria-label={`Sửa thể loại ${genre.name}`} onClick={() => open("edit", genre)}><Pencil aria-hidden="true" />Sửa</Button><Button type="button" variant="ghost" aria-label={`Xóa thể loại ${genre.name}`} className="text-red-700 hover:bg-destructive/10 hover:text-red-800" onClick={() => open("delete", genre)}><Trash2 aria-hidden="true" />Xóa</Button></div></td>
               </tr>)}</tbody>
             </table>
           </div>
-          {genres.data.pagination.totalPages > 1 && <nav aria-label="Phân trang thể loại" className="flex flex-wrap items-center justify-center gap-3">
-            <Button variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Trang trước</Button>
-            <span role="status" className="text-sm tabular-nums">Trang {page} / {genres.data.pagination.totalPages}</span>
-            <Button variant="outline" disabled={page >= genres.data.pagination.totalPages} onClick={() => setPage(page + 1)}>Trang sau</Button>
-          </nav>}
         </> : <Empty className="min-h-56 border bg-card"><EmptyHeader><EmptyMedia variant="icon"><Tags aria-hidden="true" /></EmptyMedia><EmptyTitle>{search ? `Không tìm thấy kết quả cho “${search}”` : "Chưa có thể loại nào"}</EmptyTitle><EmptyDescription>{search ? "Thử tên khác hoặc xóa bộ lọc." : "Thêm thể loại để gắn vào phim."}</EmptyDescription>{search && <Button type="button" variant="outline" onClick={() => setSearchText("")}>Xóa bộ lọc</Button>}</EmptyHeader></Empty>}
   </section>;
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { adminToast } from "@/components/ui/admin-toast";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { sessionRequest } from "@/lib/session";
 
@@ -31,10 +32,12 @@ export function Component() {
     onSuccess: (data) => {
       setTicket(data);
       setFeedback({ type: "", message: "" });
+      adminToast.success("Đã tìm thấy vé. Kiểm tra thông tin trước khi soát.");
     },
     onError: (error) => {
       setTicket(null);
       setFeedback({ type: "error", message: apiErrorMessage(error) });
+      adminToast.error(apiErrorMessage(error));
     },
   });
 
@@ -43,9 +46,11 @@ export function Component() {
     onSuccess: (data) => {
       setTicket(data);
       setFeedback({ type: "success", message: "Soát vé thành công! Khách có thể vào phòng chiếu." });
+      adminToast.success("Soát vé thành công. Khách có thể vào phòng chiếu.");
     },
     onError: (error) => {
       setFeedback({ type: "error", message: apiErrorMessage(error) });
+      adminToast.error(apiErrorMessage(error));
     },
   });
 

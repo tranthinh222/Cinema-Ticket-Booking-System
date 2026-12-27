@@ -1,3 +1,4 @@
+import { selectChoice } from "../select-choice";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { openAdmin } from "./admin-login";
@@ -10,6 +11,32 @@ const booking = {
 function bookingPage(data, totalPages = 1) {
   return { data, pagination: { totalPages } };
 }
+
+test("booking statuses have distinct badges with readable labels", async ({ page }) => {
+  const cases = [
+    { status: "pending", label: "Đang chờ" },
+    { status: "confirmed", label: "Đã xác nhận" },
+    { status: "cancelled", label: "Đã hủy" },
+    { status: "expired", label: "Hết hạn" },
+  ];
+  await page.route("**/api/cinemas?*", route => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/admin/bookings?*", route => route.fulfill({
+    json: bookingPage(cases.map(({ status }, index) => ({ ...booking, id: index + 1, code: `BOOKING${index}`, status }))),
+  }));
+  await openAdmin(page, "/admin/bookings");
+
+  const backgrounds = [];
+  for (const [index, { label }] of cases.entries()) {
+    const cell = page.getByRole("rowheader", { name: `BOOKING${index}` }).locator("..").getByRole("cell", { name: label });
+    await expect(cell).toBeVisible();
+    const badge = cell.locator("span");
+    await expect(badge.locator("svg")).toBeVisible();
+    backgrounds.push(await badge.evaluate(element => getComputedStyle(element).backgroundColor));
+  }
+  expect(new Set(backgrounds).size).toBe(cases.length);
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations).toEqual([]);
+});
 
 for (const width of [360, 768, 1280]) test(`manager can open and close booking detail at ${width}px without gaining other admin permissions`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
@@ -45,6 +72,7 @@ for (const width of [360, 768, 1280]) test(`manager can open and close booking d
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Chi tiết đặt chỗ DEMOBK01" });
   await expect(dialog.getByText("Phim thử")).toBeVisible();
+  await expect(dialog.getByText("Đã xác nhận", { exact: true })).toBeVisible();
   await expect(dialog.getByText(/Ghế đôi · 2 vị trí/)).toBeVisible();
   await expect(dialog.getByText(/195\.000\s*₫/)).toBeVisible();
   await expect(dialog.getByText("Hoàn tiền", { exact: true })).toHaveCount(0);
@@ -127,17 +155,19 @@ test("admin uses server filters and pagination and can close a missing detail", 
   await page.route("**/api/admin/bookings/16", route => route.fulfill({ status: 404, json: { code: "NOT_FOUND" } }));
   await openAdmin(page, "/admin/bookings");
   await expect(page.getByRole("rowheader", { name: booking.code })).toBeVisible();
-  const statuses = page.getByLabel("Trạng thái").getByRole("option");
-  expect(await statuses.evaluateAll(options => options.map(option => option.value))).toEqual([
+  await page.getByLabel("Trạng thái").click();
+  const statuses = page.getByRole("option");
+  expect(await statuses.evaluateAll(options => options.map(option => option.dataset.value))).toEqual([
     "", "pending", "confirmed", "cancelled", "expired",
   ]);
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Trang sau" }).click();
   await expect(page.getByRole("rowheader", { name: "DEMOBK02" })).toBeVisible();
   expect(queries.at(-1)).toEqual({ page: "2", limit: "20" });
 
   await page.getByLabel("Mã đặt chỗ").fill(" DEMOBK01 ");
-  await page.getByLabel("Trạng thái").selectOption("confirmed");
-  await page.getByLabel("Cụm rạp", { exact: true }).selectOption("1");
+  await selectChoice(page.getByLabel("Trạng thái"), "confirmed");
+  await selectChoice(page.getByLabel("Cụm rạp", { exact: true }), "1");
   await page.getByRole("button", { name: "Áp dụng bộ lọc" }).click();
   await expect(page.getByRole("rowheader", { name: booking.code })).toBeVisible();
   expect(queries.at(-1)).toEqual({
@@ -148,6 +178,10 @@ test("admin uses server filters and pagination and can close a missing detail", 
   await page.getByRole("button", { name: "Đóng" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(page.getByLabel("Mã đặt chỗ")).toHaveValue(" DEMOBK01 ");
+  await page.getByRole("button", { name: "Xóa bộ lọc" }).click();
+  await expect(page.getByLabel("Mã đặt chỗ")).toHaveValue("");
+  await expect(page.getByLabel("Trạng thái")).toContainText("Tất cả");
+  await expect(page.getByLabel("Cụm rạp", { exact: true })).toContainText("Tất cả");
 });
 
 test("booking pagination keeps keyboard focus through loading, error and page boundaries", async ({ page }) => {

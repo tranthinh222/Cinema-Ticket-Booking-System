@@ -1,15 +1,17 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { adminToast } from "@/components/ui/admin-toast";
+import { SelectField } from "@/components/ui/select-field";
 
 const fieldClass = "min-h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3";
 const labelClass = "grid min-w-0 gap-1 text-sm font-medium";
 
-function SelectField({ label, name, options, value }) {
+function CatalogSelectField({ label, name, options, value }) {
 	return <label className={labelClass}>{label}
-		<select className={fieldClass} name={name} defaultValue={value}>
+		<SelectField className={fieldClass} name={name} defaultValue={value}>
 			{Object.entries(options).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
-		</select>
+		</SelectField>
 	</label>;
 }
 
@@ -57,16 +59,18 @@ export function CatalogEditor({ selection, path, adminRequest, options, onClose,
 			let body = readFields(form, prices);
 			if (row) {
 				body = Object.fromEntries(Object.entries(body).filter(([field, value]) => value !== row[field]));
-				if (!Object.keys(body).length) return row;
+				if (!Object.keys(body).length) return false;
 			}
 			return adminRequest(target, { method: row ? "PATCH" : "POST", body });
 		},
-		onSuccess: async () => {
+		onSuccess: async (changed) => {
 			if (remove) onDeleted();
-			onSaved?.();
+			if (changed === false) adminToast.info(`Không có thay đổi ở ${resource}.`);
+			else onSaved?.();
 			await queryClient.invalidateQueries({ queryKey: ["catalog", path] });
 			onClose();
 		},
+		onError: (error) => { if (error.status || error instanceof TypeError) adminToast.error(message(error)); },
 	});
 	const scope = row?.cinema_id ?? "global";
 	const scopeNames = { global: "Toàn chuỗi", ...options.cinemas };
@@ -77,10 +81,10 @@ export function CatalogEditor({ selection, path, adminRequest, options, onClose,
 		{remove ? <p>Bạn muốn xóa {row.name ?? ("mức giá #" + row.id)}?</p> :
 			<fieldset disabled={mutation.isPending} className="grid gap-3 sm:grid-cols-2">
 				{prices ? <>
-					<SelectField label="Áp dụng tại" name="cinema_id" options={scopeNames} value={scope} />
-					<SelectField label="Định dạng phim" name="format" options={options.formats} value={row?.format ?? "2D"} />
-					<SelectField label="Hạng ghế" name="seat_type" options={options.seatTypes} value={row?.seat_type ?? "standard"} />
-					<SelectField label="Ngày áp dụng" name="day_type" options={options.dayTypes} value={row?.day_type ?? "weekday"} />
+					<CatalogSelectField label="Áp dụng tại" name="cinema_id" options={scopeNames} value={scope} />
+					<CatalogSelectField label="Định dạng phim" name="format" options={options.formats} value={row?.format ?? "2D"} />
+					<CatalogSelectField label="Hạng ghế" name="seat_type" options={options.seatTypes} value={row?.seat_type ?? "standard"} />
+					<CatalogSelectField label="Ngày áp dụng" name="day_type" options={options.dayTypes} value={row?.day_type ?? "weekday"} />
 				</> : <>
 					<label className={labelClass}>Tên combo<input required name="name" defaultValue={row?.name} className={fieldClass} /></label>
 					<label className={labelClass}>Địa chỉ ảnh<input type="url" name="image_url" defaultValue={row?.image_url ?? ""} className={fieldClass} /></label>
@@ -90,7 +94,7 @@ export function CatalogEditor({ selection, path, adminRequest, options, onClose,
 				<label className={labelClass}>Giá (VND)<input type="number" name="price" required min="0" max="2147483647" step="1"
 					defaultValue={row?.price ?? ""} className={fieldClass} /></label>
 			</fieldset>}
-		{mutation.isError && <p role="alert" className="text-sm text-destructive">{message(mutation.error)}</p>}
+		{mutation.isError && !mutation.error.status && !(mutation.error instanceof TypeError) && <p role="alert" className="text-sm text-destructive">{message(mutation.error)}</p>}
 		<div className="flex flex-wrap gap-2">
 			<Button type="submit" disabled={mutation.isPending} variant={remove ? "destructive" : "default"}>
 				{mutation.isPending ? "Đang xử lý…" : remove ? "Xác nhận xóa" : "Lưu"}

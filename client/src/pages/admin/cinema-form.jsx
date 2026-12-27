@@ -1,7 +1,10 @@
 import { useId, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { adminToast } from "@/components/ui/admin-toast";
 import { adminRequest } from "@/lib/session";
+import { SelectField } from "@/components/ui/select-field";
 
 // Same rules as services/api/src/cinema/schemas.js.
 const PHONE_PATTERN = /^(?:0\d{9,10}|1[89]00\d{4,6})$/;
@@ -41,18 +44,35 @@ export function CinemaForm({ path, row, room = false, onSaved }) {
 				body.supports_3d = data.has("supports_3d");
 			}
 			if (row) for (const key of Object.keys(body)) if (body[key] === row[key]) delete body[key];
-			if (Object.keys(body).length) await adminRequest(target,{method:row ? "PATCH":"POST",body});
+			if (!Object.keys(body).length) return false;
+			await adminRequest(target,{method:row ? "PATCH":"POST",body});
 		},
-		onSuccess: async () => {
+		onSuccess: async (changed, data) => {
+			const action = mode === "delete" ? "Đã xóa" : row ? "Đã cập nhật" : "Đã thêm";
+			const name = mode === "delete" ? row?.name : data?.get("name")?.trim();
+			const nameIncludesResource = name && (room ? /^phòng(?:\s|$)/i : /^(?:cụm rạp|rạp)(?:\s|$)/i).test(name);
+			const subject = name ? `${nameIncludesResource ? "" : `${noun} `}“${name}”` : noun;
 			setMode(null);
-			onSaved("Đã cập nhật " + noun + ".");
+			if (changed === false) adminToast.info(`Không có thay đổi ở ${noun}.`);
+			else {
+				adminToast.success(`${action} ${subject}.`);
+				onSaved?.();
+			}
 			await Promise.all([client.invalidateQueries({queryKey:["cinema-setup"]}),client.invalidateQueries({queryKey:["catalog-cinema-names"]})]);
 		},
-		onError: error => setNotice(({400:"Dữ liệu chưa hợp lệ.",403:"Bạn không có quyền thực hiện.",404:"Bản ghi không còn tồn tại.",409:"Dữ liệu bị trùng hoặc đang được sử dụng.",422:"Kích thước phòng không phù hợp sơ đồ ghế (có ghế nằm ngoài số hàng/cột mới)."})[error.status] ?? error.message),
+		onError: error => {
+			const message = ({400:"Dữ liệu chưa hợp lệ.",403:"Bạn không có quyền thực hiện.",404:"Bản ghi không còn tồn tại.",409:"Dữ liệu bị trùng hoặc đang được sử dụng.",422:"Kích thước phòng không phù hợp sơ đồ ghế (có ghế nằm ngoài số hàng/cột mới)."})[error.status] ?? error.message;
+			if (error.status || error instanceof TypeError) adminToast.error(message);
+			else setNotice(message);
+		},
 	});
 	function open(next) {setNotice("");setMode(next);}
-	if (!mode) return <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => open("edit")}>{row ? "Sửa " + row.name : "Thêm " + noun}</Button>
-		{row && <Button variant="ghost" onClick={() => open("delete")}>Xóa {row.name}</Button>}</div>;
+	if (!mode) return <div className="flex flex-wrap gap-1">
+		{row ? <>
+			<Button type="button" variant="ghost" aria-label={`Sửa ${row.name}`} onClick={() => open("edit")}><Pencil aria-hidden="true" />Sửa</Button>
+			<Button type="button" variant="ghost" aria-label={`Xóa ${row.name}`} className="text-red-700 hover:bg-destructive/10 hover:text-red-800" onClick={() => open("delete")}><Trash2 aria-hidden="true" />Xóa</Button>
+		</> : <Button type="button" onClick={() => open("edit")}><Plus aria-hidden="true" data-icon="inline-start" />Thêm {noun}</Button>}
+	</div>;
 	return <form className="w-full space-y-3 rounded border bg-card p-3" onSubmit={e=>{e.preventDefault();mutation.mutate(new FormData(e.currentTarget));}}>
 		<h3 className="font-semibold">{mode==="delete" ? "Xóa "+row.name+"?" : (row ? "Chỉnh sửa " : "Thêm ")+noun}</h3>
 		<fieldset disabled={mutation.isPending} className="grid gap-2">
@@ -62,10 +82,10 @@ export function CinemaForm({ path, row, room = false, onSaved }) {
 			pattern={key==="slug" ? "[a-z0-9]+(-[a-z0-9]+)*" : key === "phone" ? "[0-9 .]{8,15}" : undefined}
 			title={hints[key]} aria-describedby={hints[key] ? `${hintId}-${key}` : undefined}/>
 			{hints[key] && <span id={`${hintId}-${key}`} className="block text-xs text-muted-foreground">{hints[key]}</span>}</label>)}
-		{room && <><label>Màn hình<select className="block rounded border p-2" name="screen_type" defaultValue={row?.screen_type ?? "standard"}><option value="standard">Thường</option><option value="imax">IMAX</option></select></label>
+		{room && <><label>Màn hình<SelectField className="mt-1" name="screen_type" defaultValue={row?.screen_type ?? "standard"}><option value="standard">Thường</option><option value="imax">IMAX</option></SelectField></label>
 		<label><input type="checkbox" name="supports_3d" defaultChecked={row?.supports_3d}/> Hỗ trợ 3D</label></>}
 		<label><input type="checkbox" name="is_active" defaultChecked={row?.is_active ?? true}/> Đang hoạt động</label></>}
 		{notice && <p role="alert">{notice}</p>}
-		<div className="flex gap-2"><Button>{mutation.isPending?"Đang xử lý…":mode==="delete"?"Xác nhận xóa":"Lưu"}</Button><Button type="button" variant="outline" onClick={()=>setMode(null)}>Hủy</Button></div>
+		<div className="flex gap-2"><Button variant={mode==="delete"?"destructive":"default"}>{mutation.isPending?"Đang xử lý…":mode==="delete"?"Xác nhận xóa":"Lưu"}</Button><Button type="button" variant="outline" onClick={()=>setMode(null)}>Hủy</Button></div>
 		</fieldset></form>;
 }

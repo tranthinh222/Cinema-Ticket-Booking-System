@@ -5,6 +5,7 @@ import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MovieEditor } from "./movie-editor";
+import { adminToast } from "@/components/ui/admin-toast";
 
 export function Component() {
   const { slug } = useParams();
@@ -35,7 +36,8 @@ export function Component() {
   function leave(message) {
     if (!message && dirty && !window.confirm("Bạn có thay đổi chưa lưu. Rời trang và bỏ các thay đổi?")) return;
     allowLeave.current = true;
-    navigate(backPath, { state: message ? { notice: message } : null });
+    if (message) adminToast.success(message);
+    navigate(backPath);
   }
 
   return <section>

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router";
+import { CircleCheck, CircleHelp, CircleX, Clock3, TimerOff } from "lucide-react";
 import { RequireRole } from "@/auth/require-role";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,11 +9,12 @@ import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
 import { sessionRequest, useSession } from "@/lib/session";
 
 const pageSize = 10;
-const statusLabels = {
-  pending: "Chờ thanh toán",
-  confirmed: "Đã xác nhận",
-  cancelled: "Đã hủy",
-  expired: "Hết hạn",
+const statusMeta = {
+  pending: { label: "Chờ thanh toán", Icon: Clock3, tone: "border-amber-500/35 bg-amber-500/15 text-amber-800 dark:text-amber-200" },
+  confirmed: { label: "Đã xác nhận", Icon: CircleCheck, tone: "border-emerald-500/35 bg-emerald-500/15 text-emerald-800 dark:text-emerald-200" },
+  cancelled: { label: "Đã hủy", Icon: CircleX, tone: "border-rose-500/35 bg-rose-500/15 text-rose-800 dark:text-rose-200" },
+  expired: { label: "Hết hạn", Icon: TimerOff, tone: "border-slate-500/35 bg-slate-500/15 text-slate-700 dark:text-slate-200" },
+  unknown: { label: "Chưa xác định", Icon: CircleHelp, tone: "border-border bg-muted text-muted-foreground" },
 };
 const seatLabels = { standard: "Thường", vip: "VIP", couple: "Đôi" };
 
@@ -22,12 +24,14 @@ function DateTime({ value }) {
 
 function HistoryItem({ booking }) {
   const { showtime } = booking;
+  const status = statusMeta[booking.status] ?? statusMeta.unknown;
+  const StatusIcon = status.Icon;
   return (
     <article className="space-y-4 rounded-xl border bg-card p-5 text-card-foreground">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h2 className="min-w-0 text-xl font-semibold break-words">{showtime.movie_title}</h2>
-        <span className="rounded-full bg-secondary px-3 py-1 text-sm font-medium text-secondary-foreground">
-          {statusLabels[booking.status]}
+        <span className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold whitespace-nowrap ${status.tone}`}>
+          <StatusIcon aria-hidden="true" className="size-4" />{status.label}
         </span>
       </div>
       <dl className="grid gap-4 text-sm wrap-anywhere sm:grid-cols-2">

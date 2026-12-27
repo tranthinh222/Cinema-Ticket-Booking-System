@@ -1,3 +1,4 @@
+import { selectChoice } from "../select-choice";
 import { randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import knex from "knex";
@@ -96,13 +97,13 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await expect(page.getByText("4 hàng × 6 cột")).toBeVisible();
       await page.getByRole("link", { name: `Xem sơ đồ ghế – ${roomName}` }).click();
       await page.getByRole("button", { name: "Thêm ghế tại A1", exact: true }).click();
-      await page.getByLabel("Loại ghế").selectOption("couple");
+      await selectChoice(page.getByLabel("Loại ghế"), "couple");
       await page.getByRole("button", { name: "Áp dụng vào bản nháp" }).click();
       await page.getByRole("button", { name: "Lưu sơ đồ" }).click();
       await expect(page.getByRole("button", { name: "A1 · Ghế đôi", exact: true })).toBeVisible();
       await reloadAdmin(page);
-      await expect(page.getByLabel("Cụm rạp").locator("option:checked")).toHaveText(cinemaName);
-      await expect(page.getByLabel("Phòng chiếu").locator("option:checked")).toHaveText(roomName);
+      await expect(page.getByLabel("Cụm rạp")).toHaveText(cinemaName);
+      await expect(page.getByLabel("Phòng chiếu")).toHaveText(roomName);
       await expect(page.getByRole("button", { name: "A1 · Ghế đôi", exact: true })).toBeVisible();
       const seat = await db("seats as s").join("rooms as r", "r.id", "s.room_id")
         .join("cinemas as c", "c.id", "r.cinema_id")
@@ -115,17 +116,20 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await adminNav.getByRole("link", { name: "Bảng giá vé", exact: true }).click();
       await page.getByRole("button", { name: "Thêm mức giá" }).click();
       const priceForm = page.getByRole("form", { name: "Thêm mức giá" });
-      await priceForm.getByLabel("Áp dụng tại").selectOption({ label: cinemaName });
-      await priceForm.getByLabel("Định dạng phim").selectOption("2D");
-      await priceForm.getByLabel("Hạng ghế").selectOption("couple");
-      await priceForm.getByLabel("Ngày áp dụng").selectOption("weekday");
+      await selectChoice(priceForm.getByLabel("Áp dụng tại"), { label: cinemaName });
+      await selectChoice(priceForm.getByLabel("Định dạng phim"), "2D");
+      await selectChoice(priceForm.getByLabel("Hạng ghế"), "couple");
+      await selectChoice(priceForm.getByLabel("Ngày áp dụng"), "weekday");
       await priceForm.getByLabel("Giá (VND)").fill("125000");
       await priceForm.getByRole("button", { name: "Lưu", exact: true }).click();
       await expect(priceForm).toBeHidden();
       await reloadAdmin(page);
-      await page.getByLabel("Phạm vi").selectOption({ label: cinemaName });
-      const price = page.getByRole("list", { name: "Các mức giá" }).getByRole("listitem").filter({ hasText: cinemaName });
-      await expect(price).toContainText("2D · Ghế đôi · Ngày thường");
+      await selectChoice(page.getByLabel("Phạm vi"), { label: cinemaName });
+      const price = page.getByRole("table", { name: "Các mức giá vé" }).getByRole("row")
+        .filter({ has: page.getByRole("rowheader", { name: cinemaName, exact: true }) });
+      await expect(price.getByRole("cell", { name: "2D", exact: true })).toBeVisible();
+      await expect(price.getByRole("cell", { name: "Ghế đôi", exact: true })).toBeVisible();
+      await expect(price.getByRole("cell", { name: "Ngày thường", exact: true })).toBeVisible();
       await expect(price).toContainText(/125\.000\s*₫/);
 
       await adminNav.getByRole("link", { name: "Combo", exact: true }).click();
@@ -152,7 +156,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       const editor = page.getByRole("form", { name: "Thêm phim" });
       await editor.getByLabel("Tên phim", { exact: true }).fill(movieTitle);
       await editor.getByLabel("Thời lượng (phút)").fill("105");
-      await editor.getByLabel("Phân loại độ tuổi").selectOption("T13");
+      await selectChoice(editor.getByLabel("Phân loại độ tuổi"), "T13");
       await editor.getByRole("group", { name: /Thể loại/ }).getByRole("checkbox").first().check();
       await editor.getByRole("button", { name: "Thêm phim", exact: true }).click();
       await expect(page).toHaveURL(/\/admin\/movies$/);
@@ -174,18 +178,18 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await expect(page.getByRole("heading", { name: "Vận hành suất chiếu", exact: true })).toBeVisible();
       const submit = page.getByRole("button", { name: "Thêm suất chiếu", exact: true });
       const form = page.locator("form").filter({ has: submit });
-      const [movieId] = await form.getByLabel("Phim").selectOption({ label: updatedTitle });
-      const [cinemaId] = await form.getByLabel("Cụm rạp").selectOption({ label: cinemaName });
-      const [roomId] = await form.getByLabel("Phòng chiếu").selectOption({ label: `${roomName} (standard)` });
-      await form.getByLabel("Định dạng").selectOption("2D");
+      const [movieId] = await selectChoice(form.getByLabel("Phim"), { label: updatedTitle });
+      const [cinemaId] = await selectChoice(form.getByLabel("Cụm rạp"), { label: cinemaName });
+      const [roomId] = await selectChoice(form.getByLabel("Phòng chiếu"), { label: `${roomName} (standard)` });
+      await selectChoice(form.getByLabel("Định dạng"), "2D");
       // datetime-local uses the browser timezone. Compare the saved instant in UTC.
       const startsAt = new Date((Math.floor(Date.now() / 60_000) + 48 * 60) * 60_000);
       const localStart = await page.evaluate((timestamp) => {
         const date = new Date(timestamp);
         return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       }, startsAt.getTime());
-      await form.getByLabel("Giờ bắt đầu").fill(localStart);
-      await page.getByLabel("Lọc cụm rạp").selectOption(cinemaId);
+      await form.getByRole("textbox", { name: /^Giờ bắt đầu/ }).fill(localStart);
+      await selectChoice(page.getByLabel("Lọc cụm rạp"), cinemaId);
       await submit.click();
 
       const row = page.getByRole("row").filter({
@@ -205,8 +209,8 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await row.getByRole("button", { name: "Mở bán", exact: true }).click();
       await expect(row.getByRole("cell", { name: "Đang mở bán", exact: true })).toBeVisible();
       await reloadAdmin(page);
-      await page.getByLabel("Lọc cụm rạp").selectOption(cinemaId);
-      await page.getByLabel("Lọc trạng thái").selectOption("on_sale");
+      await selectChoice(page.getByLabel("Lọc cụm rạp"), cinemaId);
+      await selectChoice(page.getByLabel("Lọc trạng thái"), "on_sale");
       await expect(row.getByRole("cell", { name: "Đang mở bán", exact: true })).toBeVisible();
       await expect(row.getByRole("cell", { name: `${cinemaName} · ${roomName}`, exact: true })).toBeVisible();
       expect(await db("showtimes").where({ id: saved.id }).first("status")).toEqual({ status: "on_sale" });

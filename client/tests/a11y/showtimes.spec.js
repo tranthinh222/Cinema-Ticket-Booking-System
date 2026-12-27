@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 const cinemas = [
   { id: 1, name: "Rạp Sao Mai", city: "Hà Nội" },
   { id: 2, name: "Rạp Ánh Dương", city: "Đà Nẵng" },
+  { id: 3, name: "Cụm rạp có tên rất dài để kiểm tra bộ lọc không tràn sang ô kế bên", city: "Hồ Chí Minh" },
 ];
 const longRoom = "Phòng" + "A".repeat(50);
 const slot = {
@@ -21,7 +22,7 @@ const showtimes = [
     cinema_id: 2, cinema_name: cinemas[1].name, cinema_city: cinemas[1].city },
 ];
 
-for (const width of [360, 768, 1280]) {
+for (const width of [360, 768, 1160, 1280]) {
   test(`customer filters showtimes and selects a screening by keyboard at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     const queries = [];
@@ -47,9 +48,22 @@ for (const width of [360, 768, 1280]) {
     await expect(otherCinema).toBeVisible();
     const cinema = main.getByRole("combobox", { name: /^Cụm rạp/ });
     const date = main.getByLabel("Ngày chiếu");
+    const format = main.getByRole("combobox", { name: /^Định dạng/ });
+    const controls = [cinema, date, format];
+    const boxes = await Promise.all(controls.map((control) => control.boundingBox()));
+    for (let index = 0; index < controls.length; index++) {
+      const labelBox = await controls[index].locator("xpath=ancestor::label").boundingBox();
+      expect(boxes[index].x + boxes[index].width).toBeLessThanOrEqual(labelBox.x + labelBox.width + 1);
+      if (index > 0 && Math.abs(boxes[index].y - boxes[index - 1].y) < 1) {
+        expect(boxes[index].x).toBeGreaterThanOrEqual(boxes[index - 1].x + boxes[index - 1].width + 8);
+      }
+    }
     await cinema.focus();
-    await page.keyboard.press("ArrowDown");
-    await expect(cinema).toHaveValue("1");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: /Rạp Sao Mai/ })).toBeVisible();
+    await page.getByRole("option", { name: /Rạp Sao Mai/ }).focus();
+    await page.keyboard.press("Enter");
+    await expect(cinema).toContainText(cinemas[0].name);
     await expect(otherCinema).toHaveCount(0);
     await page.keyboard.press("Tab");
     await expect(date).toBeFocused();
@@ -66,7 +80,10 @@ for (const width of [360, 768, 1280]) {
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(violations).toEqual([]);
 
-    await date.fill("2026-12-21");
+    await main.getByRole("button", { name: "Mở lịch chọn ngày" }).click();
+    await expect(page.getByRole("button", { name: "Chọn ngày 20/12/2026" })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: "Chọn ngày 21/12/2026" }).click();
+    await expect(date).toHaveValue("21/12/2026");
     await expect(first).toHaveAttribute("href", "/showtimes/14/seats");
     await expect(second).toHaveCount(0);
     await expect(third).toHaveCount(0);
@@ -75,8 +92,7 @@ for (const width of [360, 768, 1280]) {
       status: "on_sale", cinema_id: "1",
       from: "2026-12-20T17:00:00.000Z", to: "2026-12-21T17:00:00.000Z",
     });
-    // Chromium's native date input has multiple internal Tab stops, so start
-    // this sequence at the reset control to verify traversal of the results.
+    // Start at the reset control to verify traversal of the results.
     await main.getByRole("button", { name: "Xem tất cả suất đang bán" }).focus();
     await page.keyboard.press("Tab");
     await expect(main.getByRole("link", { name: slot.movie_title })).toBeFocused();

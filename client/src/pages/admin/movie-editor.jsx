@@ -3,9 +3,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { DatePickerField } from "@/components/admin/date-picker-field";
 import { Button } from "@/components/ui/button";
 import { adminRequest } from "@/lib/session";
+import { adminToast } from "@/components/ui/admin-toast";
 import { ageRatings, movieErrorMessage, movieStatuses, safeMovieImageUrl } from "@/lib/movie-catalog";
 import { displayDay, parseDisplayDay, vietnamToday } from "@/lib/report-utils";
 import { slugify } from "@/lib/slugify";
+import { SelectField } from "@/components/ui/select-field";
 
 const inputClass = "min-h-11 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring";
 const labelClass = "flex min-w-0 flex-col gap-1 text-sm font-medium";
@@ -82,6 +84,7 @@ export function MovieEditor({ movie, genres, onClose, onSaved, onDirtyChange }) 
       ]);
       onSaved(movie ? `Đã cập nhật phim “${saved.title}”.` : `Đã thêm phim “${saved.title}”.`);
     },
+    onError: (error) => adminToast.error(movieErrorMessage(error)),
   });
 
   function change(field, value) {
@@ -110,11 +113,10 @@ export function MovieEditor({ movie, genres, onClose, onSaved, onDirtyChange }) 
   const duration = Number(draft.duration_minutes);
 
   return <form aria-label={movie ? `Sửa phim ${movie.title}` : "Thêm phim"} onSubmit={submit} noValidate className="mt-4">
-    <div className="sticky top-16 z-20 -mx-4 mb-5 flex flex-wrap items-center justify-between gap-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8">
+    <header className="sticky top-18 z-20 mb-5 flex flex-col gap-3 rounded-xl border bg-card/95 px-4 py-3 shadow-sm backdrop-blur sm:flex-row sm:items-center sm:justify-between sm:px-5">
       <div className="min-w-0"><h1 className="line-clamp-2 text-2xl font-bold tracking-tight sm:text-3xl">{movie ? `Sửa phim: ${movie.title}` : "Thêm phim"}</h1><p className="text-sm text-muted-foreground">Điền thông tin để hiển thị phim trong danh mục.</p></div>
-      <div className="flex gap-2"><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Hủy</Button><Button type="submit" disabled={mutation.isPending || !genres.length || (Boolean(movie) && !dirty)}>{mutation.isPending ? "Đang lưu…" : movie ? "Lưu thay đổi" : "Thêm phim"}</Button></div>
-    </div>
-    {mutation.isError && <p role="alert" className="mb-4 rounded-lg border border-destructive p-3 text-sm text-destructive">{movieErrorMessage(mutation.error)}</p>}
+      <div className="flex shrink-0 justify-end gap-2"><Button type="button" variant="outline" disabled={mutation.isPending} onClick={onClose}>Hủy</Button><Button type="submit" disabled={mutation.isPending || !genres.length || (Boolean(movie) && !dirty)}>{mutation.isPending ? "Đang lưu…" : movie ? "Lưu thay đổi" : "Thêm phim"}</Button></div>
+    </header>
     <fieldset disabled={mutation.isPending} className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
       <div className="min-w-0 space-y-5">
         <section className={sectionClass}><h2 className="mb-4 text-lg font-semibold">Thông tin cơ bản</h2>
@@ -122,7 +124,7 @@ export function MovieEditor({ movie, genres, onClose, onSaved, onDirtyChange }) 
             <div><label htmlFor="movie-title" className={labelClass}>Tên phim<input id="movie-title" autoFocus required maxLength={255} value={draft.title} onChange={(event) => { const title = event.target.value; change("title", title); if (!slugEdited) change("slug", slugify(title)); }} className={inputClass} /></label>{errors.title && <p role="alert" className="mt-1 text-sm text-destructive">{errors.title}</p>}</div>
             <div><label htmlFor="movie-slug" className={labelClass}>Mã phim (slug)<input id="movie-slug" required maxLength={160} value={draft.slug} onChange={(event) => { setSlugEdited(true); change("slug", event.target.value); }} className={inputClass} /></label>{errors.slug ? <p role="alert" className="mt-1 text-sm text-destructive">{errors.slug}</p> : <p className="mt-1 text-sm text-muted-foreground">/movies/{draft.slug || "..."}{movie ? " · Đổi mã sẽ làm thay đổi URL trang phim." : ""}</p>}</div>
             <div><label htmlFor="movie-duration_minutes" className={labelClass}>Thời lượng (phút)<input id="movie-duration_minutes" type="number" min="1" step="1" placeholder="Ví dụ: 150" value={draft.duration_minutes} onChange={(event) => change("duration_minutes", event.target.value)} className={inputClass} /></label>{errors.duration_minutes ? <p role="alert" className="mt-1 text-sm text-destructive">{errors.duration_minutes}</p> : Number.isInteger(duration) && duration > 0 && <p className="mt-1 text-sm text-muted-foreground">≈ {Math.floor(duration / 60)} giờ {duration % 60} phút</p>}</div>
-            <div><label htmlFor="movie-age_rating" className={labelClass}>Phân loại độ tuổi<select id="movie-age_rating" value={draft.age_rating} onChange={(event) => change("age_rating", event.target.value)} className={inputClass}><option value="">Chọn độ tuổi</option>{ageRatings.map((rating) => <option key={rating} value={rating}>{rating}</option>)}</select></label>{errors.age_rating && <p role="alert" className="mt-1 text-sm text-destructive">{errors.age_rating}</p>}</div>
+            <div><label htmlFor="movie-age_rating" className={labelClass}>Phân loại độ tuổi<SelectField id="movie-age_rating" value={draft.age_rating} onChange={(event) => change("age_rating", event.target.value)} className={inputClass}><option value="">Chọn độ tuổi</option>{ageRatings.map((rating) => <option key={rating} value={rating}>{rating}</option>)}</SelectField></label>{errors.age_rating && <p role="alert" className="mt-1 text-sm text-destructive">{errors.age_rating}</p>}</div>
           </div>
         </section>
         <section className={sectionClass}><h2 className="mb-3 text-lg font-semibold">Thể loại và nội dung</h2>
@@ -148,7 +150,7 @@ export function MovieEditor({ movie, genres, onClose, onSaved, onDirtyChange }) 
           <p className="mt-2 text-sm text-muted-foreground">Ảnh dọc tỉ lệ 2:3. Dán URL sau khi tải ảnh lên Cloudinary.</p>
         </section>
         <section className={sectionClass}><h2 className="mb-4 text-lg font-semibold">Trạng thái và ngày khởi chiếu</h2>
-          <label htmlFor="movie-status" className={labelClass}>Trạng thái<select id="movie-status" value={draft.status} onChange={(event) => change("status", event.target.value)} className={inputClass}>{Object.entries(movieStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          <label htmlFor="movie-status" className={labelClass}>Trạng thái<SelectField id="movie-status" value={draft.status} onChange={(event) => change("status", event.target.value)} className={inputClass}>{Object.entries(movieStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectField></label>
           <div className="mt-4"><DatePickerField id="movie-release_date" label="Ngày khởi chiếu" value={draft.release_date} invalid={Boolean(errors.release_date)} onChange={(value) => change("release_date", value)} /></div>
           {errors.release_date && <p role="alert" className="mt-1 text-sm text-destructive">{errors.release_date}</p>}
           {statusWarning && <p role="status" className="mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Ngày khởi chiếu đã qua nhưng trạng thái vẫn là “Sắp chiếu”. Hãy kiểm tra trước khi lưu.</p>}
