@@ -171,7 +171,7 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Cổng thanh toán giả lập - #${safeId}</title>
+  <title>StarReel · Cổng thanh toán giả lập - #${safeId}</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     :root { color-scheme: dark; }
