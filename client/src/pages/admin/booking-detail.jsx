@@ -89,6 +89,7 @@ function BookingDetails({ booking, statusLabels }) {
           ["Tạo đơn", formatVietnamDateTime(booking.createdAt)],
           ["Xác nhận", optionalDate(booking.confirmedAt)],
           ["Hủy", optionalDate(booking.cancelledAt)],
+          ...(booking.status === "cancelled" ? [["Hoàn tiền", booking.refundPercent ? `${formatVnd(booking.refundAmount)} (${booking.refundPercent}%) · ${optionalDate(booking.refundedAt)}` : "Không phát sinh hoàn tiền"]] : []),
         ]} />
       </section>
     </div>

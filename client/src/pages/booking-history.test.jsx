@@ -29,11 +29,13 @@ let queryClient;
 let reply;
 let role;
 let historyRequests;
+let cancelReply;
 
 beforeEach(() => {
   role = "customer";
   historyRequests = [];
   reply = () => result([booking]);
+  cancelReply = null;
   vi.stubGlobal("scrollTo", vi.fn());
   vi.stubGlobal("fetch", vi.fn(async (input, options) => {
     const url = new URL(String(input), "http://localhost");
@@ -46,6 +48,7 @@ beforeEach(() => {
       historyRequests.push({ url, options });
       return reply(url);
     }
+    if (url.pathname === `${historyPath}/BOOK-HISTORY/cancel` && cancelReply) return cancelReply(options);
     throw new Error("Unexpected request " + url.pathname);
   }));
 });
@@ -137,4 +140,27 @@ it("blocks a non-customer role without loading history", async () => {
   expect(screen.getAllByRole("main")).toHaveLength(1);
   expect(screen.queryByRole("link", { name: "Lịch sử đặt vé" })).toBeNull();
   expect(historyRequests).toHaveLength(0);
+});
+
+it("confirms the refund quote and refreshes history after account cancellation", async () => {
+  const startsAt = new Date(Date.now() + 48 * 3_600_000).toISOString();
+  const active = { ...booking, showtime: { ...booking.showtime, starts_at: startsAt },
+    cancellation: { eligible: true, refundPercent: 100, refundAmount: 195000,
+      fullRefundDeadline: new Date(new Date(startsAt).getTime() - 24 * 3_600_000).toISOString(),
+      deadline: new Date(new Date(startsAt).getTime() - 3 * 3_600_000).toISOString() } };
+  let current = active;
+  reply = () => result([current]);
+  cancelReply = (options) => {
+    expect(options.method).toBe("POST");
+    current = { ...active, status: "cancelled", refund_amount: 195000, refund_percent: 100, cancellation: { ...active.cancellation, eligible: false } };
+    return json({ status: "cancelled", refundAmount: 195000, refundPercent: 100 });
+  };
+  open();
+  await signIn();
+  await screen.findByText(booking.code);
+  fireEvent.click(screen.getByRole("button", { name: "Hủy vé" }));
+  await screen.findByText(/Số tiền hoàn dự kiến/);
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy" }));
+  await screen.findByText(/Đã hủy · Đã hoàn 195\.000/);
+  await waitFor(() => expect(historyRequests.length).toBeGreaterThan(1));
 });

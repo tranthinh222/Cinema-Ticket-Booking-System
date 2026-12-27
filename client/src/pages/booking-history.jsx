@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Dialog } from "radix-ui";
 import { Link } from "react-router";
 import { CircleCheck, CircleHelp, CircleX, Clock3, TimerOff } from "lucide-react";
 import { RequireRole } from "@/auth/require-role";
@@ -22,8 +23,13 @@ function DateTime({ value }) {
   return <time dateTime={value}>{formatVietnamDateTime(value)}</time>;
 }
 
-function HistoryItem({ booking }) {
+function HistoryItem({ booking, onCancelled }) {
   const { showtime } = booking;
+  const fullRefundDeadline = booking.cancellation?.fullRefundDeadline ?? new Date(new Date(showtime.starts_at).getTime() - 24 * 3_600_000).toISOString();
+  const cancellationDeadline = booking.cancellation?.deadline ?? new Date(new Date(showtime.starts_at).getTime() - 3 * 3_600_000).toISOString();
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [cancelError, setCancelError] = useState("");
+  const cancel = useMutation({ mutationFn: () => sessionRequest(`/bookings/mine/${encodeURIComponent(booking.code)}/cancel`, { method: "POST" }), onSuccess: (result) => { setConfirmOpen(false); onCancelled(result); } });
   const status = statusMeta[booking.status] ?? statusMeta.unknown;
   const StatusIcon = status.Icon;
   return (
@@ -41,12 +47,24 @@ function HistoryItem({ booking }) {
         <div><dt className="text-muted-foreground">Suất chiếu</dt><dd><DateTime value={showtime.starts_at} /> · {showtime.format}</dd></div>
         <div><dt className="text-muted-foreground">Ghế</dt><dd>{booking.seats.map(({ label, seat_type }) => `${label} (${seatLabels[seat_type]})`).join(", ") || "Chưa có thông tin ghế"}</dd></div>
         <div><dt className="text-muted-foreground">Tổng tiền</dt><dd className="font-semibold tabular-nums">{formatVnd(booking.total_amount)}</dd></div>
+        {booking.status === "cancelled" && <div><dt className="text-muted-foreground">Hoàn tiền</dt><dd className="font-semibold tabular-nums">{booking.refund_percent ? `Đã hoàn ${formatVnd(booking.refund_amount)} (${booking.refund_percent}%)` : "Không phát sinh hoàn tiền"}</dd></div>}
       </dl>
+      {booking.cancellation?.eligible && <Button type="button" variant="destructive" onClick={() => { setCancelError(""); setConfirmOpen(true); }}>Hủy vé</Button>}
+      {cancelError && <p role="alert" className="text-sm text-destructive">{cancelError}</p>}
+      <Dialog.Root open={confirmOpen} onOpenChange={(open) => { if (!cancel.isPending) setConfirmOpen(open); }}>
+        <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" /><Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-card p-6 shadow-xl">
+          <Dialog.Title className="text-xl font-semibold">Xác nhận hủy cả đơn vé?</Dialog.Title>
+          <Dialog.Description className="mt-2 text-sm text-muted-foreground">Thao tác này không thể hoàn tác. Số tiền hoàn được tính lại tại thời điểm xác nhận.</Dialog.Description>
+          <p className="mt-4 text-sm">Số tiền hoàn dự kiến: <strong>{formatVnd(booking.cancellation?.refundAmount ?? 0)}{booking.cancellation?.refundPercent ? ` (${booking.cancellation.refundPercent}%)` : " · Đơn chưa thanh toán"}</strong></p>
+          <p className="mt-2 text-xs text-muted-foreground">Hoàn 100% đến {formatVietnamDateTime(fullRefundDeadline)}; hoàn 70% đến {formatVietnamDateTime(cancellationDeadline)}.</p>
+          <div className="mt-5 flex justify-end gap-2"><Dialog.Close asChild><Button type="button" variant="outline" disabled={cancel.isPending}>Giữ vé</Button></Dialog.Close><Button type="button" variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onError: (error) => { setConfirmOpen(false); setCancelError(error.status === 409 ? "Vé không còn đủ điều kiện hủy. Vui lòng tải lại trang." : "Chưa thể hủy vé. Vui lòng thử lại."); } })}>{cancel.isPending ? "Đang hủy…" : "Xác nhận hủy"}</Button></div>
+        </Dialog.Content></Dialog.Portal>
+      </Dialog.Root>
     </article>
   );
 }
 
-function HistoryFeedback({ history, page }) {
+function HistoryFeedback({ history, page, onCancelled }) {
   if (history.isPending) return (
     <div role="status" className="space-y-3">
       <p>Đang tải lịch sử đặt vé…</p>
@@ -76,12 +94,14 @@ function HistoryFeedback({ history, page }) {
 
   return (
     <ul role="list" className="space-y-3">
-      {history.data.data.map((booking) => <li key={booking.code}><HistoryItem booking={booking} /></li>)}
+      {history.data.data.map((booking) => <li key={booking.code}><HistoryItem booking={booking} onCancelled={onCancelled} /></li>)}
     </ul>
   );
 }
 
 function BookingHistory({ userId }) {
+  const queryClient = useQueryClient();
+  const [notice, setNotice] = useState("");
   const [page, setPage] = useState(1);
   const [showPagination, setShowPagination] = useState(false);
   const history = useQuery({
@@ -102,7 +122,8 @@ function BookingHistory({ userId }) {
     <section className="mx-auto max-w-3xl space-y-6">
       <title>Lịch sử đặt vé | StarReel</title>
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Lịch sử đặt vé</h1>
-      <HistoryFeedback history={history} page={page} />
+      {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
+      <HistoryFeedback history={history} page={page} onCancelled={(result) => { setNotice(result.refundPercent ? `Đã hủy · Đã hoàn ${formatVnd(result.refundAmount)} (${result.refundPercent}%) qua cổng thanh toán giả lập.` : "Đã hủy · Đơn chưa thanh toán nên không phát sinh hoàn tiền."); queryClient.invalidateQueries({ queryKey: ["customer-booking-history", userId] }); }} />
       {(showPagination || (pagination?.totalPages > 1)) && (
         <nav aria-label="Phân trang lịch sử đặt vé" className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="outline" aria-disabled={!previous} className="aria-disabled:opacity-50"

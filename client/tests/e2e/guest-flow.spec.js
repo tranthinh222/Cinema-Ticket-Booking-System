@@ -112,11 +112,15 @@ test("guest books and pays through the UI, then looks up and cancels the ticket"
   await page.getByRole("textbox", { name: "Số điện thoại đã đặt vé" }).fill(phone);
   await page.getByRole("button", { name: "Hủy vé" }).click();
   await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Đã hủy · Đã hoàn" })).toBeVisible();
 
   await page.reload();
   await expect(page.getByRole("textbox", { name: "Mã đặt vé" })).toHaveValue(code);
   await expect(page.getByText("Đã hủy", { exact: true })).toBeVisible();
+  const cancelled = await database("bookings").where({ code }).first("total_amount", "refund_amount", "refund_percent", "refunded_at");
+  expect(cancelled.refund_percent).toBe(100);
+  expect(cancelled.refund_amount).toBe(cancelled.total_amount);
+  expect(cancelled.refunded_at).not.toBeNull();
   const seat = await database("showtime_seats").where({ showtime_id: fixture.showtimeId, seat_id: fixture.seatId }).first("status");
   expect(seat.status).toBe("available");
   const paid = await database("payment_events").where({ booking_id: (await database("bookings").where({ code }).first("id")).id, type: "payment.succeeded" }).count("id as count").first();
