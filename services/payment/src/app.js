@@ -44,6 +44,7 @@ export function createApp({
   webhookBaseNextRetryDelayMs,
   fetchFn,
   logLevel = process.env.NODE_ENV === 'test' ? 'silent' : (process.env.LOG_LEVEL || 'info'),
+  logStream,
 } = {}) {
   const app = express();
   const resolvedAllowedOrigins = parseAllowedOrigins(allowedReturnOrigins);
@@ -56,7 +57,12 @@ export function createApp({
   const logger = pino({
     level: logLevel,
     base: { service: 'payment' },
-  });
+    // Keep credentials out of request logs.
+    redact: {
+      paths: ['req.headers["x-api-key"]', 'req.headers.authorization', 'req.headers.cookie'],
+      censor: '[REDACTED]',
+    },
+  }, logStream);
 
   app.disable('x-powered-by');
   app.use(
