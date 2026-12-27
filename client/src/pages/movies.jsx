@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ArrowUpDown, Clapperboard, Film, ShieldCheck, Tags, X } from "lucide-react";
+import { Activity, ArrowUpDown, ChevronDown, Clapperboard, Film, ShieldCheck, Tags, X } from "lucide-react";
+import { Popover } from "radix-ui";
 import { cn } from "@/lib/utils";
 import { useSearchParams } from "react-router";
 import { api } from "@/lib/api-client";
@@ -9,6 +10,7 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTi
 import { Skeleton } from "@/components/ui/skeleton";
 import { MovieCard } from "@/components/movies/movie-card";
 import { MovieSearch } from "@/components/movies/movie-search";
+import { SelectField } from "@/components/ui/select-field";
 
 const selectClass = "min-h-11 w-full rounded-lg border border-input bg-background/60 px-3 text-sm";
 const fieldLabel = "flex flex-col gap-1.5 text-sm font-medium";
@@ -81,26 +83,28 @@ export function Component() {
         })}
       </div>
     </div>
-    <div className="flex flex-col gap-4 rounded-2xl border bg-card/80 p-4 shadow-lg shadow-black/20 backdrop-blur sm:p-5">
+    <div className="relative z-10 flex flex-col gap-4 rounded-2xl border bg-card/80 p-4 shadow-lg shadow-black/20 backdrop-blur sm:p-5">
     <MovieSearch key={q} initialValue={q} onSearch={(value) => update("q", value)} />
     <fieldset className="grid gap-3 border-t border-white/10 pt-4 sm:grid-cols-2 lg:grid-cols-4"><legend className="sr-only">Bộ lọc phim</legend>
       <label className={fieldLabel}><span className={labelIcon}><Activity aria-hidden="true" />Trạng thái</span>
-        <select className={selectClass} value={status} onChange={(e) => update("status", e.target.value)}><option value="">Tất cả</option>{Object.entries(movieStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+        <SelectField className={selectClass} value={status} onChange={(e) => update("status", e.target.value)}><option value="">Tất cả</option>{Object.entries(movieStatuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectField>
       </label>
       <div className={fieldLabel}><span className={labelIcon}><Tags aria-hidden="true" />Thể loại</span>
-        <details className="relative"><summary aria-label={`Thể loại: ${selectedGenres.length ? `${selectedGenres.length} thể loại đã chọn` : "Tất cả thể loại"}`} className={`${selectClass} flex cursor-pointer list-none items-center focus-visible:outline-2 focus-visible:outline-ring`}>{selectedGenres.length ? `${selectedGenres.length} thể loại đã chọn` : "Tất cả thể loại"}</summary>
-          <div className="absolute z-20 mt-1 max-h-64 w-full min-w-48 overflow-y-auto rounded-lg border bg-card p-2 shadow-lg">
+        <Popover.Root><Popover.Trigger asChild><button type="button" aria-label={`Thể loại: ${selectedGenres.length ? `${selectedGenres.length} thể loại đã chọn` : "Tất cả thể loại"}`} className={cn(selectClass, "flex cursor-pointer items-center justify-between gap-2 text-left focus-visible:outline-2 focus-visible:outline-ring")}>
+          <span className="truncate">{selectedGenres.length ? `${selectedGenres.length} thể loại đã chọn` : "Tất cả thể loại"}</span><ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+        </button></Popover.Trigger>
+          <Popover.Portal><Popover.Content aria-label="Lọc thể loại" align="start" sideOffset={4} collisionPadding={8} className="z-50 max-h-64 w-[var(--radix-popover-trigger-width)] min-w-48 overflow-y-auto rounded-lg border bg-popover p-2 text-popover-foreground shadow-lg">
             {genres.isPending ? <p role="status" className="p-2">Đang tải thể loại…</p> : genres.data?.data.toSorted((a, b) => a.name.localeCompare(b.name, "vi")).map((item) => (
               <label key={item.id} className="flex min-h-11 cursor-pointer items-center gap-2 rounded px-2 hover:bg-muted"><input type="checkbox" checked={selectedGenres.includes(item.slug)} onChange={() => toggleGenre(item.slug)} disabled={!selectedGenres.includes(item.slug) && selectedGenres.length >= 10} />{item.name}</label>
             ))}
-          </div>
-        </details>
+          </Popover.Content></Popover.Portal>
+        </Popover.Root>
       </div>
       <label className={fieldLabel}><span className={labelIcon}><ShieldCheck aria-hidden="true" />Độ tuổi</span>
-        <select className={selectClass} value={age} onChange={(e) => update("age_rating", e.target.value)}><option value="">Tất cả</option>{ageRatings.map((value) => <option key={value} value={value}>{value}</option>)}</select>
+        <SelectField className={selectClass} value={age} onChange={(e) => update("age_rating", e.target.value)}><option value="">Tất cả</option>{ageRatings.map((value) => <option key={value} value={value}>{value}</option>)}</SelectField>
       </label>
       <label className={fieldLabel}><span className={labelIcon}><ArrowUpDown aria-hidden="true" />Sắp xếp theo</span>
-        <select className={selectClass} value={sort} onChange={(e) => update("sort", e.target.value)}><option value="newest">Mới khởi chiếu</option><option value="upcoming">Khởi chiếu gần nhất</option><option value="title">Tên A–Z</option></select>
+        <SelectField className={selectClass} value={sort} onChange={(e) => update("sort", e.target.value)}><option value="newest">Mới khởi chiếu</option><option value="upcoming">Khởi chiếu gần nhất</option><option value="title">Tên A–Z</option></SelectField>
       </label>
       {genres.isError && <p role="alert" className="text-sm text-destructive sm:col-span-2 lg:col-span-4">Chưa tải được thể loại. <Button variant="link" onClick={() => genres.refetch()}>Thử lại</Button></p>}
     </fieldset>

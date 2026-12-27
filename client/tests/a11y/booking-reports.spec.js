@@ -1,3 +1,4 @@
+import { selectChoice } from "../select-choice";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
@@ -80,7 +81,9 @@ test("signed-in admin sees account actions in one keyboard-accessible menu on th
   await account.focus();
   await expect(account).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(account).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "Tùy chọn tài khoản" })).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Hồ sơ cá nhân" })).toBeFocused();
   await expect(page.getByRole("link", { name: "Quản trị" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Đăng xuất" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -96,9 +99,14 @@ test("manager report shows payment-based revenue and fits a phone", async ({ pag
   });
   await openAdmin(page, "/admin/reports", "manager");
   await expect(page.getByRole("heading", { name: "Báo cáo", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "30 ngày" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "7 ngày" }).click();
+  await expect(page.getByRole("button", { name: "7 ngày" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "30 ngày" }).click();
   await expect(page.getByText("120.000", { exact: false }).first()).toBeVisible();
   await expect(page.getByRole("textbox", { name: /Từ ngày/ })).toHaveValue(/\d{2}\/\d{2}\/\d{4}/);
   await page.getByRole("textbox", { name: /Từ ngày/ }).fill("20/12/2026");
+  await expect(page.getByRole("button", { name: "30 ngày" })).toHaveAttribute("aria-pressed", "false");
   await page.getByRole("button", { name: "Chọn từ ngày trên lịch" }).focus();
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Lịch: tháng trước" }).click();
@@ -123,7 +131,7 @@ test("manager report shows payment-based revenue and fits a phone", async ({ pag
   const request = page.waitForRequest((incoming) => incoming.url().includes("/api/reports/sales?") && new URL(incoming.url()).searchParams.get("from") === "2026-12-20");
   await page.getByRole("button", { name: "Xem báo cáo" }).click();
   await request;
-  await page.getByRole("combobox", { name: "Gộp biểu đồ theo" }).selectOption("month");
+  await selectChoice(page.getByRole("combobox", { name: "Gộp biểu đồ theo" }), "month");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Xuất CSV" }).click();
   const csvDownload = await download;

@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Popover } from "radix-ui";
 import { CalendarDays, ChevronDown, Clapperboard, History, House, LayoutDashboard, LogIn, LogOut, MapPin, Phone, TicketCheck, UserPlus, UserRound } from "lucide-react";
 import { BrandMark, BrandName } from "@/components/common/brand-mark";
 import {
@@ -26,16 +27,7 @@ const menuItem = "flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 text
 
 function AccountMenu() {
   const { session, signOut } = useAuth();
-  const menuRef = useRef(null);
-  const triggerRef = useRef(null);
-  useEffect(() => {
-    if (!session) return;
-    const closeOutside = (event) => {
-      if (menuRef.current && !menuRef.current.contains(event.target)) menuRef.current.open = false;
-    };
-    document.addEventListener("pointerdown", closeOutside);
-    return () => document.removeEventListener("pointerdown", closeOutside);
-  }, [session]);
+  const [open, setOpen] = useState(false);
   if (!session) {
     return (
       <div className="flex gap-1 sm:gap-2">
@@ -46,23 +38,18 @@ function AccountMenu() {
   }
   const { full_name: name, role } = session.user;
   return (
-    <details ref={menuRef} className="relative" onKeyDown={(event) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        menuRef.current.open = false;
-        window.requestAnimationFrame(() => triggerRef.current?.focus());
-      }
-    }}>
-      <summary ref={triggerRef} aria-label={`Tài khoản của ${name}`} className="flex min-h-11 max-w-52 cursor-pointer list-none items-center gap-2 rounded-full border bg-card py-1 pr-3 pl-1 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild><button type="button" aria-label={`Tài khoản của ${name}`} className="flex min-h-11 max-w-52 cursor-pointer items-center gap-2 rounded-full border bg-card py-1 pr-3 pl-1 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50">
         <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full text-[#2a0a1c] [background-image:var(--brand-gradient)]"><UserRound className="size-4" /></span><span className="truncate">{name}</span><ChevronDown aria-hidden="true" className="size-4 shrink-0" />
-      </summary>
-      <div className="absolute right-0 z-50 mt-2 min-w-52 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-1.5 text-sm shadow-xl shadow-black/40">
-        <NavLink to="/profile" onClick={() => { menuRef.current.open = false; }} className={menuItem}><UserRound aria-hidden="true" />Hồ sơ cá nhân</NavLink>
-        {role === "customer" && <NavLink to="/booking-history" onClick={() => { menuRef.current.open = false; }} className={menuItem}><History aria-hidden="true" />Lịch sử đặt vé</NavLink>}
-        {adminAreaRoles.includes(role) && <Link to={adminPath} onClick={() => { menuRef.current.open = false; }} className={menuItem}><LayoutDashboard aria-hidden="true" />Quản trị</Link>}
-        <button type="button" onClick={signOut} className={cn(menuItem, "cursor-pointer border-t")}><LogOut aria-hidden="true" />Đăng xuất</button>
-      </div>
-    </details>
+      </button></Popover.Trigger>
+      <Popover.Portal><Popover.Content aria-label="Tùy chọn tài khoản" align="end" sideOffset={8} collisionPadding={8}
+        className="z-50 min-w-52 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-1.5 text-sm text-popover-foreground shadow-xl shadow-black/40">
+        <NavLink to="/profile" onClick={() => setOpen(false)} className={menuItem}><UserRound aria-hidden="true" />Hồ sơ cá nhân</NavLink>
+        {role === "customer" && <NavLink to="/booking-history" onClick={() => setOpen(false)} className={menuItem}><History aria-hidden="true" />Lịch sử đặt vé</NavLink>}
+        {adminAreaRoles.includes(role) && <Link to={adminPath} onClick={() => setOpen(false)} className={menuItem}><LayoutDashboard aria-hidden="true" />Quản trị</Link>}
+        <button type="button" onClick={() => { setOpen(false); signOut(); }} className={cn(menuItem, "cursor-pointer border-t")}><LogOut aria-hidden="true" />Đăng xuất</button>
+      </Popover.Content></Popover.Portal>
+    </Popover.Root>
   );
 }
 

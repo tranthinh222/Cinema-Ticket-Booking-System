@@ -1,9 +1,40 @@
+import { selectChoice } from "../select-choice";
 import { expect, test } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { openAdmin } from "./admin-login";
 
 const movie = { id: 1, title: "Chuyến tàu bình minh", slug: "chuyen-tau-binh-minh", status: "now_showing", age_rating: "T13", duration_minutes: 108, release_date: "2026-12-01", poster_url: null, genres: [{ id: 2, name: "Hành động", slug: "hanh-dong" }] };
 const pagination = (data) => ({ data, pagination: { page: 1, limit: 12, total: data.length, totalPages: data.length ? 1 : 0 } });
+
+for (const width of [360, 768, 1280]) {
+  test(`menu thể loại không bị danh sách phim che khuất ở ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.route("**/api/genres?*", (route) => route.fulfill({ json: pagination([
+      { id: 1, name: "Bí ẩn", slug: "bi-an" },
+      { id: 2, name: "Chính kịch", slug: "chinh-kich" },
+      { id: 3, name: "Hài", slug: "hai" },
+      { id: 4, name: "Hành động", slug: "hanh-dong" },
+      { id: 5, name: "Hình sự", slug: "hinh-su" },
+      { id: 6, name: "Hoạt hình", slug: "hoat-hinh" },
+    ]) }));
+    await page.route("**/api/movies?*", (route) => route.fulfill({ json: pagination([movie, { ...movie, id: 2, slug: "phim-thu-hai" }]) }));
+    await page.goto("/movies");
+    await expect(page.getByRole("link", { name: /Chuyến tàu bình minh/ }).first()).toBeVisible();
+    await page.getByRole("button", { name: "Thể loại: Tất cả thể loại" }).focus();
+    await page.keyboard.press("Enter");
+    const option = page.getByRole("checkbox", { name: "Hành động" }).locator("..");
+    await expect(option).toBeVisible();
+    await option.scrollIntoViewIfNeeded();
+    expect(await option.evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const above = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return node.contains(above);
+    })).toBe(true);
+    await option.click();
+    await expect(page).toHaveURL(/genre=hanh-dong/);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
 
 for (const width of [360, 768, 1280]) {
   test(`khách mở lịch chiếu từ chi tiết phim bằng bàn phím ở ${width}px`, async ({ page }) => {
@@ -100,7 +131,7 @@ test("khách xem phim từ API, tìm autocomplete và lọc trên mobile", async
   await page.getByRole("button", { name: "Tìm", exact: true }).click();
   await expect(page).toHaveURL(/\/movies\?q=Chuy/);
   await expect(page.getByRole("heading", { name: "Khám phá phim" })).toBeVisible();
-  await page.getByRole("combobox", { name: "Trạng thái" }).selectOption("now_showing");
+  await selectChoice(page.getByRole("combobox", { name: "Trạng thái" }), "now_showing");
   await expect(page).toHaveURL(/status=now_showing/);
   await expect(page.getByText("Có 1 phim phù hợp.")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -129,10 +160,24 @@ test("admin thêm phim qua API và bảng cập nhật", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/movies\/new/);
   const editor = page.getByRole("form", { name: "Thêm phim" });
   await expect(editor).toBeVisible();
+  const editorHeader = editor.locator("header");
+  const headerLayout = await editor.evaluate((form) => {
+    const header = form.querySelector("header");
+    const formBox = form.getBoundingClientRect();
+    const headerBox = header.getBoundingClientRect();
+    return { left: headerBox.left - formBox.left, right: formBox.right - headerBox.right,
+      radius: parseFloat(getComputedStyle(header).borderTopLeftRadius) };
+  });
+  expect(headerLayout.left).toBeGreaterThanOrEqual(-1);
+  expect(headerLayout.right).toBeGreaterThanOrEqual(-1);
+  expect(headerLayout.radius).toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, 500));
+  await expect.poll(() => editorHeader.evaluate((header) => header.getBoundingClientRect().top)).toBeGreaterThan(64);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await editor.getByLabel("Tên phim", { exact: true }).fill("Phim mới");
   await expect(editor.getByLabel(/Mã phim/)).toHaveValue("phim-moi");
   await editor.getByLabel("Thời lượng (phút)").fill("105");
-  await editor.getByLabel("Phân loại độ tuổi").selectOption("T13");
+  await selectChoice(editor.getByLabel("Phân loại độ tuổi"), "T13");
   await editor.getByLabel("Hành động").check();
   await editor.getByLabel(/Ngày khởi chiếu/).fill("20/12/2026");
   await editor.getByRole("button", { name: "Chọn ngày khởi chiếu trên lịch" }).click();
@@ -166,7 +211,7 @@ test("admin sửa phim trên trang riêng và giữ bộ lọc khi quay lại", 
   await expect(page.getByRole("button", { name: "Lưu thay đổi" })).toBeDisabled();
   await page.getByLabel("Tên phim").fill("Chuyến tàu bình minh mới");
   await expect(page.getByLabel(/Mã phim/)).toHaveValue(movie.slug);
-  await page.getByLabel("Trạng thái").selectOption("coming_soon");
+  await selectChoice(page.getByLabel("Trạng thái"), "coming_soon");
   await expect(page.getByText(/Ngày khởi chiếu đã qua/)).toBeVisible();
   await expect.poll(() => page.title()).toBe("Sửa phim | StarReel Quản trị");
   for (const width of [360, 768, 1280]) {
@@ -182,4 +227,25 @@ test("admin sửa phim trên trang riêng và giữ bộ lọc khi quay lại", 
   await expect(page).toHaveURL(/\/admin\/movies\?status=now_showing&q=Chuyen/);
   expect(patch).toMatchObject({ title: "Chuyến tàu bình minh mới", slug: movie.slug, status: "coming_soon" });
   await expect(page.getByRole("status").filter({ hasText: "Đã cập nhật phim" })).toBeVisible();
+});
+
+test("admin movie pagination uses the shared toolbar on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/movies?*", route => {
+    const current = Number(new URL(route.request().url()).searchParams.get("page") ?? 1);
+    return route.fulfill({ json: {
+      data: [{ ...movie, id: current, title: `Phim trang ${current}`, slug: `phim-trang-${current}` }],
+      pagination: { page: current, limit: 10, total: 11, totalPages: 2 },
+    } });
+  });
+  await openAdmin(page, "/admin/movies");
+  const pager = page.getByRole("navigation", { name: "Phân trang quản lý phim" });
+  const table = page.getByRole("table", { name: "Danh sách phim trong hệ thống" });
+  await expect(pager.getByRole("button", { name: "Trang trước" })).toBeDisabled();
+  await pager.getByRole("button", { name: "Trang sau" }).click();
+  await expect(table).toContainText("Phim trang 2");
+  await expect(page).toHaveURL(/page=2/);
+  await expect(pager).toContainText("Trang 2 / 2 · 11 mục");
+  expect(await pager.evaluate((element, tableElement) => Boolean(element.compareDocumentPosition(tableElement) & Node.DOCUMENT_POSITION_FOLLOWING), await table.elementHandle())).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

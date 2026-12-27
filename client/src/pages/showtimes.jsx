@@ -9,6 +9,7 @@ import { api } from "@/lib/api-client";
 import { DateInput } from "@/components/ui/date-input";
 import { safeMovieImageUrl } from "@/lib/movie-catalog";
 import { cn } from "@/lib/utils";
+import { SelectField } from "@/components/ui/select-field";
 
 const FORMAT_OPTIONS = ["2D", "3D", "IMAX"];
 const formatTone = {
@@ -18,7 +19,7 @@ const formatTone = {
 };
 const QUICK_DAYS = 7;
 const chipWeekday = new Intl.DateTimeFormat("vi-VN", { timeZone: "UTC", weekday: "short" });
-const field = "h-11 rounded-lg border border-input bg-background px-3 text-sm";
+const field = "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-sm";
 const fieldLabel = "grid min-w-44 flex-1 gap-1.5 text-sm font-medium";
 const labelIcon = "flex items-center gap-1.5 [&_svg]:size-4 [&_svg]:text-[#ff9f5a]";
 
@@ -204,7 +205,7 @@ export function Component() {
       <div className="flex flex-wrap items-end gap-3 rounded-2xl border bg-card/80 p-4 shadow-lg shadow-black/20 backdrop-blur">
         <label className={fieldLabel}>
           <span className={labelIcon}><MapPin aria-hidden="true" />Cụm rạp</span>
-          <select
+          <SelectField
             value={selectedCinema}
             onChange={(event) => applyFilter(event.target.value, selectedDate, selectedFormat)}
             className={field}
@@ -215,7 +216,7 @@ export function Component() {
                 {cinema.name} ({cinema.city})
               </option>
             ))}
-          </select>
+          </SelectField>
         </label>
         <label className={fieldLabel}>
           <span className={labelIcon}><CalendarDays aria-hidden="true" />Ngày chiếu</span>
@@ -227,7 +228,7 @@ export function Component() {
         </label>
         <label className={fieldLabel}>
           <span className={labelIcon}><MonitorPlay aria-hidden="true" />Định dạng</span>
-          <select
+          <SelectField
             value={selectedFormat}
             onChange={(event) => applyFilter(selectedCinema, selectedDate, event.target.value)}
             className={field}
@@ -238,7 +239,7 @@ export function Component() {
                 {fmt}
               </option>
             ))}
-          </select>
+          </SelectField>
         </label>
         {(selectedCinema || selectedDate || selectedFormat || movieId) && (
           <Button

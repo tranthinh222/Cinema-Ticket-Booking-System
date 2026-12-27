@@ -12,6 +12,34 @@ const booking = {
   seats: [{ label: "A1", seat_type: "vip" }],
 };
 
+test("booking history distinguishes each status badge", async ({ page }) => {
+  await page.route("**/api/auth/login", (route) => route.fulfill({ json: {
+    access_token: "fixture-session", expires_in: 900,
+    user: { id: 1, role: "customer", email: "test@example.invalid", full_name: "Khách hàng thử nghiệm" },
+  } }));
+  await page.route("**/api/bookings/mine?*", (route) => route.fulfill({ json: {
+    data: ["pending", "confirmed", "cancelled", "expired"].map((status) => ({ ...booking, code: `HISTORY-${status}`, status })),
+    pagination: { page: 1, limit: 10, offset: 0, total: 4, totalPages: 1 },
+  } }));
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/booking-history");
+  await page.getByLabel("Email").fill("test@example.invalid");
+  await page.getByLabel("Mật khẩu").fill("fixture-input");
+  await page.getByRole("button", { name: "Đăng nhập" }).click();
+  const labels = ["Chờ thanh toán", "Đã xác nhận", "Đã hủy", "Hết hạn"];
+  const colors = [];
+  for (const label of labels) {
+    const badge = page.getByRole("article").getByText(label, { exact: true });
+    await expect(badge).toBeVisible();
+    colors.push(await badge.evaluate((element) => getComputedStyle(element).backgroundColor));
+  }
+  expect(new Set(colors).size).toBe(labels.length);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations).toEqual([]);
+});
+
 test("customer history is responsive and keeps keyboard focus across pages", async ({ page }) => {
   const requestedPages = [];
   await page.route("**/api/auth/login", (route) => route.fulfill({ json: {

@@ -102,6 +102,7 @@ it("uses the API page, shows loading and keeps private data out of the cache aft
   await act(async () => resolvePage(result([{ ...booking, code: "HISTORY-PAGE-2" }], 2, 11, 2)));
   await screen.findByText("HISTORY-PAGE-2");
   expect(screen.queryByText(booking.code)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Tài khoản của Khách thử" }));
   fireEvent.click(screen.getByRole("button", { name: "Đăng xuất" }));
   await screen.findByRole("heading", { name: "Đăng nhập" });
   expect(screen.queryByText("HISTORY-PAGE-2")).toBeNull();
