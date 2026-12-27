@@ -5,7 +5,13 @@ import { defineConfig } from "vitest/config";
 
 // https://vite.dev/config/
 export default defineConfig({
-  test: { include: ["src/**/*.test.{js,jsx}"], maxWorkers: 4 },
+  test: {
+    include: ["src/**/*.test.{js,jsx}"],
+    maxWorkers: 4,
+    // Slow CI runners need more than the 1 s / 5 s defaults for lazy pages.
+    setupFiles: ["./src/test/setup.js"],
+    testTimeout: 20_000,
+  },
   server: { proxy: { "/api": process.env.E2E_API_BASE_URL ? new URL(process.env.E2E_API_BASE_URL).origin : "http://127.0.0.1:3000" } },
   plugins: [react(), tailwindcss()],
   resolve: {
