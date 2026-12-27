@@ -1,0 +1,60 @@
+# Production overrides for a single VPS. Run from the repository root:
+#   docker compose -f docker-compose.yml -f docker/compose.prod.yml up -d --build
+#
+# Only Caddy is reachable from the Internet (80/443). Docker publishes ports past ufw,
+# so every other service drops its host port here and is reached over the compose network.
+
+name: starreel
+
+services:
+  postgres:
+    ports: !reset []
+
+  mailpit:
+    ports: !reset []
+
+  api:
+    ports: !reset []
+    environment:
+      CLIENT_ORIGIN: https://${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
+      # One reverse proxy (Caddy) sits in front of the API, so trust one hop for req.ip.
+      TRUST_PROXY: "1"
+      # Demo accounts are public on the Internet, so they must not keep the dev password.
+      SEED_USER_PASSWORD: ${SEED_USER_PASSWORD:?Set SEED_USER_PASSWORD in .env}
+
+  payment:
+    ports: !reset []
+    environment:
+      PUBLIC_PAYMENT_URL: https://${PAY_DOMAIN:?Set PAY_DOMAIN in .env}
+      ALLOWED_RETURN_ORIGINS: https://${SITE_DOMAIN}
+
+  notification:
+    ports: !reset []
+
+  caddy:
+    build:
+      context: .
+      dockerfile: docker/caddy.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+      payment:
+        condition: service_healthy
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN}
+      PAY_DOMAIN: ${PAY_DOMAIN}
+      MAIL_DOMAIN: ${MAIL_DOMAIN:?Set MAIL_DOMAIN in .env}
+      MAILPIT_UI_USER: ${MAILPIT_UI_USER:-demo}
+      MAILPIT_UI_PASSWORD_HASH: ${MAILPIT_UI_PASSWORD_HASH:?Set MAILPIT_UI_PASSWORD_HASH in .env}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:
