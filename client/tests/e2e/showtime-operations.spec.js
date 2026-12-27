@@ -66,8 +66,8 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
       await page.getByRole("button", { name: "Thêm suất chiếu", exact: true }).click();
       const dialog = page.getByRole("dialog");
       await expect(dialog).toBeVisible();
-      const submit = dialog.getByRole("button", { name: "Lưu suất chiếu", exact: true });
-      const form = dialog.locator("form").filter({ has: submit });
+      const form = dialog.locator("form");
+      const submit = form.getByRole("button", { name: "Lưu suất chiếu", exact: true });
       await selectChoice(form.getByLabel("Phim"), String(movie.id));
       await selectChoice(form.getByLabel("Phòng chiếu"), String(room.id));
       await selectChoice(form.getByLabel("Định dạng"), "2D");
