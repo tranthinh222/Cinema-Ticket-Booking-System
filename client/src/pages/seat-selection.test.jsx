@@ -107,6 +107,40 @@ describe("SeatSelectionPage (SeatMap)", () => {
     expect(sold.disabled).toBe(true);
   });
 
+  it("explains that the seats were released when the customer returns after the hold expired", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/showtimes/12") return jsonResponse(SHOWTIME);
+        if (path === "/api/showtimes/12/seats") return jsonResponse({ data: SEATS });
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    renderSeatSelection({ pathname: "/showtimes/12/seats", state: { holdExpired: true } });
+
+    const notice = await screen.findByRole("status");
+    if (!notice.textContent.includes("Đã hết 10 phút giữ ghế")) throw new Error(notice.textContent);
+  });
+
+  it("shows no expiry notice on a normal visit", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/showtimes/12") return jsonResponse(SHOWTIME);
+        if (path === "/api/showtimes/12/seats") return jsonResponse({ data: SEATS });
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    renderSeatSelection();
+
+    await screen.findByRole("heading", { name: SHOWTIME.movie_title });
+    expect(screen.queryByText(/Đã hết 10 phút giữ ghế/)).toBeNull();
+  });
+
   it("toggles selection and blocks selecting more than 8 seats", async () => {
     vi.stubGlobal(
       "fetch",
