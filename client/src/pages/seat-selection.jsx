@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, RefreshCw } from "lucide-react";
-import { Link, useNavigate, useParams } from "react-router";
+import { ArrowLeft, RefreshCw, TimerOff } from "lucide-react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api-client";
@@ -68,6 +68,7 @@ export function Component() {
   const showtimeId = Number(id);
   const validId = Number.isSafeInteger(showtimeId) && showtimeId > 0;
   const navigate = useNavigate();
+  const holdExpired = useLocation().state?.holdExpired === true;
   const { session } = useAuth();
 
   const [selectedIds, setSelectedIds] = useState([]);
@@ -192,6 +193,13 @@ export function Component() {
           <RefreshCw aria-hidden="true" className={seatsQuery.isFetching ? "animate-spin" : ""} /> Làm mới ghế
         </Button>
       </div>
+
+      {holdExpired && (
+        <p role="status" className="flex items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/10 p-3 text-sm">
+          <TimerOff aria-hidden="true" className="size-4 shrink-0 text-amber-600 dark:text-amber-300" />
+          Đã hết 10 phút giữ ghế nên ghế cũ đã được nhả. Vui lòng chọn lại ghế.
+        </p>
+      )}
 
       {showtime && (
         <header className="rounded-xl border bg-card p-5">
