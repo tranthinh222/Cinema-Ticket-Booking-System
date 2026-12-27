@@ -72,3 +72,63 @@ The seed creates `admin@cinema.local`, `manager.saomai@cinema.local`, `staff.sao
 - Database backup: `docker compose -f docker-compose.yml -f docker/compose.prod.yml exec postgres pg_dumpall -U postgres > backup.sql`.
 - Certificates and Caddy state live in the `caddy-data` volume; keep it so restarts do not request new certificates.
 - Changing a secret in `.env` needs `up -d` again for the services that read it.
+
+## Continuous deployment
+
+`.github/workflows/cd.yml` deploys `main` automatically. When the CI workflow finishes successfully for a push to `main`, the CD job connects to the VPS over SSH as the dedicated `starreel` user and runs `scripts/deploy.sh`. A manual run from the Actions tab (`workflow_dispatch`) deploys `origin/main` too. Pull requests never deploy.
+
+`scripts/deploy.sh` fetches `origin/main`, resets the checkout to it (the VPS never edits tracked files; `.env` is ignored by Git and stays), runs `docker compose ... up -d --build --remove-orphans`, waits until every service with a health check is healthy, checks `https://<domain>/api/health`, and prunes dangling images. A lock file prevents two deployments from overlapping, and a failed step makes the CD job fail with the container logs.
+
+The SSH key of GitHub Actions is pinned to the deploy script with `command="..."` in `authorized_keys`, so a leaked key can only trigger a deployment, not open a shell. The host key of the VPS is pinned in a secret, so the job refuses a different server.
+
+### One-time setup on the VPS
+
+Run as the admin user. The stack keeps its data because the compose project name (`starreel`) and therefore the volumes do not depend on the directory.
+
+```sh
+# 1. A user that may run Docker but has no sudo
+sudo adduser --disabled-password --gecos "StarReel deploy" starreel
+sudo usermod -aG docker starreel
+
+# 2. Move the checkout and its .env under /opt/starreel, owned by that user
+docker compose -f docker-compose.yml -f docker/compose.prod.yml down   # keeps volumes
+sudo mkdir -p /opt/starreel
+sudo mv ~/Cinema-Ticket-Booking-System /opt/starreel/app
+sudo chown -R starreel:starreel /opt/starreel
+
+# 3. Read access to GitHub for git fetch: a read-only deploy key of the starreel user
+sudo -u starreel ssh-keygen -t ed25519 -N "" -C "starreel-vps-pull" -f /home/starreel/.ssh/github_pull
+sudo -u starreel tee /home/starreel/.ssh/config >/dev/null <<'CFG'
+Host github.com
+  User git
+  IdentityFile ~/.ssh/github_pull
+  IdentitiesOnly yes
+CFG
+sudo cat /home/starreel/.ssh/github_pull.pub   # add as a read-only Deploy key on GitHub
+sudo -u starreel ssh -o StrictHostKeyChecking=accept-new -T git@github.com   # accept GitHub once
+
+# 4. Start the stack once from the new place
+sudo -u starreel bash /opt/starreel/app/scripts/deploy.sh
+
+# 5. The key GitHub Actions uses to log in, pinned to the deploy script
+ssh-keygen -t ed25519 -N "" -C "github-actions-cd" -f ./cd_key
+echo "command=\"/opt/starreel/app/scripts/deploy.sh\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $(cat ./cd_key.pub)" \
+  | sudo -u starreel tee -a /home/starreel/.ssh/authorized_keys >/dev/null
+sudo chmod 600 /home/starreel/.ssh/authorized_keys
+cat ./cd_key            # copy into the VPS_SSH_KEY secret, then: shred -u ./cd_key ./cd_key.pub
+ssh-keyscan -t ed25519 "$(curl -4s ifconfig.me)" 2>/dev/null   # VPS_KNOWN_HOSTS (add -p PORT if SSH is not on 22)
+```
+
+### GitHub settings
+
+In the repository, open **Settings → Environments**, create `production`, and add these secrets there (or under **Settings → Secrets and variables → Actions**):
+
+| Secret | Value |
+| --- | --- |
+| `VPS_HOST` | Public IP of the VPS |
+| `VPS_USER` | `starreel` |
+| `VPS_PORT` | SSH port, only if it is not 22 |
+| `VPS_SSH_KEY` | Private key `cd_key` from step 5 |
+| `VPS_KNOWN_HOSTS` | Line printed by `ssh-keyscan` in step 5 |
+
+The environment can also require a reviewer before each deployment. After the first green CD run, later updates only need a merge into `main`.
