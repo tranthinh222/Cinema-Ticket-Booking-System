@@ -3,10 +3,39 @@
   "version": "1.0.0",
   "description": "",
   "main": "src/server.js",
-  "scripts": {},
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "test": "node --test",
+    "test:coverage": "node -e \"import('node:fs').then((fs) => fs.mkdirSync('coverage', { recursive: true }))\" && node --test --experimental-test-coverage --test-coverage-lines=60 --test-coverage-include=\"src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
+    "migrate:latest": "knex migrate:latest",
+    "migrate:rollback": "knex migrate:rollback",
+    "migrate:make": "knex migrate:make",
+    "seed:run": "knex seed:run",
+    "test:integration": "node --test test/movie-catalog.integration.test.js",
+    "test:security": "node --test \"test/security-*.test.js\" test/auth-token-verify.test.js test/authenticate.test.js test/auth-refresh.test.js test/auth-refresh-tokens.test.js test/auth-refresh.integration.test.js test/trusted-origin.test.js test/cors.test.js",
+    "test:auth": "node --test \"test/auth-*.test.js\" \"test/users*.test.js\" test/admin-users-api.integration.test.js"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@asteasolutions/zod-to-openapi": "^8.4.3",
+    "@cinema/shared": "^1.0.0",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^5.3.0",
+    "helmet": "^8.3.1",
+    "jose": "^6.3.1",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1",
+    "swagger-ui-express": "^5.0.1",
+    "pino": "^9.7.0",
+    "pino-http": "^10.5.0",
+    "zod": "^4.6.7"
+  }
 }

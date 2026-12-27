@@ -1,12 +1,25 @@
 {
   "name": "@cinema/shared",
   "version": "1.0.0",
-  "description": "",
+  "description": "Shared schemas, constants, and server-to-server security utilities",
   "main": "src/index.js",
-  "scripts": {},
+  "exports": {
+    ".": "./src/index.js",
+    "./pricing": "./src/pricing/index.js",
+    "./security": "./src/security/index.js"
+  },
+  "scripts": {
+    "test": "vitest run"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "module",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "jose": "^6.0.11"
+  },
+  "devDependencies": {
+    "vitest": "^4.1.12"
+  }
 }

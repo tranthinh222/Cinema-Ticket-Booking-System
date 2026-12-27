@@ -1,0 +1,15 @@
+const messages = {
+  INVALID_CREDENTIALS: "Email hoặc mật khẩu chưa đúng.",
+  EMAIL_NOT_VERIFIED: "Email chưa được xác thực. Vui lòng mở liên kết trong email đã nhận.",
+  ACCOUNT_DISABLED: "Tài khoản đã bị khóa. Vui lòng liên hệ rạp để được hỗ trợ.",
+  ACCOUNT_LOCKED: "Tài khoản tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.",
+  EMAIL_TAKEN: "Email này đã được đăng ký.",
+  INVALID_CURRENT_PASSWORD: "Mật khẩu hiện tại chưa đúng.",
+  VALIDATION_ERROR: "Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.",
+};
+
+/** Vietnamese message for an auth API failure; never shows raw server text. */
+export function authErrorMessage(error) {
+  if (error?.status === 429) return "Bạn thao tác quá nhanh. Vui lòng thử lại sau ít phút.";
+  return messages[error?.data?.code] ?? "Không thể kết nối. Vui lòng thử lại.";
+}

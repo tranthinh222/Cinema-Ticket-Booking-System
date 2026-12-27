@@ -1,0 +1,153 @@
+# Local development stack: PostgreSQL (3 databases), Mailpit and the 3 backend services.
+#   cp .env.example .env
+#   docker compose up -d --build
+# Variables come from the root .env file (see .env.example).
+
+name: cinema
+
+x-node-service: &node-service
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+  healthcheck:
+    test: ["CMD-SHELL", "node -e \"fetch('http://localhost:' + process.env.PORT + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+    interval: 10s
+    timeout: 5s
+    retries: 5
+    start_period: 15s
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: postgres
+      POSTGRES_MULTIPLE_DATABASES: cinema_api cinema_payment cinema_notification
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d cinema_notification"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:v1.27
+    restart: unless-stopped
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *node-service
+    # The api service mounts its health route under /api, unlike payment and notification.
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:' + process.env.PORT + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    build:
+      context: .
+      dockerfile: docker/node-service.Dockerfile
+      args:
+        SERVICE_DIR: services/api
+        WORKSPACE: "@cinema/api"
+    # Create the cinema_api tables and load the demo data before starting the server.
+    # Every seed skips rows that already exist, so restarting the container is safe.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/api && npm run seed:run --workspace=@cinema/api && npm start --workspace=@cinema/api"]
+    environment:
+      PORT: 3000
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: cinema_api
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
+      # Extra browser origins for CORS and the /auth/refresh Origin check (comma-separated).
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      RATE_LIMIT_AUTH_MAX: ${RATE_LIMIT_AUTH_MAX:-}
+      RATE_LIMIT_GLOBAL_MAX: ${RATE_LIMIT_GLOBAL_MAX:-}
+      PAYMENT_SERVICE_URL: http://payment:3001
+      PAYMENT_INTERNAL_API_KEY: ${PAYMENT_INTERNAL_API_KEY:-dev-payment-key}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
+      NOTIFICATION_SERVICE_URL: http://notification:3002
+      NOTIFICATION_API_KEY: ${NOTIFICATION_API_KEY}
+      SERVICE_TOKEN_PRIVATE_KEY: ${SERVICE_TOKEN_PRIVATE_KEY:-}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      BOOKING_EXPIRY_INTERVAL_MS: ${BOOKING_EXPIRY_INTERVAL_MS:-30000}
+      BOOKING_EXPIRY_BATCH_SIZE: ${BOOKING_EXPIRY_BATCH_SIZE:-50}
+    ports:
+      - "${API_PORT:-3000}:3000"
+
+  payment:
+    <<: *node-service
+    build:
+      context: .
+      dockerfile: docker/node-service.Dockerfile
+      args:
+        SERVICE_DIR: services/payment
+        WORKSPACE: "@cinema/payment"
+    # Apply pending migrations and idempotent demo seeds for cinema_payment before starting the server.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/payment && npm run seed:run --workspace=@cinema/payment && npm start --workspace=@cinema/payment"]
+    environment:
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: cinema_payment
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      API_WEBHOOK_URL: http://api:3000/api/webhooks/payment
+      PUBLIC_PAYMENT_URL: ${PUBLIC_PAYMENT_URL:-http://localhost:3001}
+      ALLOWED_RETURN_ORIGINS: ${ALLOWED_RETURN_ORIGINS:-http://localhost:5173,http://127.0.0.1:4174}
+      INTERNAL_API_KEY_HASH: ${INTERNAL_API_KEY_HASH}
+      WEBHOOK_HMAC_SECRET: ${WEBHOOK_HMAC_SECRET}
+      PAYMENT_EXPIRY_MINUTES: ${PAYMENT_EXPIRY_MINUTES:-10}
+      PAYMENT_EXPIRY_INTERVAL_MS: ${PAYMENT_EXPIRY_INTERVAL_MS:-30000}
+      PAYMENT_EXPIRY_BATCH_SIZE: ${PAYMENT_EXPIRY_BATCH_SIZE:-50}
+    ports:
+      - "${PAYMENT_PORT:-3001}:3001"
+
+  notification:
+    <<: *node-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    build:
+      context: .
+      dockerfile: docker/node-service.Dockerfile
+      args:
+        SERVICE_DIR: services/notification
+        WORKSPACE: "@cinema/notification"
+    # Apply pending migrations of cinema_notification before starting the server.
+    command: ["sh", "-c", "npm run migrate:latest --workspace=@cinema/notification && npm start --workspace=@cinema/notification"]
+    environment:
+      PORT: 3002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: cinema_notification
+      DB_USER: ${POSTGRES_USER:-postgres}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      MAIL_FROM: ${MAIL_FROM:-"StarReel <no-reply@cinema.local>"}
+      NOTIFICATION_API_KEY: ${NOTIFICATION_API_KEY}
+      SERVICE_TOKEN_PUBLIC_KEYS: ${SERVICE_TOKEN_PUBLIC_KEYS:-}
+    ports:
+      - "${NOTIFICATION_PORT:-3002}:3002"
+
+volumes:
+  postgres-data:
