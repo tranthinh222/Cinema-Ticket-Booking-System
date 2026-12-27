@@ -1,3 +1,4 @@
+import { selectChoice } from "../select-choice";
 import { randomBytes, randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import knex from "knex";
@@ -63,9 +64,9 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
 
       const submit = page.getByRole("button", { name: "Thêm suất chiếu", exact: true });
       const form = page.locator("form").filter({ has: submit });
-      await form.getByLabel("Phim").selectOption(String(movie.id));
-      await form.getByLabel("Phòng chiếu").selectOption(String(room.id));
-      await form.getByLabel("Định dạng").selectOption("2D");
+      await selectChoice(form.getByLabel("Phim"), String(movie.id));
+      await selectChoice(form.getByLabel("Phòng chiếu"), String(room.id));
+      await selectChoice(form.getByLabel("Định dạng"), "2D");
 
       // Pick a slot far in the future to avoid colliding with seeded showtimes.
       const startsAt = new Date((Math.floor(Date.now() / 60_000) + 120 * 24 * 60) * 60_000);
@@ -74,7 +75,7 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
         return new Date(ts - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       }, startsAt.getTime());
             await form.getByLabel("Giờ bắt đầu").fill(localStart);
-      await page.getByLabel("Lọc trạng thái").selectOption("scheduled");
+      await selectChoice(page.getByLabel("Lọc trạng thái"), "scheduled");
       await submit.click();
       await expect(page.getByText("Đã tạo suất chiếu mới")).toBeVisible();
 
@@ -97,7 +98,7 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
       await page.context().clearCookies();
       await page.goto(`/showtimes?cinema_id=${cinema.id}&movie_id=${movie.id}&format=2D`);
       await expect(page.getByRole("heading", { name: "Lịch chiếu", exact: true })).toBeVisible();
-      await expect(page.getByLabel("Định dạng")).toHaveValue("2D");
+      await expect(page.getByLabel("Định dạng")).toContainText("2D");
 
       const link = page.locator(`a[href="/showtimes/${scheduledId}/seats"]`);
       await expect(link).toBeVisible();
@@ -165,7 +166,8 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
 
       await adminNav.getByRole("link", { name: "Danh sách khán giả", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Danh sách khán giả", exact: true })).toBeVisible();
-      await page.getByLabel("Suất chiếu").selectOption(String(scheduledId));
+      await page.getByRole("combobox", { name: "Suất chiếu" }).click();
+      await page.getByRole("option").filter({ hasText: `(#${scheduledId})` }).click();
       const attendeeRow = page.getByRole("row").filter({ hasText: bookingCode });
       await expect(attendeeRow).toBeVisible();
       await expect(attendeeRow.getByText("Đã soát", { exact: true })).toBeVisible();

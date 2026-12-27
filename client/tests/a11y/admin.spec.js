@@ -1,3 +1,4 @@
+import { selectChoice } from "../select-choice";
 import { openAdmin } from "./admin-login";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -95,6 +96,40 @@ test("opens admin routes directly and keeps the admin shell for unknown pages", 
 	await expect(page.getByRole("navigation", { name: "Điều hướng chính" })).toBeVisible();
 });
 
+test("room updates use concise toasts and keep consecutive messages in a short stack", async ({ page }) => {
+	const cinema = { id: 21, name: "Rạp Bình Minh", city: "Hà Nội", address: "16 Lê Duẩn", is_active: true };
+	const room = { id: 42, name: "Phòng 1", screen_type: "standard", supports_3d: false, total_rows: 2, total_columns: 5, is_active: true };
+	await page.setViewportSize({ width: 360, height: 800 });
+	await page.route("**/api/cinemas**", (route) => {
+		const path = new URL(route.request().url()).pathname;
+		if (path === "/api/cinemas") return route.fulfill({ json: { data: [cinema], pagination: { totalPages: 1 } } });
+		if (path === "/api/cinemas/21/rooms" && route.request().method() === "GET") {
+			return route.fulfill({ json: { data: [room], pagination: { totalPages: 1 } } });
+		}
+		if (path === "/api/cinemas/21/rooms/42" && route.request().method() === "PATCH") {
+			Object.assign(room, route.request().postDataJSON());
+			return route.fulfill({ json: room });
+		}
+		return route.fulfill({ status: 404 });
+	});
+	await openAdmin(page, "/admin/rooms");
+	for (const [before, after] of [["Phòng 1", "Phòng 2"], ["Phòng 2", "Phòng 3"]]) {
+		await page.getByRole("button", { name: `Sửa ${before}` }).click();
+		await page.getByRole("textbox", { name: "Tên phòng" }).fill(after);
+		await page.getByRole("button", { name: "Lưu", exact: true }).click();
+		await expect(page.getByRole("status").filter({ hasText: `Đã cập nhật “${after}”.` })).toBeVisible();
+		await expect(page.getByRole("button", { name: `Sửa ${after}` })).toBeVisible();
+	}
+	const visibleToasts = page.locator('[data-sonner-toast][data-visible="true"]');
+	await expect(visibleToasts).toHaveCount(2);
+	await expect(visibleToasts.nth(0)).toContainText("Đã cập nhật “Phòng 3”.");
+	await expect(visibleToasts.nth(1)).toContainText("Đã cập nhật “Phòng 2”.");
+	const newerBox = await visibleToasts.nth(0).boundingBox();
+	const olderBox = await visibleToasts.nth(1).boundingBox();
+	expect(newerBox.y).toBeLessThan(olderBox.y);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("loads cinema, room and paginated seats and edits a draft without sending writes", async ({ page }) => {
 	await page.setViewportSize({ width: 360, height: 800 });
 	const requests = [];
@@ -121,8 +156,10 @@ test("loads cinema, room and paginated seats and edits a draft without sending w
 	});
 
 	await openAdmin(page, "/admin/cinemas");
+	await checkAccessibilityAndReflow(page);
 	await page.getByRole("link", { name: "Xem phòng chiếu – Rạp Bình Minh" }).click();
 	await expect(page).toHaveURL(/\/admin\/rooms\?cinemaId=21$/);
+	await checkAccessibilityAndReflow(page);
 	await page.getByRole("link", { name: "Xem sơ đồ ghế – Phòng IMAX" }).click();
 	await expect(page).toHaveURL(/\/admin\/seat-maps\?cinemaId=21&roomId=42$/);
 	await expect(page.getByRole("button", { name: "A1 · Ghế thường" })).toBeVisible();
@@ -140,7 +177,7 @@ test("loads cinema, room and paginated seats and edits a draft without sending w
 	await expect(page.getByRole("button", { name: "A2 · Ghế VIP · Ngừng sử dụng" })).toBeFocused();
 
 	await page.getByRole("button", { name: "Thêm ghế tại B3" }).click();
-	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("couple");
+	await selectChoice(page.getByRole("combobox", { name: "Loại ghế" }), "couple");
 	const apply = page.getByRole("button", { name: "Áp dụng vào bản nháp" });
 	await apply.click();
 	await expect(page.getByRole("alert")).toContainText("chồng lên ghế khác");
@@ -156,10 +193,10 @@ test("loads cinema, room and paginated seats and edits a draft without sending w
 
 	await page.getByRole("button", { name: "A1 · Ghế thường" }).click();
 	await expect(page.getByRole("button", { name: "Xóa ghế" })).toBeEnabled();
-	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("vip");
+	await selectChoice(page.getByRole("combobox", { name: "Loại ghế" }), "vip");
 	await apply.click();
 	await expect(page.getByRole("button", { name: "A1 · Ghế VIP · Bản nháp" })).toBeVisible();
-	await page.getByRole("combobox", { name: "Phòng chiếu" }).selectOption("43");
+	await selectChoice(page.getByRole("combobox", { name: "Phòng chiếu" }), "43");
 	await page.getByRole("button", { name: "Tiếp tục chỉnh" }).click();
 	await expect(page.getByRole("button", { name: "A1 · Ghế VIP · Bản nháp" })).toBeVisible();
 	await page.goBack();
@@ -169,8 +206,8 @@ test("loads cinema, room and paginated seats and edits a draft without sending w
 	await page.getByRole("button", { name: "Hủy bản nháp" }).click();
 	await expect(page.getByRole("button", { name: "A1 · Ghế thường" })).toBeVisible();
 	await first.click();
-	await page.getByRole("combobox", { name: "Loại ghế" }).selectOption("vip");
-	await page.getByRole("combobox", { name: "Phòng chiếu" }).selectOption("43");
+	await selectChoice(page.getByRole("combobox", { name: "Loại ghế" }), "vip");
+	await selectChoice(page.getByRole("combobox", { name: "Phòng chiếu" }), "43");
 	await page.getByRole("button", { name: "Bỏ bản nháp và rời đi" }).click();
 	await expect(page).toHaveURL(/roomId=43$/);
 	await expect(page.getByText("0 ghế · 0 thay đổi nháp")).toBeVisible();

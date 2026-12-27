@@ -1,3 +1,4 @@
+import { selectChoice } from "../select-choice";
 import { openAdmin } from "./admin-login";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
@@ -20,11 +21,13 @@ test("price filters use API dimensions and reset the current page", async ({ pag
 	await openAdmin(page, "/admin/ticket-prices");
 	await expect(page.getByText(/65\.000\s*₫/)).toBeVisible();
 	await expect(page.getByRole("button", { name: "Thêm mức giá" })).toBeEnabled();
-	await page.getByRole("button", { name: "Sau", exact: true }).click();
+	const pager = page.getByRole("navigation", { name: "Phân trang bảng giá vé" });
+	await expect(pager.getByRole("button", { name: "Trang trước" })).toBeDisabled();
+	await pager.getByRole("button", { name: "Trang sau" }).click();
 	await expect(page.getByText("Trang 2 / 2")).toBeVisible();
-	await page.getByLabel("Phạm vi").selectOption("7");
+	await selectChoice(page.getByLabel("Phạm vi"), "7");
 	await expect(page.getByRole("rowheader", { name: "Rạp Sao Mai" })).toBeVisible();
-	await page.getByLabel("Loại ghế").selectOption("vip");
+	await selectChoice(page.getByLabel("Loại ghế"), "vip");
 	await expect.poll(() => queries.at(-1)).toMatchObject({ page: "1", cinema_id: "7", seat_type: "vip" });
 	await expect(page.getByRole("button", { name: /^Xóa mức giá/ })).toBeEnabled();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -57,6 +60,6 @@ test("combos show loading, retry, status, admin actions and filtered empty state
 	for (const name of ["Thêm combo", "Sửa Combo đôi", "Xóa Combo đôi"]) {
 		await expect(page.getByRole("button", { name, exact: true })).toBeEnabled();
 	}
-	await page.getByLabel("Trạng thái").selectOption("false");
+	await selectChoice(page.getByLabel("Trạng thái"), "false");
 	await expect(page.getByText("Chưa có combo phù hợp")).toBeVisible();
 });

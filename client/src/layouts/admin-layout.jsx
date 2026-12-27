@@ -10,6 +10,7 @@ import {
 import { AdminBreadcrumb } from "@/components/admin/admin-breadcrumb";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminSidebar } from "@/components/admin/admin-sidebar";
+import { AdminToaster } from "@/components/ui/admin-toaster";
 
 function AdminLayout() {
 	const { signOut } = useAuth();
@@ -75,6 +76,7 @@ function AdminLayout() {
 				</main>
 			</div>
 			<ScrollRestoration />
+			<AdminToaster />
 		</div>
 	);
 }

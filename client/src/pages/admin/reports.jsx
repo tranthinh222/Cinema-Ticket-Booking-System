@@ -6,6 +6,7 @@ import { chartRows, dayCount, displayDay, parseDisplayDay, presetDates, shiftDay
 import { useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { SelectField } from "@/components/ui/select-field";
 
 const fieldClass = "min-h-11 w-full rounded-lg border border-input bg-card px-3 text-sm";
 const number = new Intl.NumberFormat("vi-VN");
@@ -50,6 +51,7 @@ export function Component() {
   const [filters, setFilters] = useState(() => ({ ...presetDates("month30"), movieId: "", cinemaId: "" }));
   const [draft, setDraft] = useState(() => draftOf(filters));
   const [filterError, setFilterError] = useState("");
+  const [selectedPreset, setSelectedPreset] = useState("month30");
   const [groupBy, setGroupBy] = useState("day");
   const [activeTab, setActiveTab] = useState("byDay");
   const base = useQuery({ queryKey: ["sales-report", session?.token, filters.from, filters.to, "", ""],
@@ -66,6 +68,7 @@ export function Component() {
     const next = { ...filters, ...presetDates(preset), movieId: draft.movieId, cinemaId: draft.cinemaId };
     setDraft(draftOf(next));
     setFilters(next);
+    setSelectedPreset(preset);
     setFilterError("");
   }
 
@@ -86,14 +89,14 @@ export function Component() {
     <header className="flex flex-wrap items-end justify-between gap-3"><div><h1 className="text-3xl font-bold tracking-tight">Báo cáo</h1><p className="mt-1 text-sm text-muted-foreground">Doanh thu theo ngày chiếu từ các giao dịch thanh toán thành công.</p></div>
       <Button type="button" variant="outline" disabled={!data} onClick={() => downloadCsv(data, filters)}>Xuất CSV</Button></header>
     <form onSubmit={applyFilters} noValidate className="space-y-4 rounded-xl border bg-card p-4">
-      <div role="group" aria-label="Chọn nhanh khoảng thời gian" className="flex flex-wrap gap-2">{presets.map(([key, label]) => <Button key={key} type="button" size="sm" variant="outline" onClick={() => applyPreset(key)}>{label}</Button>)}</div>
+      <div role="group" aria-label="Chọn nhanh khoảng thời gian" className="flex flex-wrap gap-2">{presets.map(([key, label]) => <Button key={key} type="button" size="sm" variant={selectedPreset === key ? "default" : "outline"} aria-pressed={selectedPreset === key} onClick={() => applyPreset(key)}>{label}</Button>)}</div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1fr_auto_auto] xl:items-end">
-        <DatePickerField id="report-from" label="Từ ngày" value={draft.from} invalid={Boolean(filterError)} onChange={(from) => setDraft((current) => ({ ...current, from }))} />
-        <DatePickerField id="report-to" label="Đến ngày" value={draft.to} invalid={Boolean(filterError)} onChange={(to) => setDraft((current) => ({ ...current, to }))} />
-        <label className="flex flex-col gap-1 text-sm font-medium">Phim<select className={fieldClass} value={draft.movieId} onChange={(event) => setDraft({ ...draft, movieId: event.target.value })}><option value="">Tất cả phim</option>{base.data?.byMovie.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <label className="flex flex-col gap-1 text-sm font-medium">Rạp<select className={fieldClass} value={draft.cinemaId} onChange={(event) => setDraft({ ...draft, cinemaId: event.target.value })}><option value="">Tất cả rạp</option>{base.data?.byCinema.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <DatePickerField id="report-from" label="Từ ngày" value={draft.from} invalid={Boolean(filterError)} onChange={(from) => { setDraft((current) => ({ ...current, from })); setSelectedPreset(null); }} />
+        <DatePickerField id="report-to" label="Đến ngày" value={draft.to} invalid={Boolean(filterError)} onChange={(to) => { setDraft((current) => ({ ...current, to })); setSelectedPreset(null); }} />
+        <label className="flex flex-col gap-1 text-sm font-medium">Phim<SelectField className={fieldClass} value={draft.movieId} onChange={(event) => setDraft({ ...draft, movieId: event.target.value })}><option value="">Tất cả phim</option>{base.data?.byMovie.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
+        <label className="flex flex-col gap-1 text-sm font-medium">Rạp<SelectField className={fieldClass} value={draft.cinemaId} onChange={(event) => setDraft({ ...draft, cinemaId: event.target.value })}><option value="">Tất cả rạp</option>{base.data?.byCinema.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectField></label>
         <Button type="submit">Xem báo cáo</Button>
-        <Button type="button" variant="outline" onClick={() => { const reset = { ...presetDates("month30"), movieId: "", cinemaId: "" }; setDraft(draftOf(reset)); setFilters(reset); setFilterError(""); }}>Đặt lại</Button>
+        <Button type="button" variant="outline" onClick={() => { const reset = { ...presetDates("month30"), movieId: "", cinemaId: "" }; setDraft(draftOf(reset)); setFilters(reset); setFilterError(""); setSelectedPreset("month30"); }}>Đặt lại</Button>
       </div>
       {filterError && <p role="alert" className="text-sm text-destructive">{filterError}</p>}
     </form>
@@ -107,7 +110,7 @@ export function Component() {
           </div>
           <details className="text-sm text-muted-foreground"><summary className="w-fit cursor-pointer rounded-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring">Cách tính số liệu</summary><p className="mt-2">Doanh thu và vé bán tính từ giao dịch thanh toán thành công, theo ngày chiếu; vé bán vẫn gồm vé đã hủy sau thanh toán. Vé đang hiệu lực không gồm vé đã hủy. Lấp đầy = vé đang hiệu lực / tổng ghế của các suất chiếu trong kỳ. Kỳ trước có cùng số ngày và cùng bộ lọc phim/rạp.</p></details>
           {data.byDay.length ? <>
-            <label className="flex max-w-48 flex-col gap-1 text-sm font-medium">Gộp biểu đồ theo<select className={fieldClass} value={groupBy} onChange={(event) => setGroupBy(event.target.value)}><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></label>
+            <label className="flex max-w-48 flex-col gap-1 text-sm font-medium">Gộp biểu đồ theo<SelectField className={fieldClass} value={groupBy} onChange={(event) => setGroupBy(event.target.value)}><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></SelectField></label>
             <Suspense fallback={<Skeleton role="status" aria-label="Đang tải biểu đồ" className="h-72" />}>
               <SalesCharts dailyRows={chartRows(data.byDay, filters.from, filters.to, groupBy)} movieRows={data.byMovie} cinemaRows={data.byCinema} groupBy={groupBy} />
             </Suspense>

@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
 import { useBookingDetail } from "./booking-data";
 import { BookingError, BookingLoading } from "./booking-feedback";
+import { BookingStatusBadge } from "./booking-status-badge";
 
 const seatTypes = { standard: "Ghế thường", vip: "Ghế VIP", couple: "Ghế đôi" };
 
@@ -29,7 +30,7 @@ function BookingDetails({ booking, statusLabels }) {
     <div className="space-y-5">
       <BookingFields fields={[
         ["Mã đặt chỗ", booking.code],
-        ["Trạng thái đặt chỗ", statusLabels[booking.status] ?? "Chưa xác định"],
+        ["Trạng thái đặt chỗ", <BookingStatusBadge key="status" status={booking.status} label={statusLabels[booking.status]} />],
         ["Cụm rạp", booking.cinemaName],
         ["Phòng chiếu", showtime.roomName],
         ["Phim", showtime.movieTitle],

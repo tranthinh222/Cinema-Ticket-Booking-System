@@ -26,7 +26,7 @@ it("renders a fixture and applies pagination, search and filters", async () => {
   const list = vi.fn(async () => ({ rows: [row], totalPages: 2 }));
   setup({ list, cinemas: async () => [{ id: 1, name: row.cinemaName }] });
   await screen.findByText(row.code);
-  await screen.findByRole("option", { name: row.cinemaName });
+  await waitFor(() => expect(screen.getByLabelText("Cụm rạp").nextElementSibling.querySelector('option[value="1"]')).toBeTruthy());
   expect(screen.getByText(/125\.000\s*₫/)).toBeTruthy();
   expect(screen.getByText("15/12/2026, 19:30")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Trang trước" }).disabled).toBe(true);
@@ -35,8 +35,8 @@ it("renders a fixture and applies pagination, search and filters", async () => {
   expect(screen.getByRole("button", { name: "Trang sau" }).disabled).toBe(true);
 
   fireEvent.change(screen.getByLabelText("Mã đặt chỗ"), { target: { value: " BOOK " } });
-  fireEvent.change(screen.getByLabelText("Trạng thái"), { target: { value: "confirmed" } });
-  fireEvent.change(screen.getByLabelText("Cụm rạp"), { target: { value: "1" } });
+  fireEvent.change(screen.getByLabelText("Trạng thái").nextElementSibling, { target: { value: "confirmed" } });
+  fireEvent.change(screen.getByLabelText("Cụm rạp").nextElementSibling, { target: { value: "1" } });
   fireEvent.click(screen.getByRole("button", { name: "Áp dụng bộ lọc" }));
   await screen.findByText("Trang 1 / 2");
   expect(list).toHaveBeenLastCalledWith(
@@ -78,7 +78,7 @@ it("keeps the booking list usable when the cinema catalog fails and retries the 
   expect(screen.getByLabelText("Cụm rạp").disabled).toBe(true);
   expect(screen.getByRole("button", { name: "Áp dụng bộ lọc" }).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Tải lại danh mục rạp" }));
-  await screen.findByRole("option", { name: row.cinemaName });
+  await waitFor(() => expect(screen.getByLabelText("Cụm rạp").nextElementSibling.querySelector('option[value="1"]')).toBeTruthy());
   expect(screen.getByLabelText("Cụm rạp").disabled).toBe(false);
 });
 

@@ -1,11 +1,14 @@
 import { Fragment, useId, useState } from "react";
+import { Pencil, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Pager } from "@/components/ui/pager";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { useSession } from "@/lib/session";
 import { UserAccessForm } from "./user-access-form";
 import { roleLabels, userErrorMessage, userSource, useUserCinemas, useUsers } from "./users-data";
+import { SelectField } from "@/components/ui/select-field";
 
 const statusLabels = { active: "Đang hoạt động", disabled: "Đã khóa" };
 const initialQuery = { q: "", role: "", status: "", cinema: "", page: 1, pageSize: 20 };
@@ -33,24 +36,24 @@ function UserFilters({ cinemas, onSubmit }) {
         </label>
         <div className="grid min-w-36 flex-1 gap-1 text-sm font-medium">
           <label htmlFor={roleId}>Vai trò</label>
-          <select id={roleId} name="role" className={field}>
+          <SelectField id={roleId} name="role" className={field}>
             <option value="">Tất cả</option>
             {Object.entries(roleLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </SelectField>
         </div>
         <div className="grid min-w-36 flex-1 gap-1 text-sm font-medium">
           <label htmlFor={statusId}>Trạng thái</label>
-          <select id={statusId} name="status" className={field}>
+          <SelectField id={statusId} name="status" className={field}>
             <option value="">Tất cả</option>
             {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          </SelectField>
         </div>
         <div className="grid min-w-36 flex-1 gap-1 text-sm font-medium">
           <label htmlFor={cinemaId}>Cụm rạp</label>
-          <select id={cinemaId} name="cinema" className={field} disabled={!cinemas.data}>
+          <SelectField id={cinemaId} name="cinema" className={field} disabled={!cinemas.data}>
             <option value="">Tất cả</option>
             {cinemas.data?.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-          </select>
+          </SelectField>
         </div>
         <Button type="submit" className="w-full sm:w-auto">Áp dụng bộ lọc</Button>
         <Button type="reset" variant="outline" className="w-full sm:w-auto" onClick={() => onSubmit({})}>Xóa bộ lọc</Button>
@@ -97,9 +100,10 @@ function UserTable({ rows, viewer, source, cinemas }) {
                 <td className="px-4 py-3"><StatusBadge user={user} /></td>
                 <td className="whitespace-nowrap px-4 py-3">{formatVietnamDateTime(user.created_at)}</td>
                 <td className="px-4 py-3">
-                  <Button type="button" variant="outline" aria-expanded={editing === user.id}
+                  <Button type="button" variant="ghost" aria-expanded={editing === user.id}
                     aria-label={`Phân quyền cho ${user.full_name}`}
                     onClick={() => setEditing(current => (current === user.id ? null : user.id))}>
+                    {editing === user.id ? <X aria-hidden="true" /> : <Pencil aria-hidden="true" />}
                     {editing === user.id ? "Đóng" : "Sửa"}
                   </Button>
                 </td>
@@ -133,6 +137,8 @@ export function UserWorkspace({ viewer, source = userSource }) {
       <h1 className="text-3xl font-bold tracking-tight">Người dùng</h1>
       <p className="text-sm text-muted-foreground">Phân vai trò và gán nhân viên, quản lý rạp vào cụm rạp.</p>
       <UserFilters cinemas={cinemas} onSubmit={(filters) => setQuery({ ...initialQuery, ...filters })} />
+      <Pager label="Phân trang người dùng" page={query.page} totalPages={totalPages} total={users.data?.pagination.total}
+        pending={users.isFetching} error={users.isError} onChange={(next) => setQuery(current => ({ ...current, page: next }))} />
       {users.isPending ? (
         <div role="status" className="space-y-3">
           <span>Đang tải danh sách người dùng…</span>
@@ -150,15 +156,6 @@ export function UserWorkspace({ viewer, source = userSource }) {
           <EmptyTitle role="status">{filtered ? "Không có người dùng phù hợp" : "Chưa có người dùng"}</EmptyTitle>
           {filtered && <EmptyDescription>Hãy thay đổi từ khóa hoặc bộ lọc.</EmptyDescription>}
         </Empty>
-      )}
-      {totalPages > 1 && (
-        <nav aria-label="Phân trang người dùng" className="flex flex-wrap items-center justify-end gap-2">
-          <Button variant="outline" disabled={users.isFetching || query.page === 1}
-            onClick={() => setQuery(current => ({ ...current, page: current.page - 1 }))}>Trang trước</Button>
-          <span role="status" className="text-sm">Trang {query.page} / {totalPages}</span>
-          <Button variant="outline" disabled={users.isFetching || query.page >= totalPages}
-            onClick={() => setQuery(current => ({ ...current, page: current.page + 1 }))}>Trang sau</Button>
-        </nav>
       )}
     </section>
   );

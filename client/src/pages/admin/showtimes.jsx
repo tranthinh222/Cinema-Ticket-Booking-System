@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
 import { Empty, EmptyTitle } from "@/components/ui/empty";
 import { Pager } from "@/components/ui/pager";
+import { adminToast } from "@/components/ui/admin-toast";
 import { api } from "@/lib/api-client";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { sessionRequest, useSession } from "@/lib/session";
+import { SelectField } from "@/components/ui/select-field";
 
 const statusLabels = {
   scheduled: "Đã lên lịch",
@@ -53,7 +56,6 @@ export function Component() {
   const [statusFilter, setStatusFilter] = useState("");
   const [cinemaFilter, setCinemaFilter] = useState(user.role === "manager" ? String(user.cinema_id ?? "") : "");
   const [form, setForm] = useState({ movie_id: "", cinema_id: user.role === "manager" ? String(user.cinema_id ?? "") : "", room_id: "", format: "2D", starts_at: "" });
-  const [feedback, setFeedback] = useState({ type: "", message: "" });
   const [page, setPage] = useState(1);
   // A long catalogue is narrowed by name before picking from the list.
   const [movieSearch, setMovieSearch] = useState("");
@@ -103,30 +105,27 @@ export function Component() {
   const createMutation = useMutation({
     mutationFn: (payload) => sessionRequest("/showtimes", { method: "POST", body: payload }),
     onSuccess: () => {
-      setFeedback({ type: "success", message: "Đã tạo suất chiếu mới (trạng thái Đã lên lịch)." });
+      adminToast.success("Đã tạo suất chiếu mới ở trạng thái Đã lên lịch.");
       setForm((prev) => ({ ...prev, starts_at: "" }));
       void queryClient.invalidateQueries({ queryKey: ["admin", "showtimes"] });
     },
-    onError: (error) => setFeedback({ type: "error", message: errorMessage(error) }),
+    onError: (error) => adminToast.error(errorMessage(error)),
   });
 
   const statusMutation = useMutation({
     mutationFn: ({ id, status }) => sessionRequest(`/showtimes/${id}`, { method: "PATCH", body: { status } }),
     onSuccess: (updated) => {
-      setFeedback({
-        type: "success",
-        message: `Đã cập nhật suất #${updated.id} sang "${statusLabels[updated.status] ?? updated.status}".`,
-      });
+      adminToast.success(`Đã cập nhật suất #${updated.id} sang “${statusLabels[updated.status] ?? updated.status}”.`);
       void queryClient.invalidateQueries({ queryKey: ["admin", "showtimes"] });
     },
-    onError: (error) => setFeedback({ type: "error", message: errorMessage(error) }),
+    onError: (error) => adminToast.error(errorMessage(error)),
   });
 
   function handleSubmit(event) {
     event.preventDefault();
     const startsAtIso = toIsoFromLocal(form.starts_at);
     if (!form.movie_id || !form.room_id || !startsAtIso) {
-      setFeedback({ type: "error", message: "Vui lòng chọn đầy đủ phim, phòng chiếu và giờ bắt đầu." });
+      adminToast.error("Vui lòng chọn đầy đủ phim, phòng chiếu và giờ bắt đầu.");
       return;
     }
     createMutation.mutate({
@@ -148,19 +147,6 @@ export function Component() {
             : "Tạo lịch chiếu, mở bán và hủy suất cho toàn bộ cụm rạp."}
         </p>
       </div>
-
-      {feedback.message && (
-        <p
-          role={feedback.type === "error" ? "alert" : "status"}
-          className={`rounded-lg border p-3 text-sm ${
-            feedback.type === "error"
-              ? "border-destructive/40 bg-destructive/10 text-destructive"
-              : "border-emerald-500/40 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
-          }`}
-        >
-          {feedback.message}
-        </p>
-      )}
 
       <form onSubmit={handleSubmit} className="grid items-start gap-3 rounded-xl border bg-card p-4 md:grid-cols-6">
         <div className="grid gap-2 md:col-span-2">
@@ -210,7 +196,7 @@ export function Component() {
         {user.role === "admin" && (
           <label className="grid gap-1 text-sm font-medium">
             Cụm rạp
-            <select
+            <SelectField
               className={fieldClass}
               value={form.cinema_id}
               onChange={(event) => setForm((prev) => ({ ...prev, cinema_id: event.target.value, room_id: "" }))}
@@ -219,13 +205,13 @@ export function Component() {
               {cinemasQuery.data?.data?.map((cinema) => (
                 <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
               ))}
-            </select>
+            </SelectField>
           </label>
         )}
 
         <label className="grid gap-1 text-sm font-medium">
           Phòng chiếu
-          <select
+          <SelectField
             className={fieldClass}
             value={form.room_id}
             disabled={!form.cinema_id}
@@ -237,12 +223,12 @@ export function Component() {
                 {room.name} ({room.screen_type}{room.supports_3d ? ", 3D" : ""})
               </option>
             ))}
-          </select>
+          </SelectField>
         </label>
 
         <label className="grid gap-1 text-sm font-medium">
           Định dạng
-          <select
+          <SelectField
             className={fieldClass}
             value={form.format}
             onChange={(event) => setForm((prev) => ({ ...prev, format: event.target.value }))}
@@ -250,7 +236,7 @@ export function Component() {
             <option value="2D">2D</option>
             <option value="3D">3D</option>
             <option value="IMAX">IMAX</option>
-          </select>
+          </SelectField>
         </label>
 
         <label className="grid gap-1 text-sm font-medium">
@@ -265,6 +251,7 @@ export function Component() {
 
         <div className="flex items-end md:col-span-6">
           <Button type="submit" disabled={createMutation.isPending}>
+            <Plus aria-hidden="true" data-icon="inline-start" />
             {createMutation.isPending ? "Đang tạo..." : "Thêm suất chiếu"}
           </Button>
         </div>
@@ -273,7 +260,7 @@ export function Component() {
       <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-44 gap-1 text-sm font-medium">
           Lọc trạng thái
-          <select
+          <SelectField
             className={fieldClass}
             value={statusFilter}
             onChange={(event) => { setStatusFilter(event.target.value); setPage(1); }}
@@ -282,12 +269,12 @@ export function Component() {
             {Object.entries(statusLabels).map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
-          </select>
+          </SelectField>
         </label>
         {user.role === "admin" && (
           <label className="grid min-w-48 gap-1 text-sm font-medium">
             Lọc cụm rạp
-            <select
+            <SelectField
               className={fieldClass}
               value={cinemaFilter}
               onChange={(event) => { setCinemaFilter(event.target.value); setPage(1); }}
@@ -296,7 +283,7 @@ export function Component() {
               {cinemasQuery.data?.data?.map((cinema) => (
                 <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
               ))}
-            </select>
+            </SelectField>
           </label>
         )}
         <div className="ml-auto">

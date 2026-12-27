@@ -74,6 +74,19 @@ test("admin manages genres through the API with confirmation and responsive acce
   await expect(list).toContainText("Gia đình");
   await expect(list.getByRole("row", { name: /Gia đình gia-dinh/ })).toHaveClass(/bg-primary/);
   await expect(page.getByRole("status").filter({ hasText: "Đã thêm thể loại" })).toBeVisible();
+  const createdToast = page.locator('[data-slot="admin-toast"]').filter({ hasText: "Đã thêm thể loại" });
+  await expect(createdToast).toBeVisible();
+  await expect(createdToast.getByText("Thành công")).toHaveCount(0);
+  const toastBox = await createdToast.boundingBox();
+  expect(Math.abs(toastBox.x + toastBox.width / 2 - 180)).toBeLessThan(3);
+  expect(toastBox.y).toBeGreaterThanOrEqual(64);
+  const progress = createdToast.locator('[data-slot="toast-progress"]');
+  const initialWidth = (await progress.boundingBox()).width;
+  await expect.poll(async () => (await progress.boundingBox())?.width ?? 0).toBeLessThan(initialWidth);
+  await createdToast.getByRole("button", { name: "Đóng thông báo" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(createdToast).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await page.getByRole("button", { name: "Tên thể loại ↑" }).click();
   await expect(list.getByRole("row").nth(1)).toContainText("Hoạt hình");
@@ -87,6 +100,13 @@ test("admin manages genres through the API with confirmation and responsive acce
   await expect(page.getByRole("textbox", { name: "Mã thể loại (slug)" })).toHaveValue("gia-dinh");
   await page.getByRole("button", { name: "Lưu thay đổi" }).click();
   await expect(list).toContainText("Gia đình mới");
+  const updatedToast = page.locator('[data-slot="admin-toast"]').filter({ hasText: "Đã cập nhật thể loại" });
+  await expect(updatedToast).toBeVisible();
+  await expect.poll(async () => {
+    const box = await updatedToast.boundingBox();
+    return Math.abs(box.x + box.width / 2 - 640);
+  }).toBeLessThan(3);
+  await expect(updatedToast).toBeHidden({ timeout: 7000 });
 
   await page.getByRole("button", { name: "Xóa thể loại Hành động" }).click();
   await expect(page.getByRole("dialog", { name: "Xóa thể loại “Hành động”?" })).toContainText("Đang dùng cho 12 phim");
@@ -121,4 +141,29 @@ test("admin manages genres through the API with confirmation and responsive acce
     const audit = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(audit.violations).toEqual([]);
   }
+});
+
+test("genre pagination stays above the table and works on mobile", async ({ page }) => {
+  const rows = Array.from({ length: 11 }, (_, index) => ({
+    id: index + 1, name: `Thể loại ${String(index + 1).padStart(2, "0")}`, slug: `the-loai-${index + 1}`, movie_count: 0,
+  }));
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.route("**/api/genres?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    const current = Number(params.get("page") ?? 1);
+    const limit = Number(params.get("limit") ?? 10);
+    return route.fulfill({ json: {
+      data: rows.slice((current - 1) * limit, current * limit),
+      pagination: { page: current, limit, total: rows.length, totalPages: Math.ceil(rows.length / limit) },
+    } });
+  });
+  await openAdmin(page, "/admin/genres");
+  const pager = page.getByRole("navigation", { name: "Phân trang thể loại" });
+  const table = page.getByRole("table", { name: "Danh sách thể loại" });
+  await expect(pager.getByRole("button", { name: "Trang trước" })).toBeDisabled();
+  await pager.getByRole("button", { name: "Trang sau" }).press("Enter");
+  await expect(table).toContainText("Thể loại 11");
+  await expect(pager).toContainText("Trang 2 / 2 · 11 mục");
+  expect(await pager.evaluate((element, tableElement) => Boolean(element.compareDocumentPosition(tableElement) & Node.DOCUMENT_POSITION_FOLLOWING), await table.elementHandle())).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

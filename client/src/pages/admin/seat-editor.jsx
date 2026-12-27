@@ -3,8 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBlocker } from "react-router";
 import { ArrowLeft, ArrowRight, Plus, RotateCcw, Save, WandSparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { adminToast } from "@/components/ui/admin-toast";
 import { cn } from "@/lib/utils";
 import { generateSeats, rowLabel } from "./seat-layout";
+import { SelectField } from "@/components/ui/select-field";
 
 const seatTypes = {
 	standard: { label: "Ghế thường", span: 1, style: "border-slate-300 bg-slate-100 text-slate-900" },
@@ -248,9 +250,9 @@ function DraftForm({ seat, apply, discard, remove, onDirty, returnToGrid }) {
 				</label>
 			</div>
 			<label className="block space-y-1 text-sm font-medium">Loại ghế
-				<select name="type" value={type} onChange={(event) => setType(event.target.value)} className={control}>
+				<SelectField name="type" value={type} onChange={(event) => setType(event.target.value)} className={control}>
 					{Object.entries(seatTypes).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
-				</select>
+				</SelectField>
 			</label>
 			<p className="text-xs text-muted-foreground">{type === "couple" ? "Ghế đôi chiếm hai cột liền nhau." : "Ghế chiếm một cột."}</p>
 			<label className="flex min-h-10 items-center gap-2 text-sm">
@@ -354,9 +356,9 @@ export function SeatEditor({ room, seats, path, reload }) {
 				setFormDirty(false);
 			}
 			await reload();
-			setMessage(deleting ? "Đã xóa ghế." : "Đã lưu sơ đồ.");
+			adminToast.success(deleting ? `Đã xóa ghế ${seatCode(edited)}.` : "Đã lưu sơ đồ ghế.");
 		} catch (error) {
-			setMessage(({403:"Bạn không có quyền.",409:"Ghế bị chồng lấn hoặc đang được sử dụng.",422:"Vị trí ghế vượt giới hạn phòng."})[error.status] ?? "Không thể cập nhật ghế. Vui lòng thử lại.");
+			adminToast.error(({403:"Bạn không có quyền.",409:"Ghế bị chồng lấn hoặc đang được sử dụng.",422:"Vị trí ghế vượt giới hạn phòng."})[error.status] ?? "Không thể cập nhật ghế. Vui lòng thử lại.");
 		} finally { setBusy(false); }
 	}
 	function choose(next) {
