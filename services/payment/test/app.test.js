@@ -140,3 +140,22 @@ describe('loadEnv', () => {
     );
   });
 });
+
+describe('payment request logging', () => {
+  it('redacts the internal API key and authorization headers', async () => {
+    const lines = [];
+    const logStream = { write: (line) => { lines.push(line); } };
+    const server = await startServer(createApp({ logLevel: 'info', logStream }));
+    try {
+      await server.request('/health', {
+        headers: { 'x-api-key': 'leak-me-api-key', authorization: 'Bearer leak-me-token' },
+      });
+    } finally {
+      await server.close();
+    }
+    const output = lines.join('');
+    expect(output).toContain('[REDACTED]');
+    expect(output).not.toContain('leak-me-api-key');
+    expect(output).not.toContain('leak-me-token');
+  });
+});
