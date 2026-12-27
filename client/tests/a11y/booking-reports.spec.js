@@ -4,7 +4,11 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFile } from "node:fs/promises";
 import { openAdmin } from "./admin-login";
 
-const booking = { code: "GUEST123", status: "confirmed", movieTitle: "Phim thử nghiệm", cinemaName: "Rạp Sao Mai", roomName: "Phòng 1", startsAt: new Date(Date.now() + 48 * 3_600_000).toISOString(), seats: [{ label: "A1", type: "standard" }], totalAmount: 120000, cancellation: { eligible: true } };
+const startsAt = new Date(Date.now() + 48 * 3_600_000).toISOString();
+const booking = { code: "GUEST123", status: "confirmed", movieTitle: "Phim thử nghiệm", cinemaName: "Rạp Sao Mai", roomName: "Phòng 1", startsAt, seats: [{ label: "A1", type: "standard" }], totalAmount: 120000,
+  cancellation: { eligible: true, refundAmount: 120000, refundPercent: 100,
+    fullRefundDeadline: new Date(new Date(startsAt).getTime() - 24 * 3_600_000).toISOString(),
+    deadline: new Date(new Date(startsAt).getTime() - 3 * 3_600_000).toISOString() } };
 
 test("guest booking lookup and cancellation are keyboard accessible", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
@@ -12,7 +16,7 @@ test("guest booking lookup and cancellation are keyboard accessible", async ({ p
   await page.route("**/api/guest-bookings/GUEST123", route => route.fulfill({ json: booking }));
   await page.route("**/api/guest-bookings/GUEST123/cancel", route => {
     sentPhone = route.request().postDataJSON().phone;
-    return route.fulfill({ json: { ...booking, status: "cancelled", cancellation: { eligible: false } } });
+    return route.fulfill({ json: { ...booking, status: "cancelled", refundAmount: 120000, refundPercent: 100, cancellation: { ...booking.cancellation, eligible: false } } });
   });
   await page.goto("/guest-bookings");
   await page.getByRole("textbox", { name: "Mã đặt vé" }).fill("GUEST123");
@@ -35,7 +39,46 @@ test("guest booking lookup and cancellation are keyboard accessible", async ({ p
   await expect(page.getByRole("button", { name: "Giữ vé" })).toBeFocused();
   await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
   expect(sentPhone).toBe("0900000001");
-  await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Đã hủy · Đã hoàn" })).toBeVisible();
+});
+
+test("signed-in customer cancels an owned booking directly from lookup", async ({ page }) => {
+  const owned = { ...booking, code: "ACCOUNT1", accountBooking: true };
+  await page.route("**/api/auth/login", (route) => route.fulfill({ json: {
+    access_token: "fixture-session", expires_in: 900,
+    user: { id: 1, role: "customer", email: "test@example.invalid", full_name: "Khách hàng thử nghiệm" },
+  } }));
+  await page.route("**/api/guest-bookings/ACCOUNT1", (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer fixture-session");
+    return route.fulfill({ json: owned });
+  });
+  let cancelled = false;
+  await page.route("**/api/bookings/mine/ACCOUNT1/cancel", (route) => {
+    expect(route.request().headers().authorization).toBe("Bearer fixture-session");
+    cancelled = true;
+    return route.fulfill({ json: { ...owned, status: "cancelled", refundAmount: 120000, refundPercent: 100,
+      cancellation: { ...owned.cancellation, eligible: false } } });
+  });
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.goto("/login");
+  await page.getByLabel("Email").fill("test@example.invalid");
+  await page.getByLabel("Mật khẩu").fill("fixture-input");
+  await page.getByRole("button", { name: "Đăng nhập" }).click();
+  await page.getByRole("link", { name: "Tra cứu vé" }).click();
+  await page.getByRole("textbox", { name: "Mã đặt vé" }).fill("ACCOUNT1");
+  await page.getByRole("button", { name: "Tra cứu", exact: true }).click();
+  await expect(page.getByRole("heading", { name: owned.movieTitle })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Số điện thoại đã đặt vé" })).toHaveCount(0);
+  const cancelButton = page.getByRole("button", { name: "Hủy vé" });
+  await cancelButton.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Xác nhận hủy cả đơn vé?" })).toBeVisible();
+  await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Đã hủy · Đã hoàn" })).toBeVisible();
+  expect(cancelled).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations).toEqual([]);
 });
 
 test("invalid guest code clears a previous lookup error without calling the API", async ({ page }) => {

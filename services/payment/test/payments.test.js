@@ -49,6 +49,16 @@ function createMemoryPaymentStore() {
       return transactions.get(id);
     },
 
+    async refundTransaction({ transactionId, bookingId, refundAmount }) {
+      const transaction = transactions.get(transactionId);
+      if (!transaction) return null;
+      if (transaction.booking_id !== bookingId || transaction.status !== 'succeeded' || refundAmount > transaction.amount) return { conflict: true };
+      if (transaction.refunded_at) return transaction.refund_amount === refundAmount ? { transaction, alreadyRefunded: true } : { conflict: true };
+      transaction.refund_amount = refundAmount;
+      transaction.refunded_at = new Date().toISOString();
+      return { transaction, alreadyRefunded: false };
+    },
+
     async recordPaymentOutcome({ transactionId, outcome }) {
       const transaction = transactions.get(transactionId);
       if (!transaction) return null;
@@ -142,6 +152,20 @@ describe('payment routes and HMAC webhook delivery', () => {
       method: 'POST', headers: { 'x-api-key': INTERNAL_API_KEY },
     });
     expect(response.status).toBe(404);
+  });
+  it('protects and idempotently records simulated refunds', async () => {
+    const store = createMemoryPaymentStore();
+    store.transactions.set(1, { id: 1, booking_id: 9, amount: 185001, status: 'succeeded', refund_amount: 0, refunded_at: null });
+    const { server } = await bootPaymentServer({ store });
+    const body = JSON.stringify({ transactionId: 1, bookingId: 9, refundAmount: 129500 });
+    const headers = { 'content-type': 'application/json', 'x-api-key': INTERNAL_API_KEY };
+    expect((await server.request('/payments/refunds', { method: 'POST', body })).status).toBe(401);
+    expect((await server.request('/payments/refunds', { method: 'POST', headers, body })).status).toBe(201);
+    const replay = await server.request('/payments/refunds', { method: 'POST', headers, body });
+    expect(replay.status).toBe(200);
+    expect((await replay.json()).alreadyRefunded).toBe(true);
+    expect((await server.request('/payments/refunds', { method: 'POST', headers, body: JSON.stringify({ transactionId: 1, bookingId: 9, refundAmount: 185001 }) })).status).toBe(409);
+    expect((await server.request('/payments/refunds', { method: 'POST', headers, body: JSON.stringify({ transactionId: 1, bookingId: 8, refundAmount: 129500 }) })).status).toBe(409);
   });
   const openServers = [];
 

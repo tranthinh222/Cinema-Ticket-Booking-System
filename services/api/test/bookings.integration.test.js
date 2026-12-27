@@ -11,6 +11,7 @@ import * as tokens from '../src/db/migrations/20261204000100_create_refresh_toke
 import * as showtimes from '../src/db/migrations/20261205000000_create_showtimes.js';
 import * as seatHolds from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import * as bookingsMigration from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
+import * as addRefunds from '../src/db/migrations/20261227000000_add_booking_refunds.js';
 import { seed as seedCinemaSetup } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedMovieCatalog } from '../src/db/seeds/20261203000300_movie_catalog.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
@@ -50,6 +51,7 @@ test(
       showtimes,
       seatHolds,
       bookingsMigration,
+      addRefunds,
     ]) {
       await migration.up(trx);
     }
@@ -230,7 +232,7 @@ test(
       outcome: 'ignored',
     });
 
-    // Cancelling a paid guest booking releases its seat but keeps the successful payment.
+    // Cancelling a paid guest booking records one simulated refund and releases its seat.
     await trx('bookings').where({ id: pending.id }).update({ status: 'confirmed', confirmed_at: trx.fn.now() });
     await trx('showtime_seats').where({ showtime_id: pending.showtime_id, seat_id: pendingSeat.seat_id })
       .update({ status: 'sold', hold_id: null });
@@ -242,8 +244,19 @@ test(
       event_id: 'guest-cancel-test-payment', booking_id: pending.id, payment_transaction_id: 2,
       amount: pending.total_amount, type: 'payment.succeeded', outcome: 'applied',
     });
-    const cancelledGuest = await createGuestBookingStore(trx).cancel(pending.code, '0900000002');
+    const refundCalls = [];
+    const cancellationStore = createGuestBookingStore(trx, {
+      paymentClient: { refundPayment: async (payload) => {
+        refundCalls.push(payload);
+        return { refunded_at: new Date('2026-12-27T00:00:00Z') };
+      } },
+      sendCancellationEmail: async () => {},
+    });
+    const cancelledGuest = await cancellationStore.cancel(pending.code, '0900000002');
     assert.equal(cancelledGuest.status, 'cancelled');
+    assert.equal(refundCalls.length, 1);
+    assert.equal(cancelledGuest.refundAmount, Math.floor(pending.total_amount * cancelledGuest.refundPercent / 100));
+    assert.ok([70, 100].includes(cancelledGuest.refundPercent));
     assert.equal(cancelledGuest.cancellation.eligible, false);
     assert.equal(new Date(cancelledGuest.cancellation.deadline).getTime(), new Date(cancelledGuest.startsAt).getTime() - 3 * 3_600_000);
     assert.ok(cancelledGuest.cancelledAt);
@@ -251,7 +264,8 @@ test(
     assert.equal((await trx('tickets').where({ qr_token: 'guest-cancel-test-qr' }).first('status')).status, 'cancelled');
     assert.equal((await trx('showtime_seats').where({ showtime_id: pending.showtime_id, seat_id: pendingSeat.seat_id }).first('status')).status, 'available');
     assert.equal((await trx('payment_events').where({ booking_id: pending.id, type: 'payment.succeeded' }).first('amount')).amount, pending.total_amount);
-    await assert.rejects(createGuestBookingStore(trx).cancel(pending.code, '0900000002'), { status: 409 });
+    await assert.rejects(cancellationStore.cancel(pending.code, '0900000002'), { status: 409 });
+    assert.equal(refundCalls.length, 1);
 
     // Rollback and re-apply cleanly
     await bookingsMigration.down(trx);

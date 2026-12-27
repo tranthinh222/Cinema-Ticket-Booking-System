@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -31,6 +31,7 @@ function statusOf(booking, now) {
 
 export function Component() {
   const { session, restoring } = useAuth();
+  const queryClient = useQueryClient();
   const [booking, setBooking] = useState(null);
   const [notice, setNotice] = useState("");
   const [lookupError, setLookupError] = useState("");
@@ -46,7 +47,9 @@ export function Component() {
     const path = `/guest-bookings/${encodeURIComponent(code)}`;
     return session?.user.role === "customer" ? sessionRequest(path) : api(path);
   } });
-  const cancel = useMutation({ mutationFn: ({ code, phone }) => api(`/guest-bookings/${encodeURIComponent(code)}/cancel`, { method: "POST", body: { phone } }) });
+  const cancel = useMutation({ mutationFn: ({ code, phone, accountBooking }) => accountBooking
+    ? sessionRequest(`/bookings/mine/${encodeURIComponent(code)}/cancel`, { method: "POST" })
+    : api(`/guest-bookings/${encodeURIComponent(code)}/cancel`, { method: "POST", body: { phone } }) });
   const lookupRequest = lookup.mutateAsync;
   const codeField = lookupForm.register("code");
 
@@ -84,12 +87,17 @@ export function Component() {
     if (!booking) return;
     setCancelError(""); setNotice("");
     try {
-      const result = await cancel.mutateAsync({ code: booking.code, phone: cancelForm.getValues("phone").trim() });
+      const result = await cancel.mutateAsync({ code: booking.code, accountBooking: booking.accountBooking,
+        phone: booking.accountBooking ? undefined : cancelForm.getValues("phone").trim() });
       setConfirmOpen(false); setBooking(result); cancelForm.reset();
-      setNotice("Đã hủy vé. Nếu đã thanh toán, số tiền sẽ không được hoàn lại.");
+      if (booking.accountBooking && session?.user?.id != null) {
+        void queryClient.invalidateQueries({ queryKey: ["customer-booking-history", session.user.id] });
+      }
+      setNotice(result.refundPercent ? `Đã hủy · Đã hoàn ${formatVnd(result.refundAmount)} (${result.refundPercent}%) qua cổng thanh toán giả lập.` : "Đã hủy · Đơn chưa thanh toán nên không phát sinh hoàn tiền.");
     } catch (error) {
       setConfirmOpen(false);
-      setCancelError(error.status === 404 ? "Mã vé hoặc số điện thoại không khớp."
+      setCancelError(error.status === 401 ? "Phiên đã hết hạn. Vui lòng đăng nhập lại."
+        : error.status === 404 ? booking.accountBooking ? "Không tìm thấy vé trong tài khoản của bạn." : "Mã vé hoặc số điện thoại không khớp."
         : error.status === 409 ? "Vé không còn đủ điều kiện hủy. Hãy tra cứu lại để xem trạng thái mới nhất."
           : error.status === 429 ? "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau ít phút."
             : "Chưa thể xác nhận yêu cầu hủy. Vui lòng thử lại hoặc liên hệ rạp.");
@@ -98,8 +106,8 @@ export function Component() {
 
   const status = booking ? statusOf(booking, now) : null;
   const cutoff = booking ? cutoffOf(booking) : null;
-  const canCancel = Boolean(booking?.cancellation.eligible && new Date(cutoff).getTime() > now);
-  const cancelWindowClosed = booking && !booking.accountBooking && ["pending", "confirmed"].includes(booking.status) && !booking.checkedIn
+  const canCancel = Boolean(booking?.cancellation.eligible && new Date(cutoff).getTime() >= now);
+  const cancelWindowClosed = booking && ["pending", "confirmed"].includes(booking.status) && !booking.checkedIn
     && new Date(booking.startsAt).getTime() > now && !canCancel;
   const remaining = booking ? new Date(booking.startsAt).getTime() - now : 0;
 
@@ -144,13 +152,14 @@ export function Component() {
         </dl>
       </div>
       <div className="space-y-4 border-t bg-muted/20 p-5">
-        {!booking.accountBooking && <div><h3 className="font-semibold">Chính sách hủy</h3><p className="mt-1 text-sm text-muted-foreground">Hủy cả đơn trước giờ chiếu ít nhất 3 giờ. Nếu đã thanh toán, số tiền không được hoàn lại.</p><p className="mt-1 text-sm font-medium">Hạn hủy của vé này: {formatVietnamDateTime(cutoff)}</p></div>}
-        {booking.accountBooking ? <p className="text-sm text-muted-foreground">Vé này thuộc tài khoản của bạn. Bạn có thể <Link to="/booking-history" className="font-medium text-primary underline-offset-4 hover:underline">xem lịch sử đặt vé</Link>.</p>
-          : canCancel ? <form onSubmit={cancelForm.handleSubmit(() => setConfirmOpen(true))} noValidate className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
+        <div><h3 className="font-semibold">Chính sách hủy</h3><p className="mt-1 text-sm text-muted-foreground">Hủy cả đơn chậm nhất {formatVietnamDateTime(booking.cancellation.fullRefundDeadline ?? new Date(new Date(booking.startsAt).getTime() - 24 * 3_600_000))}: hoàn 100% nếu đã thanh toán. Sau mốc đó đến chậm nhất {formatVietnamDateTime(cutoff)}: hoàn 70%. Sau đó không thể hủy. Đơn chờ thanh toán không phát sinh hoàn tiền.</p></div>
+        {booking.accountBooking && <p className="text-sm text-muted-foreground">Vé này thuộc tài khoản của bạn. Bạn có thể <Link to="/booking-history" className="font-medium text-primary underline-offset-4 hover:underline">xem lịch sử đặt vé</Link>.</p>}
+        {canCancel ? booking.accountBooking ? <Button type="button" variant="destructive" className="w-full text-red-800 sm:w-auto dark:text-red-200" onClick={() => { setCancelError(""); setConfirmOpen(true); }}>Hủy vé</Button>
+          : <form onSubmit={cancelForm.handleSubmit(() => setConfirmOpen(true))} noValidate className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
           <FormField label="Số điện thoại đã đặt vé" type="tel" autoComplete="tel" error={cancelForm.formState.errors.phone?.message} {...cancelForm.register("phone")} />
           <Button type="submit" variant="destructive" className="w-full text-red-800 sm:mt-6 sm:w-auto dark:text-red-200">Hủy vé</Button>
         </form> : cancelWindowClosed ? <div className="space-y-2"><Button type="button" variant="destructive" className="text-red-800 dark:text-red-200" disabled>Đã quá hạn hủy</Button><p className="text-sm text-muted-foreground">Đã quá hạn hủy lúc {formatVietnamDateTime(cutoff)}.</p></div>
-          : <p className="text-sm text-muted-foreground">{booking.status === "cancelled" ? `Vé đã hủy${booking.cancelledAt ? ` lúc ${formatVietnamDateTime(booking.cancelledAt)}` : ""}. Nếu đã thanh toán, số tiền không được hoàn lại.`
+          : <p className="text-sm text-muted-foreground">{booking.status === "cancelled" ? `Vé đã hủy${booking.cancelledAt ? ` lúc ${formatVietnamDateTime(booking.cancelledAt)}` : ""}. ${booking.refundPercent ? `Đã hoàn ${formatVnd(booking.refundAmount)} (${booking.refundPercent}%) qua cổng thanh toán giả lập.` : "Không phát sinh hoàn tiền."}`
             : booking.checkedIn ? "Vé đã được soát và không thể hủy." : "Suất chiếu hoặc đặt chỗ này không còn đủ điều kiện hủy."}</p>}
         {cancelError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-200"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{cancelError}</p>}
         {booking.status === "cancelled" && <Button asChild variant="outline"><Link to="/movies">Đặt vé khác</Link></Button>}
@@ -178,8 +187,8 @@ export function Component() {
     <Dialog.Root open={confirmOpen} onOpenChange={(open) => { if (!cancel.isPending) setConfirmOpen(open); }}>
       <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" /><Dialog.Content onOpenAutoFocus={(event) => { event.preventDefault(); keepRef.current?.focus(); }} className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-xl border bg-card p-5 shadow-xl sm:p-6">
         <Dialog.Title className="text-xl font-semibold">Xác nhận hủy cả đơn vé?</Dialog.Title>
-        <Dialog.Description className="mt-2 text-sm text-muted-foreground">Thao tác này không thể hoàn tác. Nếu đã thanh toán, số tiền không được hoàn lại.</Dialog.Description>
-        {booking && <dl className="mt-4 space-y-2 rounded-lg bg-muted/50 p-4 text-sm"><div><dt className="font-medium">Phim</dt><dd>{booking.movieTitle}</dd></div><div><dt className="font-medium">Suất chiếu</dt><dd>{formatVietnamDateTime(booking.startsAt)}</dd></div><div><dt className="font-medium">Ghế</dt><dd>{booking.seats.map((seat) => seat.label).join(", ")}</dd></div><div><dt className="font-medium">Số tiền hoàn</dt><dd>0 ₫</dd></div></dl>}
+        <Dialog.Description className="mt-2 text-sm text-muted-foreground">Thao tác này không thể hoàn tác. Số tiền hoàn sẽ được tính lại tại thời điểm xác nhận.</Dialog.Description>
+        {booking && <dl className="mt-4 space-y-2 rounded-lg bg-muted/50 p-4 text-sm"><div><dt className="font-medium">Phim</dt><dd>{booking.movieTitle}</dd></div><div><dt className="font-medium">Suất chiếu</dt><dd>{formatVietnamDateTime(booking.startsAt)}</dd></div><div><dt className="font-medium">Ghế</dt><dd>{booking.seats.map((seat) => seat.label).join(", ")}</dd></div><div><dt className="font-medium">Số tiền hoàn dự kiến</dt><dd>{formatVnd(booking.cancellation.refundAmount)}{booking.cancellation.refundPercent ? ` (${booking.cancellation.refundPercent}%)` : " · Đơn chưa thanh toán"}</dd></div></dl>}
         <div className="mt-5 flex flex-wrap justify-end gap-2"><Dialog.Close asChild><Button ref={keepRef} type="button" variant="outline" disabled={cancel.isPending}>Giữ vé</Button></Dialog.Close><Button type="button" variant="destructive" className="text-red-800 dark:text-red-200" disabled={cancel.isPending} onClick={requestCancel}>{cancel.isPending && <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" />}{cancel.isPending ? "Đang hủy…" : "Xác nhận hủy vé"}</Button></div>
       </Dialog.Content></Dialog.Portal>
     </Dialog.Root>
