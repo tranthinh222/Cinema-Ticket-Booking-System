@@ -409,6 +409,7 @@ describe('payment routes and HMAC webhook delivery', () => {
     expect(htmlRes.headers.get('content-security-policy')).toContain("form-action 'self' http://localhost:5173");
     const html = await htmlRes.text();
     expect(html).toContain('Cổng thanh toán giả lập');
+    expect(html).toContain('<title>StarReel · Cổng thanh toán giả lập');
     expect(html).toContain('action="/payments/1/complete"');
     expect(html).toContain('name="token"');
     expect(html).toContain('value="succeeded"');
