@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Dialog } from "radix-ui";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/date-input";
@@ -53,6 +54,8 @@ export function Component() {
   const { user } = useSession();
   const queryClient = useQueryClient();
 
+  const [createOpen, setCreateOpen] = useState(false);
+  const [formError, setFormError] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [cinemaFilter, setCinemaFilter] = useState(user.role === "manager" ? String(user.cinema_id ?? "") : "");
   const [form, setForm] = useState({ movie_id: "", cinema_id: user.role === "manager" ? String(user.cinema_id ?? "") : "", room_id: "", format: "2D", starts_at: "" });
@@ -107,9 +110,11 @@ export function Component() {
     onSuccess: () => {
       adminToast.success("Đã tạo suất chiếu mới ở trạng thái Đã lên lịch.");
       setForm((prev) => ({ ...prev, starts_at: "" }));
+      setFormError("");
+      setCreateOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["admin", "showtimes"] });
     },
-    onError: (error) => adminToast.error(errorMessage(error)),
+    onError: (error) => setFormError(errorMessage(error)),
   });
 
   const statusMutation = useMutation({
@@ -121,13 +126,25 @@ export function Component() {
     onError: (error) => adminToast.error(errorMessage(error)),
   });
 
+  function selectMovie(id) {
+    if (!id) return;
+    setPickedMovie(shownMovies.find((movie) => String(movie.id) === id) ?? null);
+    setForm((prev) => ({ ...prev, movie_id: id }));
+    setFormError("");
+  }
+
   function handleSubmit(event) {
     event.preventDefault();
     const startsAtIso = toIsoFromLocal(form.starts_at);
-    if (!form.movie_id || !form.room_id || !startsAtIso) {
-      adminToast.error("Vui lòng chọn đầy đủ phim, phòng chiếu và giờ bắt đầu.");
+    const missing = [];
+    if (!form.movie_id) missing.push("phim");
+    if (!form.room_id) missing.push("phòng chiếu");
+    if (!startsAtIso) missing.push("giờ bắt đầu");
+    if (missing.length > 0) {
+      setFormError(`Vui lòng chọn đầy đủ: ${missing.join(", ")}.`);
       return;
     }
+    setFormError("");
     createMutation.mutate({
       movie_id: Number(form.movie_id),
       room_id: Number(form.room_id),
@@ -136,126 +153,192 @@ export function Component() {
     });
   }
 
+  const startsAtIso = toIsoFromLocal(form.starts_at);
+
   return (
     <section className="mt-4 space-y-5">
       <title>Quản lý suất chiếu | StarReel Quản trị</title>
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight">Vận hành suất chiếu</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {user.role === "manager"
-            ? "Tạo lịch chiếu, mở bán và hủy suất trong cụm rạp được phân công."
-            : "Tạo lịch chiếu, mở bán và hủy suất cho toàn bộ cụm rạp."}
-        </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="grid items-start gap-3 rounded-xl border bg-card p-4 md:grid-cols-6">
-        <div className="grid gap-2 md:col-span-2">
-          {/* The label avoids the word "Phim" so the select below keeps a unique name. */}
-          <label className="grid gap-1 text-sm font-medium">
-            Tìm theo tên
-            <input
-              type="search"
-              className={fieldClass}
-              value={movieSearch}
-              placeholder="Nhập tên phim để thu hẹp danh sách"
-              onChange={(event) => setMovieSearch(event.target.value)}
-            />
-          </label>
-          <label className="grid gap-1 text-sm font-medium">
-            Phim
-            {/* A fixed-height list instead of a dropdown: long catalogues scroll inside the form. */}
-            <select
-              size={MOVIE_LIST_ROWS}
-              aria-describedby="showtime-movie-count"
-              className="h-56 w-full overflow-y-auto rounded-lg border border-input bg-background p-1 text-sm [&_optgroup]:pt-1 [&_optgroup]:text-xs [&_optgroup]:font-semibold [&_optgroup]:text-muted-foreground [&_option]:rounded-md [&_option]:px-2 [&_option]:py-1.5 [&_option]:text-sm [&_option]:font-normal [&_option]:text-foreground [&_option:checked]:bg-primary [&_option:checked]:text-primary-foreground"
-              value={form.movie_id}
-              onChange={(event) => {
-                const id = event.target.value;
-                setPickedMovie(shownMovies.find((movie) => String(movie.id) === id) ?? null);
-                setForm((prev) => ({ ...prev, movie_id: id }));
-              }}
-            >
-              {groupedMovies.map(([label, movies]) => (
-                <optgroup key={label} label={`${label} (${movies.length})`}>
-                  {movies.map((movie) => (
-                    <option key={movie.id} value={movie.id}>{movie.title}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </label>
-          <p id="showtime-movie-count" className="text-xs text-muted-foreground">
-            {moviesQuery.isFetching
-              ? "Đang tìm phim…"
-              : pickedMovie
-                ? `Đã chọn: ${pickedMovie.title}`
-                : movieTerm ? `${movieOptions.length} phim khớp "${movieTerm}".` : `${movieOptions.length} phim · gõ tên ở trên để thu hẹp.`}
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">Vận hành suất chiếu</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {user.role === "manager"
+              ? "Tạo lịch chiếu, mở bán và hủy suất trong cụm rạp được phân công."
+              : "Tạo lịch chiếu, mở bán và hủy suất cho toàn bộ cụm rạp."}
           </p>
         </div>
+        <Button type="button" onClick={() => setCreateOpen(true)}>
+          <Plus aria-hidden="true" data-icon="inline-start" />
+          Thêm suất chiếu
+        </Button>
+      </header>
 
-        {user.role === "admin" && (
-          <label className="grid gap-1 text-sm font-medium">
-            Cụm rạp
-            <SelectField
-              className={fieldClass}
-              value={form.cinema_id}
-              onChange={(event) => setForm((prev) => ({ ...prev, cinema_id: event.target.value, room_id: "" }))}
-            >
-              <option value="">Chọn rạp</option>
-              {cinemasQuery.data?.data?.map((cinema) => (
-                <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
-              ))}
-            </SelectField>
-          </label>
-        )}
-
-        <label className="grid gap-1 text-sm font-medium">
-          Phòng chiếu
-          <SelectField
-            className={fieldClass}
-            value={form.room_id}
-            disabled={!form.cinema_id}
-            onChange={(event) => setForm((prev) => ({ ...prev, room_id: event.target.value }))}
+      <Dialog.Root
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!createMutation.isPending) {
+            setFormError("");
+            setCreateOpen(open);
+          }
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" />
+          <Dialog.Content
+            aria-describedby="create-showtime-description"
+            className="fixed left-1/2 top-1/2 z-40 max-h-[calc(100dvh-2rem)] w-[min(50rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-card p-5 text-card-foreground shadow-xl sm:p-6"
           >
-            <option value="">Chọn phòng</option>
-            {roomsQuery.data?.data?.map((room) => (
-              <option key={room.id} value={room.id}>
-                {room.name} ({room.screen_type}{room.supports_3d ? ", 3D" : ""})
-              </option>
-            ))}
-          </SelectField>
-        </label>
+            <Dialog.Title className="text-xl font-semibold">Thêm suất chiếu</Dialog.Title>
+            <Dialog.Description id="create-showtime-description" className="mt-1 text-sm text-muted-foreground">
+              Chọn phim, phòng chiếu và giờ bắt đầu. Suất chiếu mới sẽ ở trạng thái Đã lên lịch trước khi mở bán.
+            </Dialog.Description>
 
-        <label className="grid gap-1 text-sm font-medium">
-          Định dạng
-          <SelectField
-            className={fieldClass}
-            value={form.format}
-            onChange={(event) => setForm((prev) => ({ ...prev, format: event.target.value }))}
-          >
-            <option value="2D">2D</option>
-            <option value="3D">3D</option>
-            <option value="IMAX">IMAX</option>
-          </SelectField>
-        </label>
+            <form aria-label="Thêm suất chiếu" onSubmit={handleSubmit} className="mt-5 grid gap-5 md:grid-cols-12">
+              <div className="grid min-w-0 content-start gap-2 md:col-span-5">
+                {/* The label avoids the word "Phim" so the select below keeps a unique name. */}
+                <label className="grid min-w-0 gap-1 text-sm font-medium">
+                  Tìm theo tên
+                  <input
+                    type="search"
+                    className={fieldClass}
+                    value={movieSearch}
+                    placeholder="Nhập tên phim để thu hẹp danh sách"
+                    onChange={(event) => setMovieSearch(event.target.value)}
+                  />
+                </label>
+                <label className="grid min-w-0 gap-1 text-sm font-medium">
+                  Phim
+                  {/* A fixed-height list instead of a dropdown: long catalogues scroll inside the form. */}
+                  <select
+                    size={MOVIE_LIST_ROWS}
+                    aria-describedby="showtime-movie-count"
+                    className="h-52 w-full overflow-y-auto rounded-lg border border-input bg-background p-1 text-sm [&_optgroup]:pt-1 [&_optgroup]:text-xs [&_optgroup]:font-semibold [&_optgroup]:text-muted-foreground [&_option]:rounded-md [&_option]:px-2 [&_option]:py-1.5 [&_option]:text-sm [&_option]:font-normal [&_option]:text-foreground [&_option:checked]:bg-primary [&_option:checked]:text-primary-foreground"
+                    value={form.movie_id}
+                    onChange={(event) => selectMovie(event.target.value)}
+                  >
+                    <option value="" disabled hidden>Chọn phim</option>
+                    {groupedMovies.map(([label, movies]) => (
+                      <optgroup key={label} label={`${label} (${movies.length})`}>
+                        {movies.map((movie) => (
+                          <option key={movie.id} value={movie.id} onClick={() => selectMovie(String(movie.id))}>{movie.title}</option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </label>
+                <p id="showtime-movie-count" className="text-xs text-muted-foreground">
+                  {moviesQuery.isFetching
+                    ? "Đang tìm phim…"
+                    : pickedMovie
+                      ? `Đã chọn: ${pickedMovie.title}`
+                      : movieTerm ? `${movieOptions.length} phim khớp "${movieTerm}".` : `${movieOptions.length} phim · gõ tên ở trên để thu hẹp.`}
+                </p>
+              </div>
 
-        <label className="grid gap-1 text-sm font-medium">
-          Giờ bắt đầu
-          <DateInput
-            type="datetime-local"
-            className={fieldClass}
-            value={form.starts_at}
-            onChange={(event) => setForm((prev) => ({ ...prev, starts_at: event.target.value }))}
-          />
-        </label>
+              <div className="flex min-w-0 flex-col gap-3 md:col-span-7">
+                {user.role === "admin" && (
+                  <label className="grid min-w-0 gap-1 text-sm font-medium">
+                    Cụm rạp
+                    <SelectField
+                      className={fieldClass}
+                      value={form.cinema_id}
+                      onChange={(event) => {
+                        setForm((prev) => ({ ...prev, cinema_id: event.target.value, room_id: "" }));
+                        setFormError("");
+                      }}
+                    >
+                      <option value="">Chọn rạp</option>
+                      {cinemasQuery.data?.data?.map((cinema) => (
+                        <option key={cinema.id} value={cinema.id}>{cinema.name}</option>
+                      ))}
+                    </SelectField>
+                  </label>
+                )}
 
-        <div className="flex items-end md:col-span-6">
-          <Button type="submit" disabled={createMutation.isPending}>
-            <Plus aria-hidden="true" data-icon="inline-start" />
-            {createMutation.isPending ? "Đang tạo..." : "Thêm suất chiếu"}
-          </Button>
-        </div>
-      </form>
+                <label className="grid min-w-0 gap-1 text-sm font-medium">
+                  Phòng chiếu
+                  <SelectField
+                    className={fieldClass}
+                    value={form.room_id}
+                    disabled={!form.cinema_id}
+                    onChange={(event) => {
+                      setForm((prev) => ({ ...prev, room_id: event.target.value }));
+                      setFormError("");
+                    }}
+                  >
+                    <option value="">Chọn phòng</option>
+                    {roomsQuery.data?.data?.map((room) => (
+                      <option key={room.id} value={room.id}>
+                        {room.name} ({room.screen_type}{room.supports_3d ? ", 3D" : ""})
+                      </option>
+                    ))}
+                  </SelectField>
+                </label>
+
+                <div className="grid min-w-0 gap-3 sm:grid-cols-5">
+                  <label className="grid min-w-0 gap-1 text-sm font-medium sm:col-span-2">
+                    Định dạng
+                    <SelectField
+                      className={fieldClass}
+                      value={form.format}
+                      onChange={(event) => {
+                        setForm((prev) => ({ ...prev, format: event.target.value }));
+                        setFormError("");
+                      }}
+                    >
+                      <option value="2D">2D</option>
+                      <option value="3D">3D</option>
+                      <option value="IMAX">IMAX</option>
+                    </SelectField>
+                  </label>
+
+                  <label className="grid min-w-0 gap-1 text-sm font-medium sm:col-span-3">
+                    Giờ bắt đầu
+                    <DateInput
+                      type="datetime-local"
+                      className={fieldClass}
+                      value={form.starts_at}
+                      onChange={(event) => {
+                        setForm((prev) => ({ ...prev, starts_at: event.target.value }));
+                        setFormError("");
+                      }}
+                    />
+                  </label>
+                </div>
+
+                {pickedMovie && (
+                  <div className="rounded-lg border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+                    <p className="font-semibold text-foreground">{pickedMovie.title}</p>
+                    <p className="mt-1">
+                      {pickedMovie.duration_minutes ? `${pickedMovie.duration_minutes} phút · ` : ""}
+                      Định dạng {form.format}
+                      {startsAtIso ? ` · Bắt đầu ${formatVietnamDateTime(startsAtIso)}` : ""}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {formError && (
+                <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive md:col-span-12">
+                  {formError}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center justify-end gap-2 border-t pt-4 md:col-span-12">
+                <Dialog.Close asChild>
+                  <Button type="button" variant="outline" disabled={createMutation.isPending}>
+                    Hủy
+                  </Button>
+                </Dialog.Close>
+                <Button type="submit" disabled={createMutation.isPending}>
+                  <Plus aria-hidden="true" data-icon="inline-start" />
+                  {createMutation.isPending ? "Đang tạo..." : "Lưu suất chiếu"}
+                </Button>
+              </div>
+            </form>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
 
       <div className="flex flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-44 gap-1 text-sm font-medium">
