@@ -24,6 +24,7 @@ This project uses **npm workspaces**. Run `npm ci` once at the repository root.
 - [Notification](services/notification/README.md) owns email delivery records and sends mail through SMTP. Local Compose uses Mailpit.
 - [Database design](docs/database-design.md) documents the current ERD, columns, constraints and indexes across all three databases.
 - [Security report](docs/security-report.md) documents Section 3.1 security verification results and server-to-server security mechanisms.
+- [Deployment](docs/deployment.md) explains the single-VPS production setup with Caddy, HTTPS and the demo domain.
 
 ## Requirements
 
