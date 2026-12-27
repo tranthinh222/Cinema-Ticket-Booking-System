@@ -102,8 +102,8 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await page.getByRole("button", { name: "Lưu sơ đồ" }).click();
       await expect(page.getByRole("button", { name: "A1 · Ghế đôi", exact: true })).toBeVisible();
       await reloadAdmin(page);
-      await expect(page.getByLabel("Cụm rạp").locator("option:checked")).toHaveText(cinemaName);
-      await expect(page.getByLabel("Phòng chiếu").locator("option:checked")).toHaveText(roomName);
+      await expect(page.getByLabel("Cụm rạp")).toHaveText(cinemaName);
+      await expect(page.getByLabel("Phòng chiếu")).toHaveText(roomName);
       await expect(page.getByRole("button", { name: "A1 · Ghế đôi", exact: true })).toBeVisible();
       const seat = await db("seats as s").join("rooms as r", "r.id", "s.room_id")
         .join("cinemas as c", "c.id", "r.cinema_id")
@@ -125,8 +125,11 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
       await expect(priceForm).toBeHidden();
       await reloadAdmin(page);
       await selectChoice(page.getByLabel("Phạm vi"), { label: cinemaName });
-      const price = page.getByRole("list", { name: "Các mức giá" }).getByRole("listitem").filter({ hasText: cinemaName });
-      await expect(price).toContainText("2D · Ghế đôi · Ngày thường");
+      const price = page.getByRole("table", { name: "Các mức giá vé" }).getByRole("row")
+        .filter({ has: page.getByRole("rowheader", { name: cinemaName, exact: true }) });
+      await expect(price.getByRole("cell", { name: "2D", exact: true })).toBeVisible();
+      await expect(price.getByRole("cell", { name: "Ghế đôi", exact: true })).toBeVisible();
+      await expect(price.getByRole("cell", { name: "Ngày thường", exact: true })).toBeVisible();
       await expect(price).toContainText(/125\.000\s*₫/);
 
       await adminNav.getByRole("link", { name: "Combo", exact: true }).click();
@@ -185,7 +188,7 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
         const date = new Date(timestamp);
         return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       }, startsAt.getTime());
-      await form.getByLabel("Giờ bắt đầu").fill(localStart);
+      await form.getByRole("textbox", { name: /^Giờ bắt đầu/ }).fill(localStart);
       await selectChoice(page.getByLabel("Lọc cụm rạp"), cinemaId);
       await submit.click();
 

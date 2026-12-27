@@ -74,7 +74,7 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
         const d = new Date(ts);
         return new Date(ts - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       }, startsAt.getTime());
-            await form.getByLabel("Giờ bắt đầu").fill(localStart);
+      await form.getByRole("textbox", { name: /^Giờ bắt đầu/ }).fill(localStart);
       await selectChoice(page.getByLabel("Lọc trạng thái"), "scheduled");
       await submit.click();
       await expect(page.getByText("Đã tạo suất chiếu mới")).toBeVisible();
@@ -89,7 +89,7 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
 
       const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: String(scheduledId), exact: true }) });
       await row.getByRole("button", { name: "Mở bán", exact: true }).click();
-      await expect(page.getByText(`Đã cập nhật suất #${scheduledId} sang "Đang mở bán".`)).toBeVisible();
+      await expect(page.getByText(`Đã cập nhật suất #${scheduledId} sang “Đang mở bán”.`)).toBeVisible();
       expect((await db("showtimes").where({ id: scheduledId }).first("status")).status).toBe("on_sale");
     });
 
