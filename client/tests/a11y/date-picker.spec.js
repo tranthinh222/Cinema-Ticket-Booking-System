@@ -7,6 +7,9 @@ test("admin chọn ngày và giờ suất chiếu bằng lịch thống nhất",
   await page.route("**/api/**", route => route.fulfill({ json: { data: [], pagination: { totalPages: 0 } } }));
   await openAdmin(page, "/admin/showtimes");
 
+  await page.getByRole("button", { name: "Thêm suất chiếu", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+
   const input = page.getByRole("textbox", { name: "Giờ bắt đầu" });
   await page.getByRole("button", { name: "Mở lịch chọn giờ bắt đầu" }).click();
   const today = await page.evaluate(() => new Intl.DateTimeFormat("en-CA", {

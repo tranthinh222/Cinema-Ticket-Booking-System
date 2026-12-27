@@ -176,8 +176,11 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
     await test.step("schedule the movie in the new room, open sales and verify persistence", async () => {
       await adminNav.getByRole("link", { name: "Suất chiếu", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Vận hành suất chiếu", exact: true })).toBeVisible();
-      const submit = page.getByRole("button", { name: "Thêm suất chiếu", exact: true });
-      const form = page.locator("form").filter({ has: submit });
+      await page.getByRole("button", { name: "Thêm suất chiếu", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      const form = dialog.locator("form");
+      const submit = form.getByRole("button", { name: "Lưu suất chiếu", exact: true });
       const [movieId] = await selectChoice(form.getByLabel("Phim"), { label: updatedTitle });
       const [cinemaId] = await selectChoice(form.getByLabel("Cụm rạp"), { label: cinemaName });
       const [roomId] = await selectChoice(form.getByLabel("Phòng chiếu"), { label: `${roomName} (standard)` });
@@ -189,8 +192,9 @@ test("admin sets up a cinema and opens a showtime for sale against Core API", as
         return new Date(timestamp - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       }, startsAt.getTime());
       await form.getByRole("textbox", { name: /^Giờ bắt đầu/ }).fill(localStart);
-      await selectChoice(page.getByLabel("Lọc cụm rạp"), cinemaId);
       await submit.click();
+      await expect(dialog).toBeHidden();
+      await selectChoice(page.getByLabel("Lọc cụm rạp"), cinemaId);
 
       const row = page.getByRole("row").filter({
         has: page.getByRole("rowheader", { name: updatedTitle, exact: true }),

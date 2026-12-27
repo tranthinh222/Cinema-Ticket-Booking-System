@@ -62,8 +62,12 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
       await adminNav.getByRole("link", { name: "Suất chiếu", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Vận hành suất chiếu", exact: true })).toBeVisible();
 
-      const submit = page.getByRole("button", { name: "Thêm suất chiếu", exact: true });
-      const form = page.locator("form").filter({ has: submit });
+      await selectChoice(page.getByLabel("Lọc trạng thái"), "scheduled");
+      await page.getByRole("button", { name: "Thêm suất chiếu", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      const form = dialog.locator("form");
+      const submit = form.getByRole("button", { name: "Lưu suất chiếu", exact: true });
       await selectChoice(form.getByLabel("Phim"), String(movie.id));
       await selectChoice(form.getByLabel("Phòng chiếu"), String(room.id));
       await selectChoice(form.getByLabel("Định dạng"), "2D");
@@ -75,9 +79,9 @@ test("showtime operations: manager schedules and opens sale, customer holds seat
         return new Date(ts - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
       }, startsAt.getTime());
       await form.getByRole("textbox", { name: /^Giờ bắt đầu/ }).fill(localStart);
-      await selectChoice(page.getByLabel("Lọc trạng thái"), "scheduled");
       await submit.click();
       await expect(page.getByText("Đã tạo suất chiếu mới")).toBeVisible();
+      await expect(dialog).toBeHidden();
 
       const saved = await db("showtimes")
         .where({ movie_id: movie.id, room_id: room.id, starts_at: startsAt })
