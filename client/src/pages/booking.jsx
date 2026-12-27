@@ -2,6 +2,8 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams, useSearchParams } from "react-router";
 import { BookingStepper } from "@/components/booking/booking-stepper";
+import { HoldCountdownBar } from "@/components/booking/hold-countdown-bar";
+import { useHoldCountdown } from "@/features/booking/hold-countdown";
 import { ComboStep } from "@/components/booking/combo-step";
 import { CustomerInfoStep } from "@/components/booking/customer-info-step";
 import { OrderSummary } from "@/components/booking/order-summary";
@@ -127,9 +129,11 @@ function ShowtimeHydrator({ showtime }) {
 
 function BookingWorkspace({ combosQuery }) {
   const { state } = useBooking();
+  const { remaining, phase } = useHoldCountdown(state.holdExpiresAt);
 
   return (
     <div className="flex flex-col gap-6">
+      <HoldCountdownBar remaining={remaining} phase={phase} seats={state.seats} showtimeId={state.showtime?.id} />
       <BookingStepper />
       {state.step === "summary" ? (
         <OrderSummary mode="final" />
