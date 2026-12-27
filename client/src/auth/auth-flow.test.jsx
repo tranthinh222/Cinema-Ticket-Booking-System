@@ -34,6 +34,7 @@ afterEach(() => {
   router?.dispose();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.resetAllMocks();
 });
 
@@ -116,6 +117,28 @@ it("sends a customer home and shows the account in the header", async () => {
   await screen.findByRole("heading", { name: "Hẹn bạn tại rạp chiếu phim." });
   expect(screen.getByText("Người dùng thử")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "Quản trị" })).toBeNull();
+});
+
+it("uses the normal customer session after Google sign-in", async () => {
+  vi.stubEnv("VITE_GOOGLE_CLIENT_ID", "123456-test.apps.googleusercontent.com");
+  let googleCallback;
+  vi.stubGlobal("google", { accounts: { id: {
+    initialize: vi.fn(({ callback }) => { googleCallback = callback; }),
+    renderButton: vi.fn((element) => {
+      const button = document.createElement("button");
+      button.textContent = "Đăng nhập bằng Google";
+      element.append(button);
+    }),
+  } } });
+  answers["/auth/google"] = account("customer");
+  open("/login");
+  fireEvent.click(await screen.findByRole("button", { name: "Đăng nhập bằng Google" }));
+  await act(async () => googleCallback({ credential: "google-id-token" }));
+  await screen.findByRole("heading", { name: "Hẹn bạn tại rạp chiếu phim." });
+  expect(calls("/auth/google")[0][1]).toMatchObject({
+    credentials: "include", body: { credential: "google-id-token" },
+  });
+  expect(screen.getByText("Người dùng thử")).toBeTruthy();
 });
 
 it("asks to sign in again when the API answers 401, but not on 403", async () => {
