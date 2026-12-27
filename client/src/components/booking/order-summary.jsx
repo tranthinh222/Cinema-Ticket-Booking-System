@@ -2,6 +2,7 @@ import { ArrowLeft, CalendarClock, CheckCircle2, Film, MapPin, Ticket } from "lu
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBooking } from "@/features/booking/use-booking";
+import { useHoldCountdown } from "@/features/booking/hold-countdown";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
 
 const SEAT_TYPE_LABELS = {
@@ -52,7 +53,9 @@ export function OrderSummary({ mode = "sidebar" }) {
   const { showtime, customer, submission } = state;
   const isSubmitting = submission.status === "submitting";
   const totalComboCount = pricing.combos.reduce((sum, item) => sum + item.quantity, 0);
-  const confirmDisabled = isSubmitting || pricesLoading || Boolean(pricesError) || Boolean(pricingError);
+  const { phase: holdPhase } = useHoldCountdown(state.holdExpiresAt);
+  const holdExpired = holdPhase === "expired";
+  const confirmDisabled = isSubmitting || holdExpired || pricesLoading || Boolean(pricesError) || Boolean(pricingError);
 
   return (
     <section
@@ -256,7 +259,7 @@ export function OrderSummary({ mode = "sidebar" }) {
               void confirmBooking();
             }}
           >
-            {isSubmitting ? "Đang xử lý…" : "Xác nhận đặt vé"}
+            {isSubmitting ? "Đang xử lý…" : holdExpired ? "Đã hết thời gian giữ ghế" : "Xác nhận đặt vé"}
           </Button>
         </div>
       )}
