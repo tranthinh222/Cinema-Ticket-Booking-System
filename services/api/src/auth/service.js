@@ -4,6 +4,8 @@ import { toPublicUser } from './store.js';
 import { signAccessToken } from './tokens.js';
 import { createRefreshToken, isRefreshToken, newFamilyId } from './refreshTokens.js';
 import { createVerificationMailer, createVerificationToken, hashToken } from './verification.js';
+import { verifyGoogleIdToken } from './google.js';
+import { emailSchema } from './schemas.js';
 
 // Same answer for an unknown email and a wrong password (no user enumeration).
 const invalidCredentials = () => new HttpError(401, 'Invalid email or password', { code: 'INVALID_CREDENTIALS' });
@@ -18,6 +20,7 @@ function accountLocked(lockedUntil, now) {
 
 export function createAuthService({
   store, tokenOptions = {}, clock = Date.now, sendVerificationEmail = createVerificationMailer(),
+  googleClientId = process.env.GOOGLE_CLIENT_ID?.trim(), verifyGoogleToken = verifyGoogleIdToken,
 }) {
   // A mail failure must not undo a sign-up: the customer can ask for a new link.
   async function trySendVerification(user, token) {
@@ -119,6 +122,39 @@ export function createAuthService({
       await store.resetFailedLogins(user.id);
       const { accessToken, expiresIn } = await signAccessToken(user, tokenOptions);
       return { access_token: accessToken, token_type: 'Bearer', expires_in: expiresIn, user: toPublicUser(user) };
+    },
+
+    async loginWithGoogle({ credential }) {
+      if (!googleClientId) {
+        throw new HttpError(503, 'Google sign-in is not configured', { code: 'GOOGLE_LOGIN_NOT_CONFIGURED' });
+      }
+      const identity = await verifyGoogleToken(credential, googleClientId);
+      const parsedEmail = emailSchema.safeParse(identity.email);
+      if (!parsedEmail.success) {
+        throw new HttpError(401, 'Invalid Google ID token', { code: 'INVALID_GOOGLE_TOKEN' });
+      }
+      const email = parsedEmail.data;
+      const fullName = typeof identity.name === 'string' && identity.name.trim()
+        ? identity.name.trim().slice(0, 100) : email.split('@')[0];
+      // Google can only attest ongoing ownership of Gmail and Workspace addresses.
+      // A third-party email may have changed hands since Google first verified it.
+      const allowEmailLink = email.endsWith('@gmail.com')
+        || (typeof identity.hd === 'string' && identity.hd.length > 0);
+      const result = await store.findOrCreateGoogleCustomer({ sub: identity.sub, email, fullName, allowEmailLink });
+      if (result.status === 'different_google_account') {
+        throw new HttpError(401, 'Another Google account is already linked', { code: 'GOOGLE_ACCOUNT_MISMATCH' });
+      }
+      if (result.status === 'link_requires_password') {
+        throw new HttpError(403, 'Sign in with your password to use this account', { code: 'GOOGLE_LINK_REQUIRES_PASSWORD' });
+      }
+      if (result.status === 'not_customer' || (result.user && result.user.role !== 'customer')) {
+        throw new HttpError(403, 'Google sign-in is for customers only', { code: 'GOOGLE_CUSTOMER_ONLY' });
+      }
+      if (result.status === 'disabled' || result.user.disabled_at) {
+        throw new HttpError(403, 'This account has been disabled', { code: 'ACCOUNT_DISABLED' });
+      }
+      const { accessToken, expiresIn } = await signAccessToken(result.user, tokenOptions);
+      return { access_token: accessToken, token_type: 'Bearer', expires_in: expiresIn, user: toPublicUser(result.user) };
     },
 
     // The signed-in user, read fresh from the database: a token stays valid for

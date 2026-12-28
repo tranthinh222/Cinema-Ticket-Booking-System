@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AuthContext, bindSession } from "@/lib/session";
 import { authReducer, initialAuthState } from "./auth-reducer";
-import { refreshSession, requestLogin, revokeSession, toSession } from "./session-api";
+import { refreshSession, requestGoogleLogin, requestLogin, revokeSession, toSession } from "./session-api";
 
 // Renew a minute early, so that requests never carry an expired token.
 const RENEW_BEFORE_MS = 60_000;
@@ -33,6 +33,15 @@ export function AuthProvider({ children }) {
       const id = ++attempt.current;
       const result = await requestLogin(email, password);
       // Ignore the answer if the user signed out or tried again meanwhile.
+      if (id === attempt.current) adopt(result);
+    },
+    [adopt],
+  );
+
+  const signInWithGoogle = useCallback(
+    async (credential) => {
+      const id = ++attempt.current;
+      const result = await requestGoogleLogin(credential);
       if (id === attempt.current) adopt(result);
     },
     [adopt],
@@ -87,8 +96,8 @@ export function AuthProvider({ children }) {
   }, [userId, queryClient]);
 
   const value = useMemo(
-    () => ({ ...state, signIn, signOut, updateUser }),
-    [state, signIn, signOut, updateUser],
+    () => ({ ...state, signIn, signInWithGoogle, signOut, updateUser }),
+    [state, signIn, signInWithGoogle, signOut, updateUser],
   );
   return <AuthContext value={value}>{children}</AuthContext>;
 }

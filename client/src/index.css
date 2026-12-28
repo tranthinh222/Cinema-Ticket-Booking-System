@@ -159,6 +159,18 @@
 	background-color: rgb(139 92 246 / 0.05);
 }
 
+.theme-admin :is(input[type="search"], input[type="text"], [data-slot="select-field"]) {
+	min-height: 2.75rem;
+	background-color: var(--card);
+	color: var(--foreground);
+	font-size: 0.875rem;
+}
+
+.theme-admin :is(input[type="search"], input[type="text"])::placeholder {
+	color: var(--muted-foreground);
+	opacity: 1;
+}
+
 /* Main actions in the customer area use the logo's warm gradient; dark text keeps AA contrast on it. */
 .theme-cinema [data-slot="button"][data-variant="default"] {
 	background-image: var(--brand-gradient);

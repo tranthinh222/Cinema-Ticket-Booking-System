@@ -70,7 +70,7 @@ export function CustomerInfoStep() {
           )}
         </div>
 
-        <div className="grid gap-1.5 sm:grid-cols-2 sm:gap-4">
+        <div className="grid items-start gap-1.5 sm:grid-cols-2 sm:gap-4">
           <div className="grid gap-1.5">
             <label htmlFor="booking-email" className="text-sm font-medium">
               Email nhận vé <span aria-hidden="true" className="text-destructive">*</span>

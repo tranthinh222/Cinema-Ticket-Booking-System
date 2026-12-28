@@ -1,0 +1,47 @@
+# Site addresses come from .env (see docker/compose.prod.yml). Caddy obtains and renews
+# HTTPS certificates for them automatically (Let's Encrypt, or a local CA for *.localhost).
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	# Core API and the SSR share pages.
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	# Swagger UI and the OpenAPI document of the Core API.
+	@apiDocs path /docs /docs/* /openapi.json
+	handle @apiDocs {
+		reverse_proxy api:3000
+	}
+
+	# React SPA: hashed assets are cached for a year, every other path falls back to index.html.
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header -Server
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			Referrer-Policy "strict-origin-when-cross-origin"
+			X-Frame-Options "DENY"
+		}
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# Mock payment gateway that the API redirects customers to.
+{$PAY_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy payment:3001
+}
+
+# Demo mailbox to read e-tickets. Protected because it shows every email.
+{$MAIL_DOMAIN} {
+	basic_auth {
+		{$MAILPIT_UI_USER} {$MAILPIT_UI_PASSWORD_HASH}
+	}
+	reverse_proxy mailpit:8025
+}

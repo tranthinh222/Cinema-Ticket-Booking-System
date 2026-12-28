@@ -1,5 +1,5 @@
 import { Fragment, useId, useState } from "react";
-import { Pencil, X } from "lucide-react";
+import { CircleCheck, LockKeyhole, MailWarning, Pencil, ShieldAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyTitle } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -11,6 +11,12 @@ import { roleLabels, userErrorMessage, userSource, useUserCinemas, useUsers } fr
 import { SelectField } from "@/components/ui/select-field";
 
 const statusLabels = { active: "Đang hoạt động", disabled: "Đã khóa" };
+const statusBadges = {
+  disabled: { label: "Đã khóa", Icon: LockKeyhole, tone: "border-rose-500/35 bg-rose-500/15 text-rose-800" },
+  locked: { label: "Tạm khóa đăng nhập", Icon: ShieldAlert, tone: "border-amber-500/35 bg-amber-500/15 text-amber-900" },
+  unverified: { label: "Chưa xác thực email", Icon: MailWarning, tone: "border-violet-500/35 bg-violet-500/15 text-violet-900" },
+  active: { label: "Đang hoạt động", Icon: CircleCheck, tone: "border-emerald-500/35 bg-emerald-500/15 text-emerald-800" },
+};
 const initialQuery = { q: "", role: "", status: "", cinema: "", page: 1, pageSize: 20 };
 const field = "h-11 w-full rounded-lg border border-input bg-background px-3";
 
@@ -32,7 +38,7 @@ function UserFilters({ cinemas, onSubmit }) {
       <fieldset className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-48 flex-[2] gap-1 text-sm font-medium">
           Tìm theo tên hoặc email
-          <input name="q" type="search" maxLength={100} className={field} />
+          <input name="q" type="search" maxLength={100} placeholder="Nhập tên hoặc email" className={field} />
         </label>
         <div className="grid min-w-36 flex-1 gap-1 text-sm font-medium">
           <label htmlFor={roleId}>Vai trò</label>
@@ -69,10 +75,11 @@ function UserFilters({ cinemas, onSubmit }) {
 }
 
 function StatusBadge({ user }) {
-  if (user.disabled) return <span className="rounded-full bg-destructive/10 px-2.5 py-1 text-destructive">Đã khóa</span>;
-  if (user.locked) return <span className="rounded-full bg-secondary px-2.5 py-1">Tạm khóa đăng nhập</span>;
-  if (!user.email_verified) return <span className="rounded-full bg-secondary px-2.5 py-1">Chưa xác thực email</span>;
-  return <span>Đang hoạt động</span>;
+  const status = user.disabled ? "disabled" : user.locked ? "locked" : !user.email_verified ? "unverified" : "active";
+  const { label, Icon, tone } = statusBadges[status];
+  return <span className={`inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold ${tone}`}>
+    <Icon aria-hidden="true" className="size-4" />{label}
+  </span>;
 }
 
 function UserTable({ rows, viewer, source, cinemas }) {

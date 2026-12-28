@@ -55,7 +55,7 @@ function BookingFilters({ cinemaQuery, onSubmit }) {
       <fieldset className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
           Mã đặt chỗ
-          <input name="code" type="search" className={field} />
+          <input name="code" type="search" placeholder="Nhập mã đặt chỗ" className={field} />
         </label>
         <div className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
           <label htmlFor={statusId}>Trạng thái</label>

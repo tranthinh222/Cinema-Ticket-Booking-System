@@ -108,7 +108,7 @@ export function applyRateLimits(app, limits) {
       code: 'AUTH_RATE_LIMITED',
       message: 'Too many authentication attempts, please try again later',
     });
-    app.use(['/api/auth/login', '/api/auth/register', '/api/auth/verify-email', '/api/auth/resend-verification'], authLimiter);
+    app.use(['/api/auth/login', '/api/auth/google', '/api/auth/register', '/api/auth/verify-email', '/api/auth/resend-verification'], authLimiter);
   }
   if (limits.holds) {
     app.post('/api/showtimes/:id/holds', rateLimit({
