@@ -17,7 +17,7 @@ const [{ default: app }, { default: db }, { createBookingExpirationStore }, { cr
 const PORT = process.env.PORT || 3000;
 
 const bookingExpirationWorker = createBookingExpirationWorker({
-  store: createBookingExpirationStore(db),
+  store: createBookingExpirationStore(db, { seatEvents: app.locals.seatEventHub }),
   intervalMs: bookingExpiryConfig.intervalMs,
   limit: bookingExpiryConfig.batchSize,
 });
@@ -46,6 +46,7 @@ async function shutdown(signal) {
   forceTimer.unref?.();
 
   try {
+    app.locals.seatEventHub?.closeAll();
     await Promise.all([
       bookingExpirationWorker.stop(),
       new Promise((resolve, reject) => {

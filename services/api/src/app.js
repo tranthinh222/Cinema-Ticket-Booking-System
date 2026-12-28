@@ -19,6 +19,7 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import { applyRateLimits, rateLimitsFromEnv } from './middlewares/rateLimit.js';
 import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
+import { createSeatEventHub } from './seat-holds/events.js';
 import { registerSeatHoldOperations } from './seat-holds/openapi.js';
 import { createSeatHoldRouter } from './seat-holds/router.js';
 import { registerShowtimeOperations } from './showtimes/openapi.js';
@@ -47,6 +48,7 @@ export function createApp({
   cancellationStore,
   paymentWebhookStore,
   webhookConfig,
+  seatEventHub,
   rateLimits = null,
   jsonLimit = '100kb',
   trustProxy = process.env.TRUST_PROXY,
@@ -59,14 +61,17 @@ export function createApp({
     base: { service: 'api' },
     redact: ['req.headers.authorization', 'req.headers["x-hold-token"]'],
   });
+  const seatEvents = seatEventHub ?? createSeatEventHub();
+  app.locals.seatEventHub = seatEvents;
   const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database);
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
-  const customerBookings = createCustomerBookingModule(database, cancellationStore ? { cancellationStore } : undefined);
+  const customerBookings = createCustomerBookingModule(database, cancellationStore ? { cancellationStore } : { seatEvents });
   const users = createUserModule(database);
   const paymentWebhooks = createPaymentWebhookModule(database, {
+    seatEvents,
     ...(paymentWebhookStore ? { store: paymentWebhookStore } : {}),
     ...(webhookConfig !== undefined ? { webhookConfig } : {}),
   });
@@ -124,11 +129,11 @@ export function createApp({
   app.use('/api', catalog.router);
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
   app.use('/api', createShowtimeRouter(database));
-  app.use('/api', createSeatHoldRouter(database));
+  app.use('/api', createSeatHoldRouter(database, { seatEvents }));
   app.use('/api', checkIn.router);
   app.use('/api', bookings.router);
   app.use('/api', paymentWebhooks.router);
-  app.use('/api', createGuestBookingRouter(database, cancellationStore ? { store: cancellationStore } : undefined));
+  app.use('/api', createGuestBookingRouter(database, cancellationStore ? { store: cancellationStore } : { seatEvents }));
   app.use('/api', createReportsRouter(database));
   app.use(createDocumentationRouter(documentation));
   app.use(errorHandler);

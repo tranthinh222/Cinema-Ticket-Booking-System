@@ -30,7 +30,7 @@ export function registerGuestBookingOperations(registry, shared) {
       429: jsonResponse('Rate limit exceeded', shared.apiError) } });
 }
 
-export function createGuestBookingRouter(database, { store = createGuestBookingStore(database) } = {}) {
+export function createGuestBookingRouter(database, { seatEvents, store = createGuestBookingStore(database, { seatEvents }) } = {}) {
   const router = Router();
   router.use(helmet({ contentSecurityPolicy: false }));
   router.use((req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });

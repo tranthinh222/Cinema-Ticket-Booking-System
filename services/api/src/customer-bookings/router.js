@@ -61,7 +61,7 @@ function registerOperations(registry, shared) {
   });
 }
 
-export function createCustomerBookingModule(database, { cancellationStore = createGuestBookingStore(database) } = {}) {
+export function createCustomerBookingModule(database, { seatEvents, cancellationStore = createGuestBookingStore(database, { seatEvents }) } = {}) {
   const router = Router();
   const store = createCustomerBookingStore(database);
   router.get(path, (req, res, next) => {

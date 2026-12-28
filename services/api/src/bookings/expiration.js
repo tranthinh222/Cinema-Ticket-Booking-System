@@ -2,10 +2,10 @@
  * Expires pending bookings whose seat holds have elapsed or been released,
  * safely returning still-held seats back to available without affecting newer holds or sold seats.
  */
-export function createBookingExpirationStore(database) {
+export function createBookingExpirationStore(database, { seatEvents } = {}) {
   return {
     async expirePendingBookings({ limit = 50 } = {}) {
-      return database.transaction(async (trx) => {
+      const outcome = await database.transaction(async (trx) => {
         const dueResult = await trx.raw(
           `SELECT b.id, b.code, b.showtime_id, b.hold_id, b.payment_transaction_id
            FROM bookings b
@@ -73,6 +73,18 @@ export function createBookingExpirationStore(database) {
           bookings: expiredBookings,
         };
       });
+
+      if (outcome.releasedSeatsCount > 0) {
+        const showtimeIds = [...new Set(outcome.bookings.map((booking) => booking.showtime_id))];
+        for (const showtimeId of showtimeIds) {
+          seatEvents?.publish({
+            showtimeId,
+            reason: 'expired',
+            status: 'available',
+          });
+        }
+      }
+      return outcome;
     },
   };
 }
