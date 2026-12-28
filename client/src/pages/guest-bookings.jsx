@@ -93,10 +93,14 @@ export function Component() {
       if (booking.accountBooking && session?.user?.id != null) {
         void queryClient.invalidateQueries({ queryKey: ["customer-booking-history", session.user.id] });
       }
-      setNotice(result.refundPercent ? `Đã hủy · Đã hoàn ${formatVnd(result.refundAmount)} (${result.refundPercent}%) qua cổng thanh toán giả lập.` : "Đã hủy · Đơn chưa thanh toán nên không phát sinh hoàn tiền.");
+      setNotice(result.refundAmount && !result.refundedAt
+        ? `Đã hủy vé · Khoản hoàn ${formatVnd(result.refundAmount)} đang chờ rạp xử lý thủ công. Vui lòng liên hệ rạp để cung cấp thông tin nhận tiền.`
+        : result.refundPercent ? `Đã hủy · Đã hoàn ${formatVnd(result.refundAmount)} (${result.refundPercent}%).`
+          : "Đã hủy · Đơn chưa thanh toán nên không phát sinh hoàn tiền.");
     } catch (error) {
       setConfirmOpen(false);
-      setCancelError(error.status === 401 ? "Phiên đã hết hạn. Vui lòng đăng nhập lại."
+      setCancelError(error.data?.code === "REFUND_UNAVAILABLE" ? "Chưa hỗ trợ hoàn tiền tự động qua SePay. Vé chưa bị hủy; vui lòng liên hệ rạp để được hỗ trợ."
+        : error.status === 401 ? "Phiên đã hết hạn. Vui lòng đăng nhập lại."
         : error.status === 404 ? booking.accountBooking ? "Không tìm thấy vé trong tài khoản của bạn." : "Mã vé hoặc số điện thoại không khớp."
         : error.status === 409 ? "Vé không còn đủ điều kiện hủy. Hãy tra cứu lại để xem trạng thái mới nhất."
           : error.status === 429 ? "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau ít phút."
@@ -159,7 +163,7 @@ export function Component() {
           <FormField label="Số điện thoại đã đặt vé" type="tel" autoComplete="tel" error={cancelForm.formState.errors.phone?.message} {...cancelForm.register("phone")} />
           <Button type="submit" variant="destructive" className="w-full text-red-800 sm:mt-6 sm:w-auto dark:text-red-200">Hủy vé</Button>
         </form> : cancelWindowClosed ? <div className="space-y-2"><Button type="button" variant="destructive" className="text-red-800 dark:text-red-200" disabled>Đã quá hạn hủy</Button><p className="text-sm text-muted-foreground">Đã quá hạn hủy lúc {formatVietnamDateTime(cutoff)}.</p></div>
-          : <p className="text-sm text-muted-foreground">{booking.status === "cancelled" ? `Vé đã hủy${booking.cancelledAt ? ` lúc ${formatVietnamDateTime(booking.cancelledAt)}` : ""}. ${booking.refundPercent ? `Đã hoàn ${formatVnd(booking.refundAmount)} (${booking.refundPercent}%) qua cổng thanh toán giả lập.` : "Không phát sinh hoàn tiền."}`
+          : <p className="text-sm text-muted-foreground">{booking.status === "cancelled" ? `Vé đã hủy${booking.cancelledAt ? ` lúc ${formatVietnamDateTime(booking.cancelledAt)}` : ""}. ${booking.refundAmount && !booking.refundedAt ? `Khoản hoàn ${formatVnd(booking.refundAmount)} đang chờ rạp xử lý thủ công; chưa chuyển tiền.` : booking.refundPercent ? `Đã hoàn tiền ${formatVnd(booking.refundAmount)} (${booking.refundPercent}%).` : "Không phát sinh hoàn tiền."}`
             : booking.checkedIn ? "Vé đã được soát và không thể hủy." : "Suất chiếu hoặc đặt chỗ này không còn đủ điều kiện hủy."}</p>}
         {cancelError && <p role="alert" className="flex items-start gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-red-800 dark:text-red-200"><TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{cancelError}</p>}
         {booking.status === "cancelled" && <Button asChild variant="outline"><Link to="/movies">Đặt vé khác</Link></Button>}

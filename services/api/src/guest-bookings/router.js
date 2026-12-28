@@ -12,7 +12,7 @@ const cancelBody = z.object({ phone: z.string().trim().regex(/^\+?[0-9]{9,15}$/)
 const cancellationResponse = z.object({
   code: z.string(), status: z.enum(['pending', 'confirmed', 'cancelled', 'expired']),
   totalAmount: z.number().int().nonnegative(), refundAmount: z.number().int().nonnegative(),
-  refundPercent: z.number().nullable(), refundedAt: z.iso.datetime().nullable(),
+  refundPercent: z.number().nullable(), refundedAt: z.iso.datetime().nullable(), refundSimulated: z.boolean(),
   cancellation: z.object({ eligible: z.boolean(), refundPercent: z.number(), refundAmount: z.number(),
     fullRefundDeadline: z.iso.datetime(), deadline: z.iso.datetime() }),
 }).passthrough();

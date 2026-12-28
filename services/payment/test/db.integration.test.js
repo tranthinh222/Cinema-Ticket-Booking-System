@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as migration from '../src/db/migrations/20261206000000_create_payment_transactions_and_webhook_deliveries.js';
 import * as expiresAtMigration from '../src/db/migrations/20261226000000_add_payment_expires_at.js';
 import * as refundMigration from '../src/db/migrations/20261227000000_add_payment_refunds.js';
+import * as sepayMigration from '../src/db/migrations/20261228000000_add_sepay_webhook_events.js';
 import { seed } from '../src/db/seeds/20261206000000_payment_transactions_and_webhook_deliveries.js';
 import { createPaymentStore } from '../src/repositories/paymentStore.js';
 
@@ -48,6 +49,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     await migration.up(trx);
     await expiresAtMigration.up(trx);
     await refundMigration.up(trx);
+    await sepayMigration.up(trx);
 
     await seed(trx);
     await seed(trx);
@@ -133,6 +135,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     );
 
     // Rollback and re-apply cleanly
+    await sepayMigration.down(trx);
     await refundMigration.down(trx);
     await expiresAtMigration.down(trx);
     await migration.down(trx);
@@ -145,6 +148,7 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
     await migration.up(trx);
     await expiresAtMigration.up(trx);
     await refundMigration.up(trx);
+    await sepayMigration.up(trx);
 
     // Exercise createPaymentStore against real PostgreSQL tables
     const store = createPaymentStore(trx);
@@ -208,6 +212,53 @@ describe.skipIf(!connection)('payment schema and seed on PostgreSQL', () => {
       expiresAt: futureExpiry,
     });
     expect(activeCreated.transaction.expires_at).toBeTruthy();
+
+    const sepayCreated = await store.createTransaction({
+      bookingId: 105,
+      bookingCode: 'ABCDEFGH',
+      amount: 70000,
+      idempotencyKey: 'pg-sepay-idem-105',
+      returnUrl: 'http://localhost:5173/booking/result',
+      expiresAt: futureExpiry,
+    });
+    const transfer = {
+      id: 900001,
+      gateway: 'BIDV',
+      transactionDate: new Date(Date.now() + 7 * 60 * 60_000).toISOString().slice(0, 19).replace('T', ' '),
+      accountNumber: '1234567890',
+      subAccount: 'SBSEPAYABCDEFGHIJKL',
+      code: 'SRABCDEFGH',
+      transferType: 'in',
+      transferAmount: 70000,
+      referenceCode: 'TEST-REF-001',
+    };
+    const matchOptions = {
+      prefix: 'SR', bankCode: 'BIDV', accountNumber: '1234567890', vaNumber: 'SBSEPAYABCDEFGHIJKL',
+    };
+    const matched = await store.recordSepayTransfer({ payload: transfer, ...matchOptions });
+    expect(matched.event.status).toBe('pending_core');
+    expect(matched.delivery.event_id).toBe('sepay-900001-payment.succeeded');
+    expect((await store.getTransactionById(sepayCreated.transaction.id)).status).toBe('succeeded');
+    const replay = await store.recordSepayTransfer({ payload: transfer, ...matchOptions });
+    expect(replay.replay).toBe(true);
+    expect(replay.event.id).toBe(matched.event.id);
+    const finalized = await store.finalizeSepayTransfer(transfer.id, true);
+    expect(finalized.verdict).toBe(true);
+    expect((await store.recordSepayTransfer({ payload: transfer, ...matchOptions })).event.verdict).toBe(true);
+    const apiDuplicate = await store.recordSepayApiTransfer({
+      apiId: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
+      payload: { ...transfer, bankAccountId: 'f9e8d7c6-b5a4-3210-fedc-ba0987654321' },
+      bankAccountId: 'f9e8d7c6-b5a4-3210-fedc-ba0987654321', ...matchOptions,
+    });
+    expect(apiDuplicate.event.verdict).toBe(true);
+    expect(apiDuplicate.delivery).toBeNull();
+    const secondTransfer = await store.recordSepayTransfer({ payload: { ...transfer, id: 900002 }, ...matchOptions });
+    expect(secondTransfer.event.verdict).toBe(false);
+    expect((await trx('webhook_deliveries').where({ event_id: 'sepay-900002-payment.succeeded' })).length).toBe(0);
+    const wrongAmount = await store.recordSepayTransfer({ payload: { ...transfer, id: 900003, transferAmount: 69999 }, ...matchOptions });
+    expect(wrongAmount.event.verdict).toBe(false);
+    const wrongAccount = await store.recordSepayTransfer({ payload: { ...transfer, id: 900004, subAccount: 'OTHER' }, ...matchOptions });
+    expect(wrongAccount.event.verdict).toBe(false);
 
     const dueExpiry = new Date(Date.now() - 5000);
     const dueCreated = await store.createTransaction({
