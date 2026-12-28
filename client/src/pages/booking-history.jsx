@@ -47,7 +47,7 @@ function HistoryItem({ booking, onCancelled }) {
         <div><dt className="text-muted-foreground">Suất chiếu</dt><dd><DateTime value={showtime.starts_at} /> · {showtime.format}</dd></div>
         <div><dt className="text-muted-foreground">Ghế</dt><dd>{booking.seats.map(({ label, seat_type }) => `${label} (${seatLabels[seat_type]})`).join(", ") || "Chưa có thông tin ghế"}</dd></div>
         <div><dt className="text-muted-foreground">Tổng tiền</dt><dd className="font-semibold tabular-nums">{formatVnd(booking.total_amount)}</dd></div>
-        {booking.status === "cancelled" && <div><dt className="text-muted-foreground">Hoàn tiền</dt><dd className="font-semibold tabular-nums">{booking.refund_percent ? `Đã hoàn ${formatVnd(booking.refund_amount)} (${booking.refund_percent}%)` : "Không phát sinh hoàn tiền"}</dd></div>}
+        {booking.status === "cancelled" && <div><dt className="text-muted-foreground">Hoàn tiền</dt><dd className="font-semibold tabular-nums">{booking.refund_amount && !booking.refunded_at ? `Chờ rạp hoàn thủ công ${formatVnd(booking.refund_amount)} (${booking.refund_percent}%)` : booking.refund_percent ? `Đã hoàn tiền ${formatVnd(booking.refund_amount)} (${booking.refund_percent}%)` : "Không phát sinh hoàn tiền"}</dd></div>}
       </dl>
       {booking.cancellation?.eligible && <Button type="button" variant="destructive" onClick={() => { setCancelError(""); setConfirmOpen(true); }}>Hủy vé</Button>}
       {cancelError && <p role="alert" className="text-sm text-destructive">{cancelError}</p>}
@@ -57,7 +57,7 @@ function HistoryItem({ booking, onCancelled }) {
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">Thao tác này không thể hoàn tác. Số tiền hoàn được tính lại tại thời điểm xác nhận.</Dialog.Description>
           <p className="mt-4 text-sm">Số tiền hoàn dự kiến: <strong>{formatVnd(booking.cancellation?.refundAmount ?? 0)}{booking.cancellation?.refundPercent ? ` (${booking.cancellation.refundPercent}%)` : " · Đơn chưa thanh toán"}</strong></p>
           <p className="mt-2 text-xs text-muted-foreground">Hoàn 100% đến {formatVietnamDateTime(fullRefundDeadline)}; hoàn 70% đến {formatVietnamDateTime(cancellationDeadline)}.</p>
-          <div className="mt-5 flex justify-end gap-2"><Dialog.Close asChild><Button type="button" variant="outline" disabled={cancel.isPending}>Giữ vé</Button></Dialog.Close><Button type="button" variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onError: (error) => { setConfirmOpen(false); setCancelError(error.status === 409 ? "Vé không còn đủ điều kiện hủy. Vui lòng tải lại trang." : "Chưa thể hủy vé. Vui lòng thử lại."); } })}>{cancel.isPending ? "Đang hủy…" : "Xác nhận hủy"}</Button></div>
+          <div className="mt-5 flex justify-end gap-2"><Dialog.Close asChild><Button type="button" variant="outline" disabled={cancel.isPending}>Giữ vé</Button></Dialog.Close><Button type="button" variant="destructive" disabled={cancel.isPending} onClick={() => cancel.mutate(undefined, { onError: (error) => { setConfirmOpen(false); setCancelError(error.data?.code === "REFUND_UNAVAILABLE" ? "Chưa hỗ trợ hoàn tiền tự động qua SePay. Vé chưa bị hủy; vui lòng liên hệ rạp để được hỗ trợ." : error.status === 409 ? "Vé không còn đủ điều kiện hủy. Vui lòng tải lại trang." : "Chưa thể hủy vé. Vui lòng thử lại."); } })}>{cancel.isPending ? "Đang hủy…" : "Xác nhận hủy"}</Button></div>
         </Dialog.Content></Dialog.Portal>
       </Dialog.Root>
     </article>
@@ -123,7 +123,7 @@ function BookingHistory({ userId }) {
       <title>Lịch sử đặt vé | StarReel</title>
       <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Lịch sử đặt vé</h1>
       {notice && <p role="status" className="rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200">{notice}</p>}
-      <HistoryFeedback history={history} page={page} onCancelled={(result) => { setNotice(result.refundPercent ? `Đã hủy · Đã hoàn ${formatVnd(result.refundAmount)} (${result.refundPercent}%) qua cổng thanh toán giả lập.` : "Đã hủy · Đơn chưa thanh toán nên không phát sinh hoàn tiền."); queryClient.invalidateQueries({ queryKey: ["customer-booking-history", userId] }); }} />
+      <HistoryFeedback history={history} page={page} onCancelled={(result) => { setNotice(result.refundAmount && !result.refundedAt ? `Đã hủy vé · Khoản hoàn ${formatVnd(result.refundAmount)} đang chờ rạp xử lý thủ công. Vui lòng liên hệ rạp để cung cấp thông tin nhận tiền.` : result.refundPercent ? `Đã hủy · Đã hoàn ${formatVnd(result.refundAmount)} (${result.refundPercent}%).` : "Đã hủy · Đơn chưa thanh toán nên không phát sinh hoàn tiền."); queryClient.invalidateQueries({ queryKey: ["customer-booking-history", userId] }); }} />
       {(showPagination || (pagination?.totalPages > 1)) && (
         <nav aria-label="Phân trang lịch sử đặt vé" className="flex flex-wrap items-center justify-between gap-3">
           <Button variant="outline" aria-disabled={!previous} className="aria-disabled:opacity-50"

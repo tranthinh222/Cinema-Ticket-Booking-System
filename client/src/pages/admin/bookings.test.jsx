@@ -40,7 +40,7 @@ it("renders a fixture and applies pagination, search and filters", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Áp dụng bộ lọc" }));
   await screen.findByText("Trang 1 / 2");
   expect(list).toHaveBeenLastCalledWith(
-    { code: "BOOK", status: "confirmed", cinema: "1", page: 1, pageSize: 20 },
+    { code: "BOOK", status: "confirmed", refund: "", cinema: "1", page: 1, pageSize: 20 },
     { signal: expect.any(AbortSignal), role: "admin" },
   );
   fireEvent.click(screen.getByRole("button", { name: "Xóa bộ lọc" }));
@@ -122,6 +122,63 @@ it("loads detail on demand, retries errors and renders the stored amounts", asyn
   expect(dialog.getByText(/Số lượng 2/)).toBeTruthy();
   expect(dialog.getByText(/125\.000\s*₫/)).toBeTruthy();
   expect(detail).toHaveBeenLastCalledWith(row.id, { signal: expect.any(AbortSignal) });
+});
+
+it("confirms a manual refund only after entering a bank transfer reference", async () => {
+  const pending = { ...row, status: "cancelled", refundPending: true };
+  let refundedAt = null;
+  const detail = vi.fn(async () => ({ ...pending,
+    showtime: { startsAt: row.createdAt, format: "2D", movieTitle: "Phim mẫu", roomName: "Phòng 01" },
+    seats: [], combos: [], seatsAmount: 125000, combosAmount: 0,
+    confirmedAt: row.createdAt, cancelledAt: row.createdAt,
+    refundAmount: 125000, refundPercent: 100, refundedAt,
+    customerName: "Khách thử", customerEmail: "customer@example.test", customerPhone: "0900000000",
+  }));
+  const confirmManualRefund = vi.fn(async () => { refundedAt = new Date().toISOString(); return { refunded_at: refundedAt }; });
+  setup({ list: async () => ({ rows: [pending], totalPages: 1 }), detail, confirmManualRefund });
+  fireEvent.click(await screen.findByRole("button", { name: "Xem chi tiết BOOK-TEST" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText(/Chờ hoàn tiền thủ công/)).toBeTruthy();
+  expect(dialog.getByText(/customer@example.test/)).toBeTruthy();
+  fireEvent.change(dialog.getByLabelText("Mã tham chiếu chuyển khoản"), { target: { value: "BANK-REF-1" } });
+  fireEvent.click(dialog.getByRole("button", { name: "Ghi nhận hoàn tiền" }));
+  expect(confirmManualRefund).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Xác nhận đã hoàn" }));
+  await waitFor(() => expect(confirmManualRefund).toHaveBeenCalledWith(row.id, "BANK-REF-1"));
+  expect(await dialog.findByText(/Đã hoàn tiền 125\.000/)).toBeTruthy();
+});
+
+it("generates a demo refund reference and labels the simulated confirmation", async () => {
+  const pending = { ...row, status: "cancelled", refundPending: true };
+  let refundedAt = null;
+  let manualRefundReference = null;
+  const detail = vi.fn(async () => ({ ...pending,
+    showtime: { startsAt: row.createdAt, format: "2D", movieTitle: "Phim mẫu", roomName: "Phòng 01" },
+    seats: [], combos: [], seatsAmount: 125000, combosAmount: 0,
+    confirmedAt: row.createdAt, cancelledAt: row.createdAt,
+    refundAmount: 125000, refundPercent: 100, refundedAt, manualRefundReference,
+    refundDemoEnabled: true,
+    customerName: "Khách thử", customerEmail: "customer@example.test", customerPhone: "0900000000",
+  }));
+  const confirmManualRefund = vi.fn(async (_id, reference) => {
+    manualRefundReference = reference;
+    refundedAt = new Date().toISOString();
+    return { refunded_at: refundedAt };
+  });
+  setup({ list: async () => ({ rows: [pending], totalPages: 1 }), detail, confirmManualRefund });
+  fireEvent.click(await screen.findByRole("button", { name: "Xem chi tiết BOOK-TEST" }));
+  const dialog = within(await screen.findByRole("dialog"));
+  expect(await dialog.findByText(/Chờ hoàn tiền thủ công/)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Tạo mã hoàn tiền demo" }));
+  const reference = dialog.getByLabelText("Mã tham chiếu chuyển khoản").value;
+  expect(reference).toMatch(/^DEMO-BOOK-TEST-/);
+  expect(dialog.getByText(/đánh dấu khoản hoàn là đã hoàn/i)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", { name: "Ghi nhận hoàn tiền" }));
+  expect(confirmManualRefund).not.toHaveBeenCalled();
+  fireEvent.click(dialog.getByRole("button", { name: "Xác nhận đã hoàn" }));
+  await waitFor(() => expect(confirmManualRefund).toHaveBeenCalledWith(row.id, reference));
+  expect(await dialog.findByText(/Đã hoàn tiền 125\.000/)).toBeTruthy();
+  expect(await dialog.findByText(/Mã tham chiếu hoàn tiền:/)).toBeTruthy();
 });
 
 it("shows the same detail message for a missing booking or one outside the cinema", async () => {
