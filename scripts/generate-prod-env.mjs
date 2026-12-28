@@ -44,6 +44,9 @@ const lines = [
   '# Mailpit UI login (basic auth in Caddy). Replace the hash as described below.',
   'MAILPIT_UI_USER=demo',
   'MAILPIT_UI_PASSWORD_HASH=',
+  '',
+  '# Optional Google Sign-In web client ID (public). Used by the API and baked into the SPA build.',
+  'GOOGLE_CLIENT_ID=',
 ];
 console.log(lines.join('\n'));
 
