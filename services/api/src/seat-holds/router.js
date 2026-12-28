@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { HttpError } from '../errors/httpError.js';
 import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
 import { createSeatEventHub } from './events.js';
@@ -25,26 +24,6 @@ export function createSeatHoldRouter(
 
   router.get('/showtimes/:id/seats', validate({ params: showtimeParams }), async (req, res) => {
     res.json(await store.listShowtimeSeats(res.locals.validated.params.id));
-  });
-
-  router.get('/showtimes/:id/seats/stream', validate({ params: showtimeParams }), async (req, res) => {
-    const showtimeId = res.locals.validated.params.id;
-    const exists = await store.showtimeExists(showtimeId);
-    if (!exists) {
-      throw new HttpError(404, 'Showtime not found', { code: 'SHOWTIME_NOT_FOUND' });
-    }
-    const clientIp = req.ip ?? req.socket?.remoteAddress ?? 'unknown';
-    const subscription = seatEvents.subscribe({ showtimeId, ip: clientIp, req, res });
-    if (!subscription.ok) {
-      if (subscription.reason === 'IP_LIMIT_REACHED') {
-        throw new HttpError(429, 'Too many live seat stream connections from this IP', {
-          code: 'SSE_CONNECTION_LIMIT',
-        });
-      }
-      throw new HttpError(503, 'Live seat stream is currently at capacity', {
-        code: 'SSE_CAPACITY_REACHED',
-      });
-    }
   });
 
   // Guests can hold seats. A bearer token, when sent, must be valid and links the hold to that user.

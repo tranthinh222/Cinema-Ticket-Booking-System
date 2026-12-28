@@ -2,102 +2,120 @@ import assert from 'node:assert/strict';
 import { EventEmitter, once } from 'node:events';
 import { test } from 'node:test';
 import express from 'express';
+import { WebSocket } from 'ws';
 import { errorHandler } from '../src/middlewares/errorHandler.js';
 import { createSeatEventHub } from '../src/seat-holds/events.js';
 import { createSeatHoldRouter } from '../src/seat-holds/router.js';
+import { attachSeatWebSocket } from '../src/seat-holds/websocket.js';
 
-function createFakeStream() {
-  const req = new EventEmitter();
-  const res = new EventEmitter();
-  res.chunks = [];
-  res.headers = {};
-  res.statusCode = null;
-  res.ended = false;
-  res.status = (code) => {
-    res.statusCode = code;
-    return res;
+function createFakeSocket() {
+  const ws = new EventEmitter();
+  ws.readyState = 1;
+  ws.messages = [];
+  ws.pings = 0;
+  ws.closed = false;
+  ws.terminated = false;
+  ws.send = (payload) => {
+    ws.messages.push(JSON.parse(String(payload)));
   };
-  res.set = (headers) => {
-    Object.assign(res.headers, headers);
-    return res;
+  ws.ping = () => {
+    ws.pings += 1;
   };
-  res.flushHeaders = () => {};
-  res.write = (chunk) => {
-    res.chunks.push(String(chunk));
-    return true;
+  ws.close = () => {
+    ws.closed = true;
+    ws.readyState = 3;
+    ws.emit('close');
   };
-  res.end = () => {
-    res.ended = true;
-    res.emit('close');
+  ws.terminate = () => {
+    ws.terminated = true;
+    ws.readyState = 3;
+    ws.emit('close');
   };
-  return { req, res };
+  return ws;
 }
 
-async function readNextSseEvent(reader, state) {
-  const decoder = new TextDecoder();
-  while (true) {
-    const boundary = state.buffer.indexOf('\n\n');
-    if (boundary !== -1) {
-      const rawBlock = state.buffer.slice(0, boundary);
-      state.buffer = state.buffer.slice(boundary + 2);
-      const lines = rawBlock.split('\n').filter((line) => line && !line.startsWith(':') && !line.startsWith('retry:'));
-      if (lines.length === 0) continue;
-      let event = 'message';
-      let data = '';
-      for (const line of lines) {
-        if (line.startsWith('event:')) event = line.slice(6).trim();
-        else if (line.startsWith('data:')) data += line.slice(5).trim();
-      }
-      return { event, data: data ? JSON.parse(data) : null };
+function nextMessage(ws, timeoutMs = 3000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ws.off('message', onMessage);
+      reject(new Error('Timed out waiting for WebSocket message'));
+    }, timeoutMs);
+    function onMessage(data) {
+      clearTimeout(timer);
+      resolve(JSON.parse(String(data)));
     }
-    const { value, done } = await reader.read();
-    if (done) throw new Error('SSE stream ended before expected event');
-    state.buffer += decoder.decode(value, { stream: true });
-  }
+    ws.once('message', onMessage);
+  });
 }
 
-test('createSeatEventHub isolates showtimes, sends heartbeats, enforces limits, and cleans up', async () => {
+function connectWs(url, options) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url, options);
+    const messages = [];
+    ws.on('message', (data) => messages.push(JSON.parse(String(data))));
+    ws.once('open', () => resolve({ ws, messages }));
+    ws.once('unexpected-response', (_req, res) => {
+      let body = '';
+      res.on('data', (chunk) => {
+        body += chunk;
+      });
+      res.on('end', () => {
+        resolve({ rejected: true, statusCode: res.statusCode, body: body ? JSON.parse(body) : null });
+      });
+    });
+    ws.once('error', (err) => {
+      if (ws.readyState === WebSocket.CONNECTING) reject(err);
+    });
+  });
+}
+
+test('createSeatEventHub isolates showtimes, runs ping/pong heartbeats, enforces limits, and cleans up', async () => {
   const hub = createSeatEventHub({ maxConnectionsPerIp: 2, maxConnectionsTotal: 3, heartbeatMs: 25 });
-  const a = createFakeStream();
-  const b = createFakeStream();
-  const c = createFakeStream();
-  const d = createFakeStream();
+  const a = createFakeSocket();
+  const b = createFakeSocket();
+  const c = createFakeSocket();
+  const d = createFakeSocket();
 
   try {
-    assert.equal(hub.subscribe({ showtimeId: 1, ip: '10.0.0.1', req: a.req, res: a.res }).ok, true);
-    assert.equal(a.res.statusCode, 200);
-    assert.equal(a.res.headers['Content-Type'], 'text/event-stream; charset=utf-8');
-    assert.equal(a.res.headers['X-Accel-Buffering'], 'no');
-    assert.match(a.res.chunks[0], /event: connected/);
+    assert.equal(hub.subscribe({ showtimeId: 1, ip: '10.0.0.1', ws: a }).ok, true);
+    assert.deepEqual(a.messages[0], { event: 'connected', showtime_id: 1 });
 
-    assert.equal(hub.subscribe({ showtimeId: 2, ip: '10.0.0.1', req: b.req, res: b.res }).ok, true);
-    const ipBlocked = hub.subscribe({ showtimeId: 1, ip: '10.0.0.1', req: c.req, res: c.res });
+    assert.equal(hub.subscribe({ showtimeId: 2, ip: '10.0.0.1', ws: b }).ok, true);
+    const ipBlocked = hub.subscribe({ showtimeId: 1, ip: '10.0.0.1', ws: c });
     assert.deepEqual(ipBlocked, { ok: false, reason: 'IP_LIMIT_REACHED' });
 
-    assert.equal(hub.subscribe({ showtimeId: 1, ip: '10.0.0.2', req: c.req, res: c.res }).ok, true);
-    const totalBlocked = hub.subscribe({ showtimeId: 1, ip: '10.0.0.3', req: d.req, res: d.res });
+    assert.equal(hub.subscribe({ showtimeId: 1, ip: '10.0.0.2', ws: c }).ok, true);
+    const totalBlocked = hub.subscribe({ showtimeId: 1, ip: '10.0.0.3', ws: d });
     assert.deepEqual(totalBlocked, { ok: false, reason: 'CAPACITY_REACHED' });
 
     const delivered = hub.publish({ showtimeId: 1, reason: 'held', seatIds: [5], status: 'held' });
     assert.equal(delivered, 2);
-    assert.ok(a.res.chunks.some((chunk) => chunk.includes('event: seats_updated') && chunk.includes('"reason":"held"')));
-    assert.ok(c.res.chunks.some((chunk) => chunk.includes('event: seats_updated') && chunk.includes('"seat_ids":[5]')));
-    assert.equal(b.res.chunks.some((chunk) => chunk.includes('event: seats_updated')), false);
+    assert.equal(a.messages.some((msg) => msg.event === 'seats_updated' && msg.reason === 'held'), true);
+    assert.equal(c.messages.some((msg) => msg.event === 'seats_updated' && msg.seat_ids?.[0] === 5), true);
+    assert.equal(b.messages.some((msg) => msg.event === 'seats_updated'), false);
 
-    await new Promise((resolve) => setTimeout(resolve, 45));
-    assert.ok(a.res.chunks.some((chunk) => chunk === ': heartbeat\n\n'));
+    // Keep sockets a and c alive via pong; let socket b time out after missing pong.
+    const pongInterval = setInterval(() => {
+      a.emit('pong');
+      c.emit('pong');
+    }, 10);
+    await new Promise((resolve) => setTimeout(resolve, 75));
+    clearInterval(pongInterval);
 
-    a.req.emit('close');
-    assert.deepEqual(hub.getStats(), { totalConnections: 2, showtimeCount: 2, ipCount: 2 });
+    assert.ok(a.pings >= 1);
+    assert.equal(a.terminated, false);
+    assert.equal(c.terminated, false);
+    assert.equal(b.terminated, true);
+    assert.deepEqual(hub.getStats(), { totalConnections: 2, showtimeCount: 1, ipCount: 2 });
   } finally {
     hub.closeAll();
     assert.deepEqual(hub.getStats(), { totalConnections: 0, showtimeCount: 0, ipCount: 0 });
-    assert.equal(b.res.ended, true);
-    assert.equal(c.res.ended, true);
+    assert.equal(a.closed, true);
+    assert.equal(c.closed, true);
   }
 });
 
-test('GET /api/showtimes/:id/seats/stream streams hold and release events over HTTP and enforces IP limit', async () => {
+test('WS /api/showtimes/:id/seats/ws streams hold/release events and enforces origin, 404, and IP limit', async () => {
   const seatEvents = createSeatEventHub({ maxConnectionsPerIp: 1, heartbeatMs: 60_000 });
   const holds = new Map();
   let nextHoldId = 1;
@@ -130,31 +148,46 @@ test('GET /api/showtimes/:id/seats/stream streams hold and release events over H
 
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const base = `http://127.0.0.1:${server.address().port}/api`;
-  const controller = new AbortController();
+  const seatWs = attachSeatWebSocket(server, {
+    seatEvents,
+    store: stubStore,
+    allowedOrigins: ['http://localhost:5173'],
+  });
+  const port = server.address().port;
+  const httpBase = `http://127.0.0.1:${port}/api`;
+  const wsBase = `ws://127.0.0.1:${port}/api`;
 
+  let activeWs;
   try {
-    const missing = await fetch(`${base}/showtimes/999/seats/stream`);
-    assert.equal(missing.status, 404);
-    assert.equal((await missing.json()).code, 'SHOWTIME_NOT_FOUND');
+    const missing = await connectWs(`${wsBase}/showtimes/999/seats/ws`);
+    assert.equal(missing.rejected, true);
+    assert.equal(missing.statusCode, 404);
+    assert.equal(missing.body.code, 'SHOWTIME_NOT_FOUND');
 
-    const streamRes = await fetch(`${base}/showtimes/1/seats/stream`, { signal: controller.signal });
-    assert.equal(streamRes.status, 200);
-    assert.match(streamRes.headers.get('content-type') || '', /text\/event-stream/i);
+    const badOrigin = await connectWs(`${wsBase}/showtimes/1/seats/ws`, {
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(badOrigin.rejected, true);
+    assert.equal(badOrigin.statusCode, 403);
+    assert.equal(badOrigin.body.code, 'ORIGIN_NOT_ALLOWED');
 
-    const reader = streamRes.body.getReader();
-    const state = { buffer: '' };
+    const conn = await connectWs(`${wsBase}/showtimes/1/seats/ws`, {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(conn.rejected, undefined);
+    activeWs = conn.ws;
 
-    const connected = await readNextSseEvent(reader, state);
-    assert.equal(connected.event, 'connected');
-    assert.equal(connected.data.showtime_id, 1);
+    const connected = conn.messages[0] ?? (await nextMessage(activeWs));
+    assert.deepEqual(connected, { event: 'connected', showtime_id: 1 });
 
     // Second connection from same IP is rejected because maxConnectionsPerIp is 1.
-    const second = await fetch(`${base}/showtimes/1/seats/stream`);
-    assert.equal(second.status, 429);
-    assert.equal((await second.json()).code, 'SSE_CONNECTION_LIMIT');
+    const second = await connectWs(`${wsBase}/showtimes/1/seats/ws`);
+    assert.equal(second.rejected, true);
+    assert.equal(second.statusCode, 429);
+    assert.equal(second.body.code, 'WS_CONNECTION_LIMIT');
 
-    const holdRes = await fetch(`${base}/showtimes/1/holds`, {
+    const heldPromise = nextMessage(activeWs);
+    const holdRes = await fetch(`${httpBase}/showtimes/1/holds`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ seat_ids: [10, 11] }),
@@ -162,27 +195,28 @@ test('GET /api/showtimes/:id/seats/stream streams hold and release events over H
     assert.equal(holdRes.status, 201);
     const hold = await holdRes.json();
 
-    const heldEvent = await readNextSseEvent(reader, state);
+    const heldEvent = await heldPromise;
     assert.equal(heldEvent.event, 'seats_updated');
-    assert.equal(heldEvent.data.showtime_id, 1);
-    assert.equal(heldEvent.data.reason, 'held');
-    assert.deepEqual(heldEvent.data.seat_ids, [10, 11]);
-    assert.equal(heldEvent.data.status, 'held');
+    assert.equal(heldEvent.showtime_id, 1);
+    assert.equal(heldEvent.reason, 'held');
+    assert.deepEqual(heldEvent.seat_ids, [10, 11]);
+    assert.equal(heldEvent.status, 'held');
 
-    const releaseRes = await fetch(`${base}/holds/${hold.id}`, {
+    const releasedPromise = nextMessage(activeWs);
+    const releaseRes = await fetch(`${httpBase}/holds/${hold.id}`, {
       method: 'DELETE',
       headers: { 'X-Hold-Token': hold.token },
     });
     assert.equal(releaseRes.status, 204);
 
-    const releasedEvent = await readNextSseEvent(reader, state);
+    const releasedEvent = await releasedPromise;
     assert.equal(releasedEvent.event, 'seats_updated');
-    assert.equal(releasedEvent.data.reason, 'released');
-    assert.deepEqual(releasedEvent.data.seat_ids, [10, 11]);
-    assert.equal(releasedEvent.data.status, 'available');
+    assert.equal(releasedEvent.reason, 'released');
+    assert.deepEqual(releasedEvent.seat_ids, [10, 11]);
+    assert.equal(releasedEvent.status, 'available');
   } finally {
-    controller.abort();
-    seatEvents.closeAll();
+    activeWs?.close();
+    await seatWs.close();
     await new Promise((resolve) => server.close(resolve));
   }
 });

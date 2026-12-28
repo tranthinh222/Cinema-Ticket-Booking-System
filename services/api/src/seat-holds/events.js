@@ -1,31 +1,26 @@
 const DEFAULT_MAX_CONNECTIONS_PER_IP = 10;
 const DEFAULT_MAX_CONNECTIONS_TOTAL = 500;
 const DEFAULT_HEARTBEAT_MS = 25_000;
-
-function formatEvent(event, data) {
-  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-}
+const WS_OPEN = 1;
 
 /**
- * In-memory pub/sub hub for Server-Sent Events (SSE) on showtime seat maps.
- * Keeps connections bounded per IP and globally, sends periodic heartbeats so
- * reverse proxies keep streams open, and cleans up sockets on disconnect.
+ * In-memory pub/sub hub for WebSocket connections on showtime seat maps.
+ * Keeps connections bounded per IP and globally, uses ping/pong heartbeats to
+ * drop dead sockets, and cleans up resources on disconnect or shutdown.
  */
 export function createSeatEventHub({
   maxConnectionsPerIp = DEFAULT_MAX_CONNECTIONS_PER_IP,
   maxConnectionsTotal = DEFAULT_MAX_CONNECTIONS_TOTAL,
   heartbeatMs = DEFAULT_HEARTBEAT_MS,
 } = {}) {
-  /** @type {Map<number, Set<{ res: import('node:http').ServerResponse, cleanup: () => void }>>} */
+  /** @type {Map<number, Set<{ ws: import('ws').WebSocket, cleanup: () => void }>>} */
   const showtimes = new Map();
   /** @type {Map<string, number>} */
   const connectionsByIp = new Map();
   let totalConnections = 0;
 
-  function subscribe({ showtimeId, ip = 'unknown', req, res }) {
-    const normalizedId = Number(showtimeId);
+  function canSubscribe(ip = 'unknown') {
     const clientIp = String(ip || 'unknown');
-
     if (totalConnections >= maxConnectionsTotal) {
       return { ok: false, reason: 'CAPACITY_REACHED' };
     }
@@ -33,21 +28,23 @@ export function createSeatEventHub({
     if (currentIpCount >= maxConnectionsPerIp) {
       return { ok: false, reason: 'IP_LIMIT_REACHED' };
     }
+    return { ok: true };
+  }
 
-    res.status(200);
-    res.set({
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    res.flushHeaders?.();
+  function subscribe({ showtimeId, ip = 'unknown', ws }) {
+    const normalizedId = Number(showtimeId);
+    const clientIp = String(ip || 'unknown');
+    const admission = canSubscribe(clientIp);
+    if (!admission.ok) {
+      return admission;
+    }
 
     let closed = false;
+    let isAlive = true;
     let heartbeat = null;
 
     const subscriber = {
-      res,
+      ws,
       cleanup() {
         if (closed) return;
         closed = true;
@@ -73,21 +70,35 @@ export function createSeatEventHub({
       showtimes.set(normalizedId, listeners);
     }
     listeners.add(subscriber);
-    connectionsByIp.set(clientIp, currentIpCount + 1);
+    connectionsByIp.set(clientIp, (connectionsByIp.get(clientIp) ?? 0) + 1);
     totalConnections += 1;
 
     try {
-      res.write(`retry: 3000\n\n${formatEvent('connected', { showtime_id: normalizedId })}`);
+      ws.send(JSON.stringify({ event: 'connected', showtime_id: normalizedId }));
     } catch {
       subscriber.cleanup();
       return { ok: true, unsubscribe: subscriber.cleanup };
     }
 
+    ws.on?.('pong', () => {
+      isAlive = true;
+    });
+
     if (heartbeatMs > 0) {
       heartbeat = setInterval(() => {
         if (closed) return;
+        if (!isAlive) {
+          subscriber.cleanup();
+          try {
+            ws.terminate?.();
+          } catch {
+            // Ignore already-closed sockets.
+          }
+          return;
+        }
+        isAlive = false;
         try {
-          res.write(': heartbeat\n\n');
+          ws.ping?.();
         } catch {
           subscriber.cleanup();
         }
@@ -95,8 +106,8 @@ export function createSeatEventHub({
       heartbeat.unref?.();
     }
 
-    req?.on?.('close', subscriber.cleanup);
-    res.on?.('close', subscriber.cleanup);
+    ws.on?.('close', subscriber.cleanup);
+    ws.on?.('error', subscriber.cleanup);
 
     return { ok: true, unsubscribe: subscriber.cleanup };
   }
@@ -106,19 +117,22 @@ export function createSeatEventHub({
     const listeners = showtimes.get(normalizedId);
     if (!listeners || listeners.size === 0) return 0;
 
-    const payload = {
+    const payload = JSON.stringify({
+      event: 'seats_updated',
       showtime_id: normalizedId,
       reason,
       ...(Array.isArray(seatIds) && seatIds.length > 0 ? { seat_ids: seatIds } : {}),
       ...(status ? { status } : {}),
       at,
-    };
-    const chunk = formatEvent('seats_updated', payload);
+    });
     let delivered = 0;
 
     for (const subscriber of [...listeners]) {
+      if (subscriber.ws.readyState !== undefined && subscriber.ws.readyState !== WS_OPEN) {
+        continue;
+      }
       try {
-        subscriber.res.write(chunk);
+        subscriber.ws.send(payload);
         delivered += 1;
       } catch {
         subscriber.cleanup();
@@ -132,7 +146,11 @@ export function createSeatEventHub({
       for (const subscriber of [...listeners]) {
         subscriber.cleanup();
         try {
-          subscriber.res.end();
+          if (typeof subscriber.ws.close === 'function') {
+            subscriber.ws.close(1001, 'Server shutting down');
+          } else {
+            subscriber.ws.terminate?.();
+          }
         } catch {
           // Ignore sockets already closed by the peer.
         }
@@ -149,6 +167,7 @@ export function createSeatEventHub({
   }
 
   return {
+    canSubscribe,
     subscribe,
     publish,
     closeAll,

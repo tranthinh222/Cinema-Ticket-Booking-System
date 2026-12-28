@@ -4,7 +4,7 @@ import { ArrowLeft, RefreshCw, TimerOff } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api, buildApiUrl } from "@/lib/api-client";
+import { api, buildWsUrl } from "@/lib/api-client";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { useAuth } from "@/lib/session";
 
@@ -92,41 +92,72 @@ export function Component() {
   });
 
   useEffect(() => {
-    if (!validId || typeof EventSource === "undefined") return undefined;
+    if (!validId || typeof WebSocket === "undefined") return undefined;
 
     const queryKey = ["public", "showtime-seats", showtimeId];
-    const streamUrl = buildApiUrl(`/showtimes/${showtimeId}/seats/stream`);
-    const handleSeatsUpdated = () => {
-      void queryClient.invalidateQueries({ queryKey });
+    const socketUrl = buildWsUrl(`/showtimes/${showtimeId}/seats/ws`);
+    let socket = null;
+    let reconnectTimer = null;
+    let disposed = false;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
     };
 
-    let stream = null;
-    const closeStream = () => {
-      if (!stream) return;
-      stream.removeEventListener("seats_updated", handleSeatsUpdated);
-      stream.close();
-      stream = null;
-    };
-    const openStream = () => {
-      closeStream();
-      stream = new EventSource(streamUrl);
-      stream.addEventListener("seats_updated", handleSeatsUpdated);
+    const handleMessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (payload?.event === "seats_updated") {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+      } catch {
+        // Ignore malformed frames; 15s polling remains as fallback.
+      }
     };
 
-    openStream();
+    const closeSocket = () => {
+      clearReconnectTimer();
+      if (!socket) return;
+      const current = socket;
+      socket = null;
+      current.removeEventListener("message", handleMessage);
+      current.close();
+    };
 
-    // Browser Back/Forward cache (bfcache) or tab suspension can close EventSource
+    const openSocket = () => {
+      if (disposed) return;
+      closeSocket();
+      const nextSocket = new WebSocket(socketUrl);
+      socket = nextSocket;
+      nextSocket.addEventListener("message", handleMessage);
+      nextSocket.addEventListener("close", () => {
+        if (disposed || socket !== nextSocket) return;
+        socket = null;
+        clearReconnectTimer();
+        reconnectTimer = window.setTimeout(() => {
+          reconnectTimer = null;
+          openSocket();
+        }, 3_000);
+      });
+    };
+
+    openSocket();
+
+    // Browser Back/Forward cache (bfcache) or tab suspension can close WebSocket
     // without remounting React, so reconnect and resync when the page returns.
     const handlePageShow = (event) => {
       if (event.persisted) {
-        openStream();
+        openSocket();
         void queryClient.invalidateQueries({ queryKey });
       }
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        if (!stream || stream.readyState === EventSource.CLOSED) {
-          openStream();
+        if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
+          openSocket();
         }
         void queryClient.invalidateQueries({ queryKey });
       }
@@ -135,9 +166,10 @@ export function Component() {
     window.addEventListener("pageshow", handlePageShow);
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => {
+      disposed = true;
       window.removeEventListener("pageshow", handlePageShow);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
-      closeStream();
+      closeSocket();
     };
   }, [validId, showtimeId, queryClient]);
 
