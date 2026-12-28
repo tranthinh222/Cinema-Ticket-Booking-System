@@ -36,6 +36,9 @@ services:
     build:
       context: .
       dockerfile: docker/caddy.Dockerfile
+      args:
+        # Same value as the API's GOOGLE_CLIENT_ID; Vite embeds it at build time.
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     depends_on:
       api:

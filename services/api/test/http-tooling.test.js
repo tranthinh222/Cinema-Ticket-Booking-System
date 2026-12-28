@@ -152,6 +152,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/admin/bookings/{id}/manual-refund',
     '/api/admin/users',
     '/api/admin/users/{id}',
+    '/api/assistant/chat',
     '/api/auth/google',
     '/api/auth/login',
     '/api/auth/logout',

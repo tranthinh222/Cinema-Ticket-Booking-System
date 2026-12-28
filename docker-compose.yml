@@ -76,6 +76,9 @@ services:
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost:5173}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      # Virtual assistant (Google Gemini). Leave the key empty to turn the assistant off.
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite,gemini-flash-lite-latest}
       # Extra browser origins for CORS and the /auth/refresh Origin check (comma-separated).
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       RATE_LIMIT_AUTH_MAX: ${RATE_LIMIT_AUTH_MAX:-}
