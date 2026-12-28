@@ -12,9 +12,19 @@ Core REST API for authentication, cinema setup, pricing, movie catalog, scheduli
 | `src/showtimes/`, `src/seat-holds/` | Screening schedules, format filtering, automatic `started`/`completed` transitions, attendee lists, seat snapshots and temporary inventory claims |
 | `src/bookings/`, `src/webhooks/` | Booking creation, server-side pricing, HMAC payment webhooks and QR ticket issuance |
 | `src/admin-bookings/`, `src/customer-bookings/`, `src/guest-bookings/`, `src/check-in/`, `src/reports/` | Scoped booking reads, customer history, guest operations, QR check-in and sales totals |
+| `src/assistant/` | Virtual assistant (extension): `POST /api/assistant/chat` answers questions about movies, showtimes, prices, combos and the cancellation policy with Google Gemini |
 | `src/db/`, `src/openapi/`, `scripts/`, `test/` | Database migrations (including showtime/hold indexes), seed data, API documentation, benchmark script, Node tests |
 
 The SPA calls Core through `/api`. Core owns `cinema_api` and uses the [Notification Service](../notification/README.md) for verification emails. The [Payment Service](../payment/README.md) owns a separate database. See the [database report](../../docs/database-design.md) for table definitions and cross-service identifiers, and the [Core API performance report](../../docs/api-performance.md) for OpenAPI excerpts, DoS limits, full-API N+1/index audit, and benchmark commands.
+
+## Virtual assistant (extension)
+
+`POST /api/assistant/chat` takes `{ "messages": [{ "role": "user" | "assistant", "content": "..." }] }` (1 to 10 messages, each at most 500 characters, the last one from the user) and returns `{ "reply": "..." }`. The SPA shows it as a floating chat button on customer pages; the panel is lazy-loaded.
+
+- **Data sent to the model:** only public data, refreshed at most once a minute: now-showing and coming-soon movies, active cinemas, on-sale showtimes for the next 7 days with their booking paths, chain-wide ticket prices, active combos and the cancellation policy. No user, booking, phone or email data is sent.
+- **Configuration:** `GEMINI_API_KEY` (server only, from Google AI Studio; never a `VITE_*` variable) and `GEMINI_MODEL` (one model or a comma-separated fallback list, default `gemini-3.5-flash-lite,gemini-flash-lite-latest`; a model that is missing, overloaded or timing out is skipped). Without a key the endpoint returns `503 ASSISTANT_UNAVAILABLE` and the rest of the API is unaffected. The key is sent only in the `x-goog-api-key` header.
+- **Limits and errors:** 10 requests per minute per IP (`ASSISTANT_RATE_LIMIT_MAX`), 12-second timeout per model. Provider failures map to `502 ASSISTANT_UPSTREAM_ERROR`, `503 ASSISTANT_BUSY` (provider quota) or `504 ASSISTANT_TIMEOUT`; the provider's response body is never forwarded. Replies are plain text; the client turns only `/showtimes/{id}/seats` paths into links.
+- **Tests:** `test/assistant.test.js` (mocked Gemini, validation, errors, rate limit, caching) and `test/assistant.integration.test.js` (facts from the seeded catalog, `ASSISTANT_TEST_DATABASE_URL` or `DATABASE_URL`).
 
 ## Run with Docker Compose
 
