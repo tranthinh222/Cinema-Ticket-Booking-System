@@ -10,6 +10,7 @@ function toBooking(row) {
     createdAt: row.created_at,
     status: row.status,
     totalAmount: row.total_amount,
+    refundPending: row.refund_pending,
   };
 }
 
@@ -19,6 +20,7 @@ export const bookingSource = {
     const code = query.code.trim();
     if (code) params.set("code", code);
     if (query.status) params.set("status", query.status);
+    if (query.refund) params.set("refund", query.refund);
     if (role === "admin" && query.cinema) params.set("cinema_id", query.cinema);
 
     const { data, pagination } = await sessionRequest(`/admin/bookings?${params}`, { signal });
@@ -54,7 +56,16 @@ export const bookingSource = {
       refundAmount: row.refund_amount,
       refundPercent: row.refund_percent,
       refundedAt: row.refunded_at,
+      manualRefundReference: row.manual_refund_reference,
+      refundDemoEnabled: row.refund_demo_enabled,
+      customerName: row.customer_name,
+      customerEmail: row.customer_email,
+      customerPhone: row.customer_phone,
     };
+  },
+
+  confirmManualRefund(id, reference) {
+    return sessionRequest(`/admin/bookings/${id}/manual-refund`, { method: "POST", body: { reference } });
   },
 
   async cinemas({ signal }) {
