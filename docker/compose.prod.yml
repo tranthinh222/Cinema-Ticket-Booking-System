@@ -17,6 +17,7 @@ services:
     ports: !reset []
     environment:
       CLIENT_ORIGIN: https://${SITE_DOMAIN:?Set SITE_DOMAIN in .env}
+      REFUND_DEMO_MODE: "true"
       # One reverse proxy (Caddy) sits in front of the API, so trust one hop for req.ip.
       TRUST_PROXY: "1"
       # Demo accounts are public on the Internet, so they must not keep the dev password.
