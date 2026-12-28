@@ -44,6 +44,9 @@ const lines = [
   '# Mailpit UI login (basic auth in Caddy). Replace the hash as described below.',
   'MAILPIT_UI_USER=demo',
   'MAILPIT_UI_PASSWORD_HASH=',
+  '',
+  '# Virtual assistant: paste a Google Gemini API key (empty keeps the assistant off).',
+  'GEMINI_API_KEY=',
 ];
 console.log(lines.join('\n'));
 
