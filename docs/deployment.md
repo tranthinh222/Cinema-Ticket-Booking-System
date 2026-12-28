@@ -72,6 +72,7 @@ The seed creates `admin@cinema.local`, `manager.saomai@cinema.local`, `staff.sao
 - Database backup: `docker compose -f docker-compose.yml -f docker/compose.prod.yml exec postgres pg_dumpall -U postgres > backup.sql`.
 - Certificates and Caddy state live in the `caddy-data` volume; keep it so restarts do not request new certificates.
 - Changing a secret in `.env` needs `up -d` again for the services that read it.
+- Google sign-in: set `GOOGLE_CLIENT_ID` in `.env` and add `https://<domain>` to the OAuth client's **Authorized JavaScript origins** in Google Cloud Console. The API reads it at runtime; the SPA gets it as `VITE_GOOGLE_CLIENT_ID` when the Caddy image is built, so run `up -d --build caddy api` (or redeploy) after changing it. Left empty, the Google button stays hidden.
 
 ## Continuous deployment
 
