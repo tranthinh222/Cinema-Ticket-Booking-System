@@ -6,6 +6,7 @@ import pinoHttp from 'pino-http';
 import routes from './routes/index.js';
 import db from './db/knex.js';
 import { createAdminBookingModule } from './admin-bookings/router.js';
+import { createAssistantRouter, registerAssistantOperations } from './assistant/router.js';
 import { getHttpConfig } from './config/env.js';
 import { createAuthModule } from './auth/router.js';
 import { createBookingModule } from './bookings/router.js';
@@ -49,6 +50,7 @@ export function createApp({
   paymentWebhookStore,
   webhookConfig,
   seatEventHub,
+  assistant,
   rateLimits = null,
   jsonLimit = '100kb',
   trustProxy = process.env.TRUST_PROXY,
@@ -88,6 +90,7 @@ export function createApp({
     registerShowtimeOperations,
     registerSeatHoldOperations,
     checkIn.registerOperations,
+    registerAssistantOperations,
   ];
   if (cinemaWriteAccess !== undefined) {
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
@@ -135,6 +138,7 @@ export function createApp({
   app.use('/api', paymentWebhooks.router);
   app.use('/api', createGuestBookingRouter(database, cancellationStore ? { store: cancellationStore } : { seatEvents }));
   app.use('/api', createReportsRouter(database));
+  app.use('/api', createAssistantRouter(database, assistant));
   app.use(createDocumentationRouter(documentation));
   app.use(errorHandler);
   return app;

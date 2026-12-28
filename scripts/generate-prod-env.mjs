@@ -47,6 +47,9 @@ const lines = [
   '',
   '# Optional Google Sign-In web client ID (public). Used by the API and baked into the SPA build.',
   'GOOGLE_CLIENT_ID=',
+  '',
+  '# Virtual assistant: paste a Google Gemini API key (empty keeps the assistant off).',
+  'GEMINI_API_KEY=',
 ];
 console.log(lines.join('\n'));
 
