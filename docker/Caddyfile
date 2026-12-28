@@ -32,7 +32,7 @@
 	}
 }
 
-# Mock payment gateway that the API redirects customers to.
+# Payment checkout and SePay webhook endpoint.
 {$PAY_DOMAIN} {
 	encode zstd gzip
 	reverse_proxy payment:3001
