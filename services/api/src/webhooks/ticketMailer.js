@@ -64,7 +64,7 @@ export function createTicketMailer({ config, request = fetch, timeoutMs = DEFAUL
 }
 
 export function createCancellationMailer({ config, request = fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  return async function sendCancellationEmail({ booking, refundAmount, refundPercent, refundPending = false }) {
+  return async function sendCancellationEmail({ booking, refundAmount, refundPercent }) {
     const settings = config ?? getNotificationConfig();
     const response = await request(`${String(settings.url).replace(/\/+$/, '')}/api/notifications/emails`, {
       method: 'POST',
@@ -73,7 +73,7 @@ export function createCancellationMailer({ config, request = fetch, timeoutMs = 
         type: 'booking_cancelled', to: booking.customer_email, referenceId: booking.id,
         idempotencyKey: `booking_cancelled:booking:${booking.id}`,
         data: { customerName: booking.customer_name, bookingCode: booking.code,
-          movieTitle: booking.movie_title, startsAt: toIsoDateTime(booking.starts_at), refundAmount, refundPercent, refundPending },
+          movieTitle: booking.movie_title, startsAt: toIsoDateTime(booking.starts_at), refundAmount, refundPercent },
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });

@@ -1,12 +1,10 @@
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireInternalApiKey } from '../middlewares/internalAuth.js';
 import { deliverWebhookWithRetry, retryPendingWebhooks } from '../services/webhookService.js';
 
 const PG_INT4_MAX = 2_147_483_647;
-const sepayCheckoutClientPath = fileURLToPath(new URL('../public/sepay-checkout.js', import.meta.url));
 
 const STATUS_LABELS = {
   pending: 'Đang chờ thanh toán',
@@ -396,39 +394,6 @@ function renderMockCheckoutHtml(transaction, { token = null } = {}) {
 </html>`;
 }
 
-function renderSepayCheckoutHtml(transaction, config, confirmation) {
-  const memo = `${config.prefix}${transaction.booking_code}`;
-  const receiver = config.vaNumber || config.accountNumber;
-  const qrUrl = new URL('https://vietqr.app/img');
-  qrUrl.searchParams.set('acc', receiver);
-  qrUrl.searchParams.set('bank', config.bankCode);
-  qrUrl.searchParams.set('amount', String(transaction.amount));
-  qrUrl.searchParams.set('des', memo);
-  qrUrl.searchParams.set('template', 'compact');
-  const pending = transaction.status === 'pending';
-  const awaitingCore = transaction.status === 'succeeded' && confirmation?.verdict !== true;
-  const displayStatus = awaitingCore ? 'Đang đối chiếu với đơn đặt vé' : (STATUS_LABELS[transaction.status] || transaction.status);
-  const returnLink = escapeHtml(buildReturnUrlWithStatus(transaction));
-  return `<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>StarReel · Thanh toán chuyển khoản</title>
-<style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font:16px system-ui,sans-serif;background:#1a1030;color:#f8f5ff}
-main{width:min(100%,480px);padding:28px;border:1px solid #68478c;border-radius:20px;background:#291445;box-shadow:0 18px 45px #09001566}
-h1{font-size:1.55rem;margin:0 0 8px}p{line-height:1.5;color:#d4c3e8}.qr{display:block;width:min(100%,300px);height:auto;margin:20px auto;border-radius:12px;background:white}.qr[hidden]{display:none}
-dl{display:grid;grid-template-columns:1fr auto;gap:12px;padding:16px;background:#1c0e32;border-radius:12px}dt{color:#cbb6df}dd{margin:0;text-align:right;font-weight:700;overflow-wrap:anywhere}
-a{color:#ffd86b}a:focus-visible{outline:3px solid #ffd86b;outline-offset:4px}.note{font-size:.9rem}
-</style>${pending || (awaitingCore && confirmation?.status === 'pending_core') ? '<script src="/payments/sepay-checkout.js" defer></script>' : ''}</head><body><main><h1 id="payment-heading">${pending ? 'Quét mã để thanh toán' : 'Trạng thái thanh toán'}</h1>
-<p id="payment-description">${pending ? 'Chuyển đúng số tiền và giữ nguyên nội dung chuyển khoản. Trang sẽ tự cập nhật sau khi ngân hàng xác nhận.' : awaitingCore ? 'Đã ghi nhận tiền chuyển khoản nhưng đơn đặt vé chưa được xác nhận. Vui lòng không chuyển thêm tiền và liên hệ hỗ trợ nếu trạng thái không cập nhật.' : 'Giao dịch không còn chờ thanh toán.'}</p>
-${config.environment === 'sandbox' ? '<p class="note">Môi trường thử nghiệm: chỉ dùng tính năng mô phỏng giao dịch trên SePay, không chuyển tiền thật.</p>' : ''}
-${pending ? `<img id="payment-qr" class="qr" src="${escapeHtml(qrUrl.toString())}" width="300" height="300" alt="Mã VietQR thanh toán đơn vé" loading="eager">` : ''}
-<dl><dt>Số tiền</dt><dd>${escapeHtml(formatVnd(transaction.amount))}</dd>
-<dt>Ngân hàng</dt><dd>${escapeHtml(config.bankCode)}</dd><dt>Số tài khoản nhận</dt><dd>${escapeHtml(receiver)}</dd>
-<dt>Nội dung</dt><dd>${escapeHtml(memo)}</dd><dt>Trạng thái</dt><dd id="payment-status" role="status" aria-live="polite">${escapeHtml(displayStatus)}</dd></dl>
-<p id="payment-note" class="note">${pending ? 'Nếu đã chuyển khoản, vui lòng chờ xác nhận. Không chuyển lần thứ hai khi giao dịch đang xử lý.' : awaitingCore ? 'Hãy giữ lại mã giao dịch ngân hàng để được hỗ trợ đối soát.' : `<a href="${returnLink}">Quay lại đơn đặt vé</a>`}</p>
-</main></body></html>`;
-}
-
 function sendValidationError(res, zodError) {
   return res.status(400).json({
     error: {
@@ -508,8 +473,6 @@ export function createPaymentsRouter({
   publicBaseUrl = 'http://localhost:3001',
   allowedReturnOrigins = ['http://localhost:5173'],
   checkoutTokenSecret = null,
-  paymentProvider = 'mock',
-  sepayConfig = {},
   webhookMaxAttempts = 3,
   webhookMaxTotalAttempts = 8,
   webhookRetryDelaysMs,
@@ -522,7 +485,6 @@ export function createPaymentsRouter({
   const safeHttpUrl = buildSafeHttpUrlSchema(allowedReturnOrigins);
   const createPaymentSchema = z.object({
     bookingId: z.number().int().positive().max(PG_INT4_MAX),
-    bookingCode: z.string().regex(/^[A-Z2-9]{8}$/).optional(),
     amount: z.number().int().positive().max(PG_INT4_MAX),
     idempotencyKey: z.string().trim().min(4).max(128),
     returnUrl: safeHttpUrl,
@@ -587,9 +549,6 @@ export function createPaymentsRouter({
       if (!parsed.success) {
         return sendValidationError(res, parsed.error);
       }
-      if (paymentProvider === 'sepay' && !parsed.data.bookingCode) {
-        return res.status(400).json({ error: { code: 'BOOKING_CODE_REQUIRED', message: 'Booking code is required for SePay' } });
-      }
 
       const result = await store.createTransaction(parsed.data);
       if (result.conflict) {
@@ -616,9 +575,6 @@ export function createPaymentsRouter({
   });
 
   router.post('/refunds', internalAuth, async (req, res, next) => {
-    if (paymentProvider === 'sepay') {
-      return res.status(501).json({ error: { code: 'REFUND_UNAVAILABLE', message: 'Automatic bank refunds are not available' } });
-    }
     if (!requireStore(res)) return;
     const parsed = refundSchema.safeParse(req.body);
     if (!parsed.success) return sendValidationError(res, parsed.error);
@@ -688,41 +644,6 @@ export function createPaymentsRouter({
     return transaction;
   }
 
-  router.get('/sepay-checkout.js', (req, res) => {
-    res.sendFile(sepayCheckoutClientPath);
-  });
-
-  router.get('/:id/status', async (req, res, next) => {
-    if (paymentProvider !== 'sepay') return res.sendStatus(404);
-    if (!requireStore(res)) return;
-    const transactionId = requireTransactionId(req, res);
-    if (transactionId === null) return;
-    res.set('Cache-Control', 'no-store');
-
-    try {
-      const transaction = await store.getTransactionById(transactionId);
-      if (!transaction) return res.sendStatus(404);
-      if (checkoutTokenSecret && !verifyCheckoutToken(req.query.token, transaction, checkoutTokenSecret)) {
-        return res.sendStatus(403);
-      }
-
-      const resolvedTransaction = await resolveExpiredIfPending(transaction);
-      const confirmation = resolvedTransaction.status === 'succeeded' && store.getSepayConfirmation
-        ? await store.getSepayConfirmation(resolvedTransaction.id) : null;
-      const awaitingCore = resolvedTransaction.status === 'succeeded' && confirmation?.verdict !== true;
-      return res.json({
-        status: resolvedTransaction.status,
-        label: awaitingCore ? 'Đang đối chiếu với đơn đặt vé' : (STATUS_LABELS[resolvedTransaction.status] || resolvedTransaction.status),
-        awaitingCore,
-        confirmed: resolvedTransaction.status === 'succeeded' && confirmation?.verdict === true,
-        keepPolling: resolvedTransaction.status === 'pending' || (awaitingCore && confirmation?.status === 'pending_core'),
-        returnUrl: buildReturnUrlWithStatus(resolvedTransaction),
-      });
-    } catch (error) {
-      return next(error);
-    }
-  });
-
   router.get('/:id', async (req, res, next) => {
     const wantsHtml = req.accepts(['json', 'html']) === 'html';
     if (!wantsHtml) {
@@ -775,18 +696,6 @@ export function createPaymentsRouter({
 
       const resolvedTransaction = await resolveExpiredIfPending(transaction);
 
-      if (paymentProvider === 'sepay') {
-        const confirmation = resolvedTransaction.status === 'succeeded' && store.getSepayConfirmation
-          ? await store.getSepayConfirmation(resolvedTransaction.id) : null;
-        if (resolvedTransaction.status === 'succeeded' && confirmation?.verdict === true) {
-          return res.redirect(303, buildReturnUrlWithStatus(resolvedTransaction));
-        }
-        if (!resolvedTransaction.booking_code) {
-          return res.status(503).json({ error: { code: 'PAYMENT_NOT_READY', message: 'Payment is not ready' } });
-        }
-        return res.status(200).type('html').send(renderSepayCheckoutHtml(resolvedTransaction, sepayConfig, confirmation));
-      }
-
       const token = checkoutTokenSecret ? createCheckoutToken(resolvedTransaction, checkoutTokenSecret) : null;
       return res.status(200).type('html').send(renderMockCheckoutHtml(resolvedTransaction, { token }));
     } catch (error) {
@@ -795,7 +704,6 @@ export function createPaymentsRouter({
   });
 
   router.post('/:id/complete', async (req, res, next) => {
-    if (paymentProvider === 'sepay') return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } });
     if (!requireStore(res)) return;
     const transactionId = requireTransactionId(req, res);
     if (transactionId === null) return;

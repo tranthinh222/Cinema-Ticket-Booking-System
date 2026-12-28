@@ -2,6 +2,3 @@
 d5a0a9fff27dddd26826b3e29581f4ea5db08337:services/api/test/payment-webhook.test.js:generic-api-key:321
 bf513bd206e8e03457a991bb7e449fc51c3bb29d:services/api/test/notification-s2s.contract.test.js:generic-api-key:64
 4a694316dfa610501d8c7247289f70db4a5cf2a2:services/payment/test/expiration.test.js:generic-api-key:8
-7ace36e88d77318566fbdafc2ca9e69f6dd86fba:.env.example:generic-api-key:59
-7ace36e88d77318566fbdafc2ca9e69f6dd86fba:services/payment/.env.example:generic-api-key:42
-7ace36e88d77318566fbdafc2ca9e69f6dd86fba:services/payment/test/db.integration.test.js:generic-api-key:220

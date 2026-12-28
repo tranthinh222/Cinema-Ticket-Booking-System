@@ -12,13 +12,11 @@ import * as showtimes from '../src/db/migrations/20261205000000_create_showtimes
 import * as seatHolds from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import * as bookingsMigration from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
 import * as addRefunds from '../src/db/migrations/20261227000000_add_booking_refunds.js';
-import * as addManualRefunds from '../src/db/migrations/20261229000000_add_manual_refunds.js';
 import { seed as seedCinemaSetup } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedMovieCatalog } from '../src/db/seeds/20261203000300_movie_catalog.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
 import { createGuestBookingStore } from '../src/guest-bookings/store.js';
-import { HttpError } from '../src/errors/httpError.js';
 
 const connection = process.env.BOOKINGS_TEST_DATABASE_URL || process.env.DATABASE_URL;
 
@@ -54,7 +52,6 @@ test(
       seatHolds,
       bookingsMigration,
       addRefunds,
-      addManualRefunds,
     ]) {
       await migration.up(trx);
     }
@@ -269,26 +266,6 @@ test(
     assert.equal((await trx('payment_events').where({ booking_id: pending.id, type: 'payment.succeeded' }).first('amount')).amount, pending.total_amount);
     await assert.rejects(cancellationStore.cancel(pending.code, '0900000002'), { status: 409 });
     assert.equal(refundCalls.length, 1);
-
-    // A SePay cancellation releases the seat but keeps the bank refund pending.
-    const manualStart = new Date(Date.now() + 40 * 24 * 3_600_000);
-    await trx('showtimes').where({ id: confirmed.showtime_id }).update({
-      starts_at: manualStart, ends_at: new Date(manualStart.getTime() + 90 * 60_000),
-    });
-    await trx('tickets').where({ booking_id: confirmed.id }).update({ checked_in_at: null, checked_in_by: null });
-    const sent = [];
-    const manualStore = createGuestBookingStore(trx, {
-      paymentClient: { refundPayment: async () => { throw new HttpError(409, 'Unavailable', { code: 'REFUND_UNAVAILABLE' }); } },
-      sendCancellationEmail: async (payload) => { sent.push(payload); },
-    });
-    const manual = await manualStore.cancelForCustomer(confirmed.code, confirmed.user_id);
-    assert.equal(manual.status, 'cancelled');
-    assert.equal(manual.refundedAt, null);
-    assert.equal(manual.refundAmount, confirmed.total_amount);
-    assert.equal(sent[0].refundPending, true);
-    assert.equal((await trx('bookings').where({ id: confirmed.id }).first('refunded_at')).refunded_at, null);
-    assert.equal((await trx('tickets').where({ booking_id: confirmed.id, status: 'active' }).count('id as count').first()).count, '0');
-    await assert.rejects(manualStore.cancelForCustomer(confirmed.code, confirmed.user_id), { status: 409 });
 
     // Rollback and re-apply cleanly
     await bookingsMigration.down(trx);

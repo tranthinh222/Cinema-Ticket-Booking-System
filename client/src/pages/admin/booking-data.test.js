@@ -35,7 +35,7 @@ it("sends the bearer and abort signal, and maps filters, pagination and list DTO
   );
   expect(result).toEqual({ rows: [{
     id: 16, code: "DEMOBK01", status: "confirmed", createdAt: summary.created_at,
-    totalAmount: 115000, cinemaName: "Sao Mai", refundPending: undefined,
+    totalAmount: 115000, cinemaName: "Sao Mai",
   }], totalPages: 3 });
   const [path, options] = fetch.mock.calls[0];
   expect(path).toBe(apiPath("/admin/bookings?page=2&limit=20&code=Demo+%2B01&status=confirmed&cinema_id=1"));
@@ -51,18 +51,6 @@ it("keeps manager requests scoped by the server and preserves the admin-only hel
   expect(fetch.mock.calls[0][0]).toBe(apiPath("/admin/bookings?page=1&limit=20"));
   await expect(adminRequest("/cinemas", { method: "POST" })).rejects.toMatchObject({ status: 403 });
   expect(fetch).toHaveBeenCalledTimes(1);
-});
-
-it("sends the pending-refund filter and records a manual transfer with the session", async () => {
-  const fetch = vi.fn().mockResolvedValueOnce(json({ data: [], pagination: { totalPages: 0 } }))
-    .mockResolvedValueOnce(json({ id: 16, refunded_at: summary.created_at, manual_refund_reference: "BANK-REF-1" }));
-  vi.stubGlobal("fetch", fetch);
-  bindSession(session);
-  await bookingSource.list({ code: "", status: "", refund: "pending", cinema: "", page: 1, pageSize: 20 }, { role: "manager" });
-  expect(fetch.mock.calls[0][0]).toBe(apiPath("/admin/bookings?page=1&limit=20&refund=pending"));
-  await bookingSource.confirmManualRefund(16, "BANK-REF-1");
-  expect(fetch.mock.calls[1][0]).toBe(apiPath("/admin/bookings/16/manual-refund"));
-  expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({ reference: "BANK-REF-1" });
 });
 
 it("maps details using the stored values and discards fields outside the UI DTO", async () => {
@@ -81,7 +69,7 @@ it("maps details using the stored values and discards fields outside the UI DTO"
   bindSession(session);
   expect(await bookingSource.detail(16, {})).toEqual({
     id: 16, code: "DEMOBK01", status: "confirmed", createdAt: summary.created_at,
-    totalAmount: 115000, cinemaName: "Sao Mai", refundPending: undefined,
+    totalAmount: 115000, cinemaName: "Sao Mai",
     showtime: { startsAt: summary.created_at, format: "2D", roomName: "Phòng 1", movieTitle: "Phim" },
     seatsAmount: 60000,
     combosAmount: 55000,
@@ -89,14 +77,6 @@ it("maps details using the stored values and discards fields outside the UI DTO"
     combos: [{ name: "Combo", quantity: 1, unitPrice: 55000 }],
     confirmedAt: summary.created_at,
     cancelledAt: null,
-    refundAmount: undefined,
-    refundPercent: undefined,
-    refundedAt: undefined,
-    manualRefundReference: undefined,
-    refundDemoEnabled: undefined,
-    customerName: undefined,
-    customerEmail: undefined,
-    customerPhone: undefined,
   });
   expect(fetch.mock.calls[0][0]).toBe(apiPath("/admin/bookings/16"));
 });

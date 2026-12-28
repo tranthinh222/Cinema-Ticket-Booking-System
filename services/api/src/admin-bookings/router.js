@@ -7,7 +7,7 @@ import { paginate } from '../middlewares/paginate.js';
 import { scopeToCinema } from '../middlewares/scopeToCinema.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
-import { bookingDetail, bookingListQuery, bookingParams, bookingSummary, manualRefundBody } from './schemas.js';
+import { bookingDetail, bookingListQuery, bookingParams, bookingSummary } from './schemas.js';
 import { createAdminBookingStore } from './store.js';
 
 const path = '/admin/bookings';
@@ -48,19 +48,11 @@ function registerOperations(registry, shared) {
       404: jsonResponse('Booking not found in the permitted scope', shared.apiError.extend({ code: z.literal('NOT_FOUND') })),
     },
   });
-  registry.registerPath({
-    method: 'post', tags: ['Admin bookings'], security: [{ bearerAuth: [] }],
-    path: '/api' + path + '/{id}/manual-refund',
-    summary: 'Record a completed manual bank refund for a cancelled booking',
-    request: { params: bookingParams, body: { required: true, content: { 'application/json': { schema: manualRefundBody } } } },
-    responses: { ...errors, 200: jsonResponse('Recorded manual refund', z.object({ id: z.number(), refunded_at: z.iso.datetime(), manual_refund_reference: z.string() })),
-      404: jsonResponse('Booking not found in scope', shared.apiError), 409: jsonResponse('Refund not pending', shared.apiError) },
-  });
 }
 
-export function createAdminBookingModule(database, { refundDemoMode = false } = {}) {
+export function createAdminBookingModule(database) {
   const router = Router();
-  const store = createAdminBookingStore(database, { refundDemoMode });
+  const store = createAdminBookingStore(database);
 
   router.get(path, noStore, authenticate, roles, validate({ query: bookingListQuery }),
     scopeToCinema(), paginate, async (req, res) => {
@@ -74,13 +66,6 @@ export function createAdminBookingModule(database, { refundDemoMode = false } = 
   router.get(path + '/:id', noStore, authenticate, roles, validate({ params: bookingParams }),
     scopeToCinema(), async (req, res) => {
       res.json(await store.get(res.locals.validated.params.id, res.locals.cinemaScope));
-    });
-
-  router.post(path + '/:id/manual-refund', noStore, authenticate, roles,
-    validate({ params: bookingParams, body: manualRefundBody }), scopeToCinema(), async (req, res) => {
-      const { id } = res.locals.validated.params;
-      const { reference } = res.locals.validated.body;
-      res.json(await store.confirmManualRefund(id, res.locals.cinemaScope, req.user.id, reference));
     });
 
   return { router, registerOperations };

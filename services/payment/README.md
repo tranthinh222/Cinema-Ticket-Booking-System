@@ -2,8 +2,6 @@
 
 Mock payment gateway and HMAC-SHA256 webhook delivery service for the Cinema Ticket Booking System. Express 5 and Zod handle HTTP validation and OpenAPI generation, while Knex manages the dedicated `cinema_payment` PostgreSQL database (`payment_transactions` and `webhook_deliveries`). See the [database design](../../docs/database-design.md#payment) for table ownership and constraints.
 
-SePay VietQR, webhook configuration, and manual-refund operations are documented in [SePay Test mode setup](../../docs/sepay-sandbox-setup.md). The default `mock` provider uses a simulated checkout and refund; `sepay` uses bank-transfer confirmation and does not simulate refunds.
-
 ## Architecture & Key Modules
 
 - [`src/app.js`](src/app.js) — Express app factory with Helmet CSP (`formAction` restricted to `'self'` + `ALLOWED_RETURN_ORIGINS`), `pino-http` request correlation (`x-request-id`), and JSON size limits (`100kb`).
@@ -193,14 +191,6 @@ Compose reads the [root environment template](../../.env.example). For a standal
 - `PAYMENT_EXPIRY_MINUTES` — Fallback transaction lifetime in minutes when `expiresAt` is omitted (default `10`).
 - `PAYMENT_EXPIRY_INTERVAL_MS` — Expiration worker polling interval in ms; `0` disables (default `30000`).
 - `PAYMENT_EXPIRY_BATCH_SIZE` — Max expired pending transactions updated per tick (default `50`).
-- `PAYMENT_PROVIDER` — `mock` (default) or `sepay`. SePay requires a booking code and disables the mock completion endpoint.
-- `SEPAY_ENV` — `sandbox` or `production`; chooses the API v2 host for reconciliation.
-- `SEPAY_BANK_ACCOUNT_ID`, `SEPAY_BANK_CODE`, `SEPAY_BANK_ACCOUNT_NUMBER`, `SEPAY_VA_NUMBER` — Linked receiving account, bank, and optional official VA.
-- `SEPAY_PAYMENT_CODE_PREFIX` — Payment memo prefix, default `SR`.
-- `SEPAY_WEBHOOK_SECRET` — Secret used by SePay to sign the incoming webhook; distinct from `WEBHOOK_HMAC_SECRET`.
-- `SEPAY_API_TOKEN`, `SEPAY_RECONCILE_INTERVAL_MS` — API v2 token and reconciliation interval (default 2 minutes; `0` disables polling).
-
-The public SePay receiver is `POST /payments/webhooks/sepay`. It verifies the timestamp and HMAC over the raw JSON body, stores each event idempotently, and confirms a booking only for an exact, on-time transfer to the configured account. A background worker checks API v2 for missed webhooks. See [SePay Test mode setup](../../docs/sepay-sandbox-setup.md) for dashboard settings, simulation, and the deployed URL. Paid SePay bookings cannot use the simulated refund endpoint: it returns `REFUND_UNAVAILABLE`; Core API cancels eligible bookings with a pending manual refund for cinema staff to transfer and record.
 
 ---
 

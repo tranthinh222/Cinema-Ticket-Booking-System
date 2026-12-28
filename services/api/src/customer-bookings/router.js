@@ -19,7 +19,6 @@ const booking = z.object({
   refund_amount: z.number().int().nonnegative(),
   refund_percent: z.union([z.literal(70), z.literal(100)]).nullable(),
   refunded_at: z.iso.datetime().nullable(),
-  refund_simulated: z.boolean(),
   cancellation: z.object({ eligible: z.boolean(), refundPercent: z.number(), refundAmount: z.number(), fullRefundDeadline: z.iso.datetime(), deadline: z.iso.datetime() }),
   showtime: z.object({
     starts_at: z.iso.datetime(),
