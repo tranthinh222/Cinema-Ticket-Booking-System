@@ -52,7 +52,7 @@ function HistoryItem({ booking, onCancelled }) {
       {booking.cancellation?.eligible && <Button type="button" variant="destructive" onClick={() => { setCancelError(""); setConfirmOpen(true); }}>Hủy vé</Button>}
       {cancelError && <p role="alert" className="text-sm text-destructive">{cancelError}</p>}
       <Dialog.Root open={confirmOpen} onOpenChange={(open) => { if (!cancel.isPending) setConfirmOpen(open); }}>
-        <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" /><Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-xl border bg-card p-6 shadow-xl">
+        <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-40 bg-black/50" /><Dialog.Content className="dark theme-cinema fixed left-1/2 top-1/2 z-50 max-h-[calc(100dvh-2rem)] w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border bg-card p-6 text-card-foreground shadow-2xl shadow-black/50">
           <Dialog.Title className="text-xl font-semibold">Xác nhận hủy cả đơn vé?</Dialog.Title>
           <Dialog.Description className="mt-2 text-sm text-muted-foreground">Thao tác này không thể hoàn tác. Số tiền hoàn được tính lại tại thời điểm xác nhận.</Dialog.Description>
           <p className="mt-4 text-sm">Số tiền hoàn dự kiến: <strong>{formatVnd(booking.cancellation?.refundAmount ?? 0)}{booking.cancellation?.refundPercent ? ` (${booking.cancellation.refundPercent}%)` : " · Đơn chưa thanh toán"}</strong></p>
