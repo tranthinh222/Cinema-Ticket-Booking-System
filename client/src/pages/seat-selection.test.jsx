@@ -245,4 +245,62 @@ describe("SeatSelectionPage (SeatMap)", () => {
     expect(alert.textContent).toContain("người khác giữ");
     await waitFor(() => expect(seatFetches).toBeGreaterThanOrEqual(2));
   });
+
+  it("subscribes to SSE seat updates, refreshes seat status, and closes on unmount", async () => {
+    const instances = [];
+    class FakeEventSource {
+      constructor(url) {
+        this.url = url;
+        this.listeners = new Map();
+        this.close = vi.fn();
+        instances.push(this);
+      }
+
+      addEventListener(type, handler) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type).add(handler);
+      }
+
+      removeEventListener(type, handler) {
+        this.listeners.get(type)?.delete(handler);
+      }
+
+      emit(type, payload = {}) {
+        for (const handler of this.listeners.get(type) ?? []) {
+          handler({ data: JSON.stringify(payload) });
+        }
+      }
+    }
+
+    vi.stubGlobal("EventSource", FakeEventSource);
+
+    let currentSeats = SEATS;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/showtimes/12") return jsonResponse(SHOWTIME);
+        if (path === "/api/showtimes/12/seats") return jsonResponse({ data: currentSeats });
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    const view = renderSeatSelection();
+
+    const a1Initial = await screen.findByRole("button", { name: /A1 \(Ghế thường\) - Còn trống/ });
+    expect(a1Initial.disabled).toBe(false);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].url).toBe("/api/showtimes/12/seats/stream");
+
+    currentSeats = SEATS.map((seat) =>
+      seat.seat_id === 1 ? { ...seat, status: "held" } : seat,
+    );
+    instances[0].emit("seats_updated", { showtime_id: 12, reason: "held", seat_ids: [1] });
+
+    const a1Held = await screen.findByRole("button", { name: /A1 \(Ghế thường\) - Đang được giữ/ });
+    expect(a1Held.disabled).toBe(true);
+
+    view.unmount();
+    expect(instances[0].close).toHaveBeenCalledTimes(1);
+  });
 });
