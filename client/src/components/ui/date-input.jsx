@@ -66,7 +66,7 @@ export function DateInput({ type = "date", value = "", onChange, className, ...p
         }} />
         {withTime && <div className="mt-3 flex items-end gap-2 border-t pt-3">
           <label className="grid flex-1 gap-1 text-sm font-medium">Giờ chiếu
-            <input type="text" inputMode="numeric" maxLength={5} placeholder="HH:mm" value={timeDraft} className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm" onChange={(event) => {
+            <input type="text" inputMode="numeric" maxLength={5} placeholder="HH:mm" value={timeDraft} className="h-11 w-full rounded-lg border border-input bg-card px-3 text-sm placeholder:text-muted-foreground" onChange={(event) => {
               const time = event.target.value;
               setTimeEditing({ source: value, text: time });
               if (/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) changeValue(`${value.slice(0, 10) || vietnamToday()}T${time}`);
