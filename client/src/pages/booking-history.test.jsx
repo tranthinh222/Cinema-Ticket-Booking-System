@@ -88,6 +88,14 @@ it("preserves the destination through sign-in, then sends the session and shows 
   expect(historyRequests[0].options.headers.get("Authorization")).toBe("Bearer fixture-session");
 });
 
+it("shows a completed demo refund as refunded in booking history", async () => {
+  reply = () => result([{ ...booking, status: "cancelled", refund_amount: 195000, refund_percent: 100,
+    refunded_at: "2026-12-16T10:00:00.000Z", refund_simulated: true }]);
+  open();
+  await signIn();
+  expect(await screen.findByText(/Đã hoàn tiền 195\.000.*\(100%\)/)).toBeTruthy();
+});
+
 it("uses the API page, shows loading and keeps private data out of the cache after sign-out", async () => {
   let resolvePage;
   reply = (url) => url.searchParams.get("page") === "2"
@@ -153,7 +161,7 @@ it("confirms the refund quote and refreshes history after account cancellation",
   cancelReply = (options) => {
     expect(options.method).toBe("POST");
     current = { ...active, status: "cancelled", refund_amount: 195000, refund_percent: 100, cancellation: { ...active.cancellation, eligible: false } };
-    return json({ status: "cancelled", refundAmount: 195000, refundPercent: 100 });
+    return json({ status: "cancelled", refundAmount: 195000, refundPercent: 100, refundedAt: new Date().toISOString() });
   };
   open();
   await signIn();
@@ -163,4 +171,40 @@ it("confirms the refund quote and refreshes history after account cancellation",
   fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy" }));
   await screen.findByText(/Đã hủy · Đã hoàn 195\.000/);
   await waitFor(() => expect(historyRequests.length).toBeGreaterThan(1));
+});
+
+it("shows the SePay refund limitation without marking the booking cancelled", async () => {
+  const startsAt = new Date(Date.now() + 48 * 3_600_000).toISOString();
+  const active = { ...booking, showtime: { ...booking.showtime, starts_at: startsAt },
+    cancellation: { eligible: true, refundPercent: 100, refundAmount: 195000 } };
+  reply = () => result([active]);
+  cancelReply = () => json({ error: "private detail", code: "REFUND_UNAVAILABLE" }, 409);
+  open();
+  await signIn();
+  await screen.findByText(booking.code);
+  fireEvent.click(screen.getByRole("button", { name: "Hủy vé" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Vé chưa bị hủy/);
+  expect(screen.getByText("Đã xác nhận")).toBeTruthy();
+  expect(screen.queryByText("private detail")).toBeNull();
+});
+
+it("shows a pending manual refund after cancellation", async () => {
+  const startsAt = new Date(Date.now() + 48 * 3_600_000).toISOString();
+  const active = { ...booking, showtime: { ...booking.showtime, starts_at: startsAt },
+    cancellation: { eligible: true, refundPercent: 100, refundAmount: 195000 } };
+  let current = active;
+  reply = () => result([current]);
+  cancelReply = () => {
+    current = { ...active, status: "cancelled", refund_amount: 195000, refund_percent: 100, refunded_at: null,
+      cancellation: { ...active.cancellation, eligible: false } };
+    return json({ status: "cancelled", refundAmount: 195000, refundPercent: 100, refundedAt: null });
+  };
+  open();
+  await signIn();
+  await screen.findByText(booking.code);
+  fireEvent.click(screen.getByRole("button", { name: "Hủy vé" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy" }));
+  expect(await screen.findByText(/đang chờ rạp xử lý thủ công/)).toBeTruthy();
+  expect(await screen.findByText(/Chờ rạp hoàn thủ công/)).toBeTruthy();
 });
