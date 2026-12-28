@@ -16,8 +16,7 @@ test("guest booking lookup and cancellation are keyboard accessible", async ({ p
   await page.route("**/api/guest-bookings/GUEST123", route => route.fulfill({ json: booking }));
   await page.route("**/api/guest-bookings/GUEST123/cancel", route => {
     sentPhone = route.request().postDataJSON().phone;
-    return route.fulfill({ json: { ...booking, status: "cancelled", refundAmount: 120000, refundPercent: 100, refundedAt: null,
-      cancellation: { ...booking.cancellation, eligible: false } } });
+    return route.fulfill({ json: { ...booking, status: "cancelled", refundAmount: 120000, refundPercent: 100, cancellation: { ...booking.cancellation, eligible: false } } });
   });
   await page.goto("/guest-bookings");
   await page.getByRole("textbox", { name: "Mã đặt vé" }).fill("GUEST123");
@@ -40,7 +39,7 @@ test("guest booking lookup and cancellation are keyboard accessible", async ({ p
   await expect(page.getByRole("button", { name: "Giữ vé" })).toBeFocused();
   await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
   expect(sentPhone).toBe("0900000001");
-  await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé · Khoản hoàn" })).toContainText("đang chờ rạp xử lý thủ công");
+  await expect(page.getByRole("status").filter({ hasText: "Đã hủy · Đã hoàn" })).toBeVisible();
 });
 
 test("signed-in customer cancels an owned booking directly from lookup", async ({ page }) => {
@@ -57,7 +56,7 @@ test("signed-in customer cancels an owned booking directly from lookup", async (
   await page.route("**/api/bookings/mine/ACCOUNT1/cancel", (route) => {
     expect(route.request().headers().authorization).toBe("Bearer fixture-session");
     cancelled = true;
-    return route.fulfill({ json: { ...owned, status: "cancelled", refundAmount: 120000, refundPercent: 100, refundedAt: null,
+    return route.fulfill({ json: { ...owned, status: "cancelled", refundAmount: 120000, refundPercent: 100,
       cancellation: { ...owned.cancellation, eligible: false } } });
   });
   await page.setViewportSize({ width: 360, height: 800 });
@@ -75,7 +74,7 @@ test("signed-in customer cancels an owned booking directly from lookup", async (
   await page.keyboard.press("Enter");
   await expect(page.getByRole("dialog", { name: "Xác nhận hủy cả đơn vé?" })).toBeVisible();
   await page.getByRole("button", { name: "Xác nhận hủy vé" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Đã hủy vé · Khoản hoàn" })).toContainText("đang chờ rạp xử lý thủ công");
+  await expect(page.getByRole("status").filter({ hasText: "Đã hủy · Đã hoàn" })).toBeVisible();
   expect(cancelled).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

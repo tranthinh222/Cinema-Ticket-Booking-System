@@ -25,14 +25,6 @@ export function createPaymentClient({ config, request = fetch, timeoutMs = DEFAU
       } catch {
         throw new HttpError(503, 'Dịch vụ thanh toán chưa sẵn sàng.', { code: 'PAYMENT_SERVICE_UNAVAILABLE' });
       }
-      if (response.status === 501) {
-        let errorCode;
-        try { errorCode = (await response.json())?.error?.code; }
-        catch { /* Keep an invalid upstream response private. */ }
-        if (errorCode === 'REFUND_UNAVAILABLE') {
-          throw new HttpError(409, 'Chưa hỗ trợ hoàn tiền tự động cho phương thức thanh toán này. Vé chưa bị hủy; vui lòng liên hệ rạp để được hỗ trợ.', { code: 'REFUND_UNAVAILABLE' });
-        }
-      }
       if (!response.ok) {
         await response.body?.cancel?.().catch(() => {});
         throw new HttpError(502, 'Chưa thể hoàn tiền. Vui lòng thử lại.', { code: 'PAYMENT_REFUND_ERROR' });
@@ -45,7 +37,7 @@ export function createPaymentClient({ config, request = fetch, timeoutMs = DEFAU
       }
       return result.transaction;
     },
-    async createPayment({ bookingId, bookingCode, amount, idempotencyKey, returnUrl, expiresAt, requestId } = {}) {
+    async createPayment({ bookingId, amount, idempotencyKey, returnUrl, expiresAt, requestId } = {}) {
       let resolvedConfig;
       try {
         resolvedConfig = config ?? getPaymentConfig();
@@ -78,7 +70,6 @@ export function createPaymentClient({ config, request = fetch, timeoutMs = DEFAU
           headers,
           body: JSON.stringify({
             bookingId,
-            ...(bookingCode ? { bookingCode } : {}),
             amount,
             idempotencyKey,
             returnUrl,

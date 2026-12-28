@@ -253,9 +253,9 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
     method: 'get',
     path: '/payments/{id}',
     tags: ['Payments'],
-    summary: 'Get transaction JSON or render checkout HTML',
+    summary: 'Get transaction JSON or render mock checkout HTML',
     description:
-      'Content-negotiated endpoint. Requests preferring JSON (Accept: application/json) require x-api-key and return the transaction record. Browser requests (Accept: text/html) validate the checkout token query parameter and render the mock or SePay checkout page (transitioning overdue pending transactions to expired).',
+      'Content-negotiated endpoint. Requests preferring JSON (Accept: application/json) require x-api-key and return the transaction record. Browser requests (Accept: text/html) validate the checkout token query parameter and render the mock checkout page (transitioning overdue pending transactions to expired).',
     security: [{ InternalApiKey: [] }, { CheckoutTokenQuery: [] }],
     request: {
       params: transactionIdParam,
@@ -274,27 +274,6 @@ export function generateOpenApiDocument({ serverUrl = 'http://localhost:3001' } 
       403: jsonContent('INVALID_CHECKOUT_TOKEN', errorResponseSchema),
       404: jsonContent('TRANSACTION_NOT_FOUND', errorResponseSchema),
       503: jsonContent('PAYMENT_STORE_UNAVAILABLE or INTERNAL_AUTH_NOT_CONFIGURED', errorResponseSchema),
-    },
-  });
-
-  registry.registerPath({
-    method: 'get',
-    path: '/payments/{id}/status',
-    tags: ['Payments'],
-    summary: 'Poll SePay checkout status without reloading the page',
-    security: [{ CheckoutTokenQuery: [] }],
-    request: { params: transactionIdParam, query: checkoutTokenQuery },
-    responses: {
-      200: jsonContent('Current checkout state', z.object({
-        status: z.enum(['pending', 'succeeded', 'failed', 'expired']),
-        label: z.string(),
-        awaitingCore: z.boolean(),
-        confirmed: z.boolean(),
-        keepPolling: z.boolean(),
-        returnUrl: z.url({ protocol: /^https?$/ }),
-      })),
-      403: { description: 'Invalid or missing checkout token' },
-      404: { description: 'SePay checkout or transaction not found' },
     },
   });
 

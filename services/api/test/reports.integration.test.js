@@ -12,7 +12,6 @@ import * as showtimes from '../src/db/migrations/20261205000000_create_showtimes
 import * as seatHolds from '../src/db/migrations/20261205000100_create_seat_holds_and_showtime_seats.js';
 import * as bookings from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
 import * as addRefunds from '../src/db/migrations/20261227000000_add_booking_refunds.js';
-import * as addManualRefunds from '../src/db/migrations/20261229000000_add_manual_refunds.js';
 import { seed as seedCinema } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedMovies } from '../src/db/seeds/20261203000300_movie_catalog.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
@@ -33,7 +32,7 @@ test('guest cancellation and sales report preserve paid revenue by local showtim
     const schema = `reports_${randomUUID().replaceAll('-', '')}`;
     await trx.raw('CREATE SCHEMA ??', [schema]);
     await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
-    for (const migration of [prerequisites, cinemas, rooms, movieCatalog, users, tokens, showtimes, seatHolds, bookings, addRefunds, addManualRefunds]) {
+    for (const migration of [prerequisites, cinemas, rooms, movieCatalog, users, tokens, showtimes, seatHolds, bookings, addRefunds]) {
       await migration.up(trx);
     }
     await seedCinema(trx);
