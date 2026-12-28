@@ -3,7 +3,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { test } from 'node:test';
 import knex from 'knex';
+import { WebSocket } from 'ws';
 import { createApp } from '../src/app.js';
+import { attachSeatWebSocket } from '../src/seat-holds/websocket.js';
 import { up as installPrerequisites } from '../src/db/migrations/20261203000000_create_cinema_setup_prerequisites.js';
 import { up as createCinemas } from '../src/db/migrations/20261203000100_create_cinemas_and_combos.js';
 import { up as createRooms } from '../src/db/migrations/20261203000200_create_rooms_ticket_prices_and_seats.js';
@@ -46,6 +48,7 @@ test('showtimes and seat holds on local PostgreSQL', {
   const schema = 'showtimes_' + randomUUID().replaceAll('-', '');
   const db = knex({ client: 'pg', connection, searchPath: [schema, 'public'], pool: { min: 0, max: 10 } });
   let server;
+  let seatWs;
   try {
     const password = randomBytes(24).toString('hex');
     await db.transaction(async (trx) => {
@@ -89,9 +92,12 @@ test('showtimes and seat holds on local PostgreSQL', {
     const seats = await db('seats').where({ room_id: room.id, is_active: true }).orderBy('id').pluck('id');
     const seededBooking = await db('bookings').where({ code: 'DEMOBK01' }).first('showtime_id');
 
-    server = createApp({ database: db, logLevel: 'silent' }).listen(0, '127.0.0.1');
+    const app = createApp({ database: db, logLevel: 'silent' });
+    server = app.listen(0, '127.0.0.1');
     await once(server, 'listening');
+    seatWs = attachSeatWebSocket(server, { database: db, seatEvents: app.locals.seatEventHub });
     const base = 'http://127.0.0.1:' + server.address().port;
+    const wsBase = 'ws://127.0.0.1:' + server.address().port;
     const call = async (method, path, { token, body, headers } = {}) => {
       const response = await fetch(base + '/api' + path, {
         method,
@@ -289,65 +295,42 @@ test('showtimes and seat holds on local PostgreSQL', {
       assert.equal(after.find((seat) => seat.seat_id === seats[0]).status, 'available');
     });
 
-    await t.test('streams realtime seat updates via SSE when seats are held and released', async () => {
-      const missing = await call('GET', '/showtimes/999999/seats/stream');
-      assert.equal(missing.status, 404);
-      assert.equal(missing.body.code, 'SHOWTIME_NOT_FOUND');
-
-      const controller = new AbortController();
-      const response = await fetch(`${base}/api/showtimes/${showtimeId}/seats/stream`, {
-        signal: controller.signal,
-      });
-      assert.equal(response.status, 200);
-      assert.match(response.headers.get('content-type') || '', /text\/event-stream/i);
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      async function nextEvent() {
-        while (true) {
-          const idx = buffer.indexOf('\n\n');
-          if (idx !== -1) {
-            const block = buffer.slice(0, idx);
-            buffer = buffer.slice(idx + 2);
-            const lines = block.split('\n').filter((line) => line && !line.startsWith(':') && !line.startsWith('retry:'));
-            if (lines.length === 0) continue;
-            let event = 'message';
-            let data = '';
-            for (const line of lines) {
-              if (line.startsWith('event:')) event = line.slice(6).trim();
-              else if (line.startsWith('data:')) data += line.slice(5).trim();
-            }
-            return { event, data: data ? JSON.parse(data) : null };
-          }
-          const { value, done } = await reader.read();
-          if (done) throw new Error('SSE stream ended unexpectedly');
-          buffer += decoder.decode(value, { stream: true });
-        }
-      }
+    await t.test('streams realtime seat updates via WebSocket when seats are held and released', async () => {
+      const ws = new WebSocket(`${wsBase}/api/showtimes/${showtimeId}/seats/ws`);
+      const nextMsg = () =>
+        new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('WebSocket message timeout')), 3000);
+          ws.once('message', (data) => {
+            clearTimeout(timer);
+            resolve(JSON.parse(String(data)));
+          });
+        });
 
       try {
-        const connected = await nextEvent();
-        assert.equal(connected.event, 'connected');
-        assert.equal(connected.data.showtime_id, showtimeId);
+        const connectedPromise = nextMsg();
+        await once(ws, 'open');
+        const connected = await connectedPromise;
+        assert.deepEqual(connected, { event: 'connected', showtime_id: showtimeId });
 
+        const heldPromise = nextMsg();
         const hold = await call('POST', `/showtimes/${showtimeId}/holds`, { body: { seat_ids: [seats[4]] } });
         assert.equal(hold.status, 201);
 
-        const heldEvent = await nextEvent();
+        const heldEvent = await heldPromise;
         assert.equal(heldEvent.event, 'seats_updated');
-        assert.equal(heldEvent.data.reason, 'held');
-        assert.deepEqual(heldEvent.data.seat_ids, [seats[4]]);
+        assert.equal(heldEvent.reason, 'held');
+        assert.deepEqual(heldEvent.seat_ids, [seats[4]]);
 
+        const releasedPromise = nextMsg();
         const released = await call('DELETE', `/holds/${hold.body.id}`, { headers: { 'X-Hold-Token': hold.body.token } });
         assert.equal(released.status, 204);
 
-        const releasedEvent = await nextEvent();
+        const releasedEvent = await releasedPromise;
         assert.equal(releasedEvent.event, 'seats_updated');
-        assert.equal(releasedEvent.data.reason, 'released');
-        assert.deepEqual(releasedEvent.data.seat_ids, [seats[4]]);
+        assert.equal(releasedEvent.reason, 'released');
+        assert.deepEqual(releasedEvent.seat_ids, [seats[4]]);
       } finally {
-        controller.abort();
+        ws.close();
       }
     });
 
@@ -380,6 +363,7 @@ test('showtimes and seat holds on local PostgreSQL', {
       assert.equal((await schedule(admin)).status, 201, 'the cancelled slot can be reused');
     });
   } finally {
+    if (seatWs) await seatWs.close();
     if (server) await new Promise((resolve) => server.close(resolve));
     try {
       await db.raw('DROP SCHEMA IF EXISTS ?? CASCADE', [schema]);
