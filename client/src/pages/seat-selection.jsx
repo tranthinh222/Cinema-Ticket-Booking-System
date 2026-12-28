@@ -85,6 +85,8 @@ export function Component() {
   const seatsQuery = useQuery({
     queryKey: ["public", "showtime-seats", showtimeId],
     enabled: validId,
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchInterval: 15_000,
     queryFn: ({ signal }) => api(`/showtimes/${showtimeId}/seats`, { signal }),
   });
@@ -92,15 +94,50 @@ export function Component() {
   useEffect(() => {
     if (!validId || typeof EventSource === "undefined") return undefined;
 
-    const stream = new EventSource(buildApiUrl(`/showtimes/${showtimeId}/seats/stream`));
+    const queryKey = ["public", "showtime-seats", showtimeId];
+    const streamUrl = buildApiUrl(`/showtimes/${showtimeId}/seats/stream`);
     const handleSeatsUpdated = () => {
-      void queryClient.invalidateQueries({ queryKey: ["public", "showtime-seats", showtimeId] });
+      void queryClient.invalidateQueries({ queryKey });
     };
 
-    stream.addEventListener("seats_updated", handleSeatsUpdated);
-    return () => {
+    let stream = null;
+    const closeStream = () => {
+      if (!stream) return;
       stream.removeEventListener("seats_updated", handleSeatsUpdated);
       stream.close();
+      stream = null;
+    };
+    const openStream = () => {
+      closeStream();
+      stream = new EventSource(streamUrl);
+      stream.addEventListener("seats_updated", handleSeatsUpdated);
+    };
+
+    openStream();
+
+    // Browser Back/Forward cache (bfcache) or tab suspension can close EventSource
+    // without remounting React, so reconnect and resync when the page returns.
+    const handlePageShow = (event) => {
+      if (event.persisted) {
+        openStream();
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        if (!stream || stream.readyState === EventSource.CLOSED) {
+          openStream();
+        }
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      closeStream();
     };
   }, [validId, showtimeId, queryClient]);
 
@@ -125,6 +162,7 @@ export function Component() {
     onSuccess: (hold) => {
       setHoldError("");
       setActiveHold(hold);
+      void queryClient.invalidateQueries({ queryKey: ["public", "showtime-seats", showtimeId] });
       const showtime = showtimeQuery.data;
       navigate(`/booking/${showtimeId}`, {
         state: {

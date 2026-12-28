@@ -300,7 +300,20 @@ describe("SeatSelectionPage (SeatMap)", () => {
     const a1Held = await screen.findByRole("button", { name: /A1 \(Ghế thường\) - Đang được giữ/ });
     expect(a1Held.disabled).toBe(true);
 
-    view.unmount();
+    // Restoring from browser Back/Forward cache (bfcache) reconnects SSE and refreshes seats.
+    currentSeats = SEATS.map((seat) =>
+      seat.seat_id === 2 ? { ...seat, status: "sold" } : seat,
+    );
+    const pageShowEvent = new Event("pageshow");
+    Object.defineProperty(pageShowEvent, "persisted", { value: true });
+    window.dispatchEvent(pageShowEvent);
+
+    expect(instances).toHaveLength(2);
     expect(instances[0].close).toHaveBeenCalledTimes(1);
+    const a2Sold = await screen.findByRole("button", { name: /A2 \(Ghế thường\) - Đã bán/ });
+    expect(a2Sold.disabled).toBe(true);
+
+    view.unmount();
+    expect(instances[1].close).toHaveBeenCalledTimes(1);
   });
 });
