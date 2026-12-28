@@ -1,5 +1,26 @@
 const defaultBaseUrl = import.meta.env?.VITE_API_BASE_URL || "/api";
 
+function assertSafeApiPath(path) {
+  // Keep requests inside the configured API; reject external URLs and traversal.
+  if (
+    typeof path !== "string" ||
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    path.includes("\\") ||
+    /(^|\/)\.\.?(\/|$)/.test(path.split("?")[0]) ||
+    /%2e|%2f|%5c/i.test(path.split("?")[0])
+  ) {
+    throw new TypeError(
+      "API paths must start with a single slash and stay inside the API.",
+    );
+  }
+}
+
+export function buildApiUrl(path, baseUrl = defaultBaseUrl) {
+  assertSafeApiPath(path);
+  return `${baseUrl.replace(/\/+$/, "")}${path}`;
+}
+
 export class ApiError extends Error {
   constructor(status, data) {
     super(`Yêu cầu không thành công (HTTP ${status}).`);
@@ -24,19 +45,7 @@ export function createApiClient(baseUrl = defaultBaseUrl) {
       credentials = "omit",
     } = {},
   ) {
-    // Keep requests inside the configured API; reject external URLs and traversal.
-    if (
-      typeof path !== "string" ||
-      !path.startsWith("/") ||
-      path.startsWith("//") ||
-      path.includes("\\") ||
-      /(^|\/)\.\.?(\/|$)/.test(path.split("?")[0]) ||
-      /%2e|%2f|%5c/i.test(path.split("?")[0])
-    ) {
-      throw new TypeError(
-        "API paths must start with a single slash and stay inside the API.",
-      );
-    }
+    assertSafeApiPath(path);
     const requestHeaders = new Headers(headers);
     requestHeaders.set("Accept", "application/json");
     if (body !== undefined)

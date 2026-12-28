@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, TimerOff } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api-client";
+import { api, buildApiUrl } from "@/lib/api-client";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { useAuth } from "@/lib/session";
 
@@ -68,6 +68,7 @@ export function Component() {
   const showtimeId = Number(id);
   const validId = Number.isSafeInteger(showtimeId) && showtimeId > 0;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const holdExpired = useLocation().state?.holdExpired === true;
   const { session } = useAuth();
 
@@ -87,6 +88,21 @@ export function Component() {
     refetchInterval: 15_000,
     queryFn: ({ signal }) => api(`/showtimes/${showtimeId}/seats`, { signal }),
   });
+
+  useEffect(() => {
+    if (!validId || typeof EventSource === "undefined") return undefined;
+
+    const stream = new EventSource(buildApiUrl(`/showtimes/${showtimeId}/seats/stream`));
+    const handleSeatsUpdated = () => {
+      void queryClient.invalidateQueries({ queryKey: ["public", "showtime-seats", showtimeId] });
+    };
+
+    stream.addEventListener("seats_updated", handleSeatsUpdated);
+    return () => {
+      stream.removeEventListener("seats_updated", handleSeatsUpdated);
+      stream.close();
+    };
+  }, [validId, showtimeId, queryClient]);
 
   const seats = useMemo(() => seatsQuery.data?.data ?? [], [seatsQuery.data]);
   const rows = useMemo(() => groupRows(seats), [seats]);
