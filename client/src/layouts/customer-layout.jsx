@@ -12,6 +12,7 @@ import {
   useNavigation,
 } from "react-router";
 import { adminAreaRoles, adminPath } from "@/app/admin-navigation";
+import { AssistantLauncher } from "@/components/assistant/assistant-launcher";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api-client";
 import { useAuth } from "@/lib/session";
@@ -136,6 +137,7 @@ export function CustomerLayout() {
           <div><p className="flex items-center gap-2 font-semibold"><MapPin aria-hidden="true" className="size-4 text-primary" />Cụm rạp</p>{cinemas.data?.data?.length ? <><ul className="mt-2 space-y-3">{cinemas.data.data.slice(0, 3).map((cinema) => <li key={cinema.id} className="text-muted-foreground"><span className="block font-medium text-foreground">{cinema.name}</span><span className="block">{cinema.address}, {cinema.city}</span>{cinema.phone && <a className="inline-flex min-h-11 items-center gap-1.5 underline underline-offset-2" href={`tel:${cinema.phone}`}><Phone aria-hidden="true" className="size-3.5" />{cinema.phone}</a>}</li>)}</ul><Link className="mt-2 inline-flex min-h-11 items-center underline underline-offset-2" to="/showtimes">Xem tất cả cụm rạp</Link></> : <p className="mt-2 text-muted-foreground">Xem cụm rạp trên trang lịch chiếu.</p>}</div>
         </div>
       </footer>
+      <AssistantLauncher />
       <ScrollRestoration />
     </div>
   );
