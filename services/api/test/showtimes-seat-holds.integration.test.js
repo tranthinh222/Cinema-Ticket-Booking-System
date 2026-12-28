@@ -289,6 +289,68 @@ test('showtimes and seat holds on local PostgreSQL', {
       assert.equal(after.find((seat) => seat.seat_id === seats[0]).status, 'available');
     });
 
+    await t.test('streams realtime seat updates via SSE when seats are held and released', async () => {
+      const missing = await call('GET', '/showtimes/999999/seats/stream');
+      assert.equal(missing.status, 404);
+      assert.equal(missing.body.code, 'SHOWTIME_NOT_FOUND');
+
+      const controller = new AbortController();
+      const response = await fetch(`${base}/api/showtimes/${showtimeId}/seats/stream`, {
+        signal: controller.signal,
+      });
+      assert.equal(response.status, 200);
+      assert.match(response.headers.get('content-type') || '', /text\/event-stream/i);
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      async function nextEvent() {
+        while (true) {
+          const idx = buffer.indexOf('\n\n');
+          if (idx !== -1) {
+            const block = buffer.slice(0, idx);
+            buffer = buffer.slice(idx + 2);
+            const lines = block.split('\n').filter((line) => line && !line.startsWith(':') && !line.startsWith('retry:'));
+            if (lines.length === 0) continue;
+            let event = 'message';
+            let data = '';
+            for (const line of lines) {
+              if (line.startsWith('event:')) event = line.slice(6).trim();
+              else if (line.startsWith('data:')) data += line.slice(5).trim();
+            }
+            return { event, data: data ? JSON.parse(data) : null };
+          }
+          const { value, done } = await reader.read();
+          if (done) throw new Error('SSE stream ended unexpectedly');
+          buffer += decoder.decode(value, { stream: true });
+        }
+      }
+
+      try {
+        const connected = await nextEvent();
+        assert.equal(connected.event, 'connected');
+        assert.equal(connected.data.showtime_id, showtimeId);
+
+        const hold = await call('POST', `/showtimes/${showtimeId}/holds`, { body: { seat_ids: [seats[4]] } });
+        assert.equal(hold.status, 201);
+
+        const heldEvent = await nextEvent();
+        assert.equal(heldEvent.event, 'seats_updated');
+        assert.equal(heldEvent.data.reason, 'held');
+        assert.deepEqual(heldEvent.data.seat_ids, [seats[4]]);
+
+        const released = await call('DELETE', `/holds/${hold.body.id}`, { headers: { 'X-Hold-Token': hold.body.token } });
+        assert.equal(released.status, 204);
+
+        const releasedEvent = await nextEvent();
+        assert.equal(releasedEvent.event, 'seats_updated');
+        assert.equal(releasedEvent.data.reason, 'released');
+        assert.deepEqual(releasedEvent.data.seat_ids, [seats[4]]);
+      } finally {
+        controller.abort();
+      }
+    });
+
     await t.test('only one of many parallel requests gets the same seat', async () => {
       const seat = seats[6];
       const results = await Promise.all(Array.from({ length: 8 }, () =>

@@ -77,7 +77,7 @@ function publicBooking(booking, now) {
 
 export function createGuestBookingStore(database, {
   now = () => new Date(), paymentClient = createPaymentClient(),
-  sendCancellationEmail = createCancellationMailer(), logger = console,
+  sendCancellationEmail = createCancellationMailer(), logger = console, seatEvents,
 } = {}) {
   async function cancelBooking(code, credentials) {
     const candidate = await findBooking(database, code, credentials);
@@ -112,6 +112,11 @@ export function createGuestBookingStore(database, {
         .update({ status: 'available', hold_id: null, updated_at: trx.fn.now() });
       return { booking, view: publicBooking({ ...booking, status: 'cancelled', cancelled_at: updated.cancelled_at,
         checked_in: false, refund_amount: quote.refundAmount, refund_percent: quote.refundPercent || null, refunded_at: refundedAt }, now()) };
+    });
+    seatEvents?.publish({
+      showtimeId: result.booking.showtime_id,
+      reason: 'released',
+      status: 'available',
     });
     try {
       await sendCancellationEmail({ booking: result.booking, refundAmount: result.view.refundAmount, refundPercent: result.view.refundPercent ?? 0 });

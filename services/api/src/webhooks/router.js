@@ -43,7 +43,7 @@ function registerOperations(registry, shared) {
 
 export function createPaymentWebhookModule(
   database,
-  { store = createPaymentWebhookStore(database), webhookConfig, nowSeconds } = {},
+  { seatEvents, store = createPaymentWebhookStore(database, { seatEvents }), webhookConfig, nowSeconds } = {},
 ) {
   const router = Router();
   const verifyWebhook = createWebhookVerifier({ config: webhookConfig, nowSeconds });
