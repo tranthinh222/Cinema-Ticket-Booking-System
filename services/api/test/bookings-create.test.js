@@ -245,6 +245,10 @@ test('createPaymentClient records an idempotent refund without exposing the inte
   assert.equal(result.refund_amount, 129500);
   const failed = createPaymentClient({ config: { url: 'http://payment.local', apiKey: 'secret-key-1234' }, request: async () => new Response('private error', { status: 409 }) });
   await assert.rejects(failed.refundPayment({ transactionId: 77, bookingId: 12, refundAmount: 129500 }), (error) => error.code === 'PAYMENT_REFUND_ERROR' && !error.message.includes('private error'));
+  const unavailable = createPaymentClient({ config: { url: 'http://payment.local', apiKey: 'secret-key-1234' },
+    request: async () => new Response(JSON.stringify({ error: { code: 'REFUND_UNAVAILABLE', message: 'private detail' } }), { status: 501 }) });
+  await assert.rejects(unavailable.refundPayment({ transactionId: 77, bookingId: 12, refundAmount: 129500 }),
+    (error) => error instanceof HttpError && error.status === 409 && error.code === 'REFUND_UNAVAILABLE' && !error.message.includes('private detail'));
 });
 
 test('POST /api/bookings creates guest & user bookings with server pricing and idempotency', async (t) => {

@@ -15,6 +15,7 @@ import { up as holds } from '../src/db/migrations/20261205000100_create_seat_hol
 import { up as bookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
 import { up as removeRefunds } from '../src/db/migrations/20261220000001_remove_refunds.js';
 import { up as addRefunds } from '../src/db/migrations/20261227000000_add_booking_refunds.js';
+import { up as addManualRefunds } from '../src/db/migrations/20261229000000_add_manual_refunds.js';
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
@@ -31,7 +32,7 @@ async function setup(trx, password) {
   const schema = 'customer_history_' + randomUUID().replaceAll('-', '');
   await trx.raw('CREATE SCHEMA ??', [schema]);
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
-  for (const migrate of [prerequisites, cinemas, rooms, movies, users, createTokens, showtimes, holds, bookings, removeRefunds, addRefunds]) {
+  for (const migrate of [prerequisites, cinemas, rooms, movies, users, createTokens, showtimes, holds, bookings, removeRefunds, addRefunds, addManualRefunds]) {
     await migrate(trx);
   }
   await seedCinemas(trx);
@@ -125,6 +126,15 @@ test('customer booking history over HTTP and PostgreSQL', {
     return response.json();
   }
 
+  async function lookup(code, accessToken, status) {
+    const response = await fetch(`${base}/api/guest-bookings/${code}`, {
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    return response.json();
+  }
+
   const token = await login(ownerEmail);
   await t.test('requires a session and limits the endpoint to customers', async () => {
     assert.equal((await history(null, '?limit=0', 401)).code, 'AUTH_REQUIRED');
@@ -160,14 +170,6 @@ test('customer booking history over HTTP and PostgreSQL', {
   });
 
   await t.test('looks up an account booking only for its owner', async () => {
-    async function lookup(code, accessToken, status) {
-      const response = await fetch(`${base}/api/guest-bookings/${code}`, {
-        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
-      });
-      assert.equal(response.status, status);
-      assert.equal(response.headers.get('cache-control'), 'no-store');
-      return response.json();
-    }
     assert.equal((await lookup('DEMOBK01', null, 404)).code, 'BOOKING_NOT_FOUND');
     assert.equal((await lookup('DEMOBK01', await login(otherEmail), 404)).code, 'BOOKING_NOT_FOUND');
     const owned = await lookup('DEMOBK01', token, 200);
@@ -192,6 +194,7 @@ test('customer booking history over HTTP and PostgreSQL', {
       refund_amount: 0,
       refund_percent: null,
       refunded_at: null,
+      refund_simulated: false,
       cancellation: {
         eligible: false, refundPercent: 0, refundAmount: 0,
         fullRefundDeadline: new Date(showtime.starts_at.getTime() - 24 * 3_600_000).toISOString(),
@@ -227,6 +230,11 @@ test('customer booking history over HTTP and PostgreSQL', {
     assert.equal(emails.length, 1);
     assert.equal((await cancel(confirmed.code, token)).status, 409);
     assert.equal(refunds.length, 1);
+    const admin = await trx('users').where({ role: 'admin' }).first('id');
+    await trx('bookings').where({ id: confirmed.id }).update({ manual_refund_reference: 'DEMO-REFUND-123', manual_refund_by: admin.id });
+    const updatedHistory = await history(token);
+    assert.equal(updatedHistory.data.find(({ code }) => code === confirmed.code).refund_simulated, true);
+    assert.equal((await cancellationStore.lookup(confirmed.code, owner.id)).refundSimulated, true);
   });
 });
 
