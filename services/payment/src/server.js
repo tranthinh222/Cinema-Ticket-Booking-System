@@ -6,6 +6,7 @@ import { createDb } from './db/knex.js';
 import { createPaymentStore } from './repositories/paymentStore.js';
 import { createPaymentExpirationWorker } from './services/paymentExpirationWorker.js';
 import { createWebhookRetryWorker } from './services/webhookRetryWorker.js';
+import { createSepayReconciliationWorker } from './services/sepayReconciliation.js';
 
 const env = loadEnv();
 const db = createDb();
@@ -24,6 +25,15 @@ const app = createApp({
   internalApiKeyHash: env.INTERNAL_API_KEY_HASH,
   publicBaseUrl: env.PUBLIC_PAYMENT_URL,
   allowedReturnOrigins: env.ALLOWED_RETURN_ORIGINS,
+  paymentProvider: env.PAYMENT_PROVIDER,
+  sepayConfig: {
+    environment: env.SEPAY_ENV,
+    bankCode: env.SEPAY_BANK_CODE,
+    accountNumber: env.SEPAY_BANK_ACCOUNT_NUMBER,
+    vaNumber: env.SEPAY_VA_NUMBER,
+    prefix: env.SEPAY_PAYMENT_CODE_PREFIX,
+    webhookSecret: env.SEPAY_WEBHOOK_SECRET,
+  },
   webhookMaxAttempts: env.WEBHOOK_MAX_ATTEMPTS,
   webhookMaxTotalAttempts: env.WEBHOOK_MAX_TOTAL_ATTEMPTS,
 });
@@ -46,6 +56,19 @@ const paymentExpirationWorker = createPaymentExpirationWorker({
   expiryMinutes: env.PAYMENT_EXPIRY_MINUTES,
   logger,
 });
+const sepayReconciliationWorker = env.PAYMENT_PROVIDER === 'sepay' && env.SEPAY_RECONCILE_INTERVAL_MS > 0
+  ? createSepayReconciliationWorker({
+    store,
+    config: {
+      environment: env.SEPAY_ENV, bankAccountId: env.SEPAY_BANK_ACCOUNT_ID,
+      bankCode: env.SEPAY_BANK_CODE, accountNumber: env.SEPAY_BANK_ACCOUNT_NUMBER,
+      vaNumber: env.SEPAY_VA_NUMBER, prefix: env.SEPAY_PAYMENT_CODE_PREFIX, apiToken: env.SEPAY_API_TOKEN,
+    },
+    webhookUrl: env.API_WEBHOOK_URL,
+    webhookSecret: env.WEBHOOK_HMAC_SECRET,
+    intervalMs: env.SEPAY_RECONCILE_INTERVAL_MS,
+    logger,
+  }) : null;
 
 if (env.WEBHOOK_HMAC_SECRET && env.WEBHOOK_RETRY_INTERVAL_MS > 0) {
   webhookRetryWorker.start();
@@ -54,6 +77,7 @@ if (env.WEBHOOK_HMAC_SECRET && env.WEBHOOK_RETRY_INTERVAL_MS > 0) {
 if (env.PAYMENT_EXPIRY_INTERVAL_MS > 0) {
   paymentExpirationWorker.start();
 }
+sepayReconciliationWorker?.start();
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT }, `Payment service running on http://localhost:${env.PORT}`);
@@ -78,6 +102,7 @@ async function shutdown(signal) {
     await Promise.all([
       webhookRetryWorker.stop(),
       paymentExpirationWorker.stop(),
+      sepayReconciliationWorker?.stop(),
       new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
         server.closeIdleConnections?.();
