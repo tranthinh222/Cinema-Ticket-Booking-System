@@ -8,6 +8,7 @@ import { createDocumentationRouter } from './openapi/router.js';
 import { createPaymentStore } from './repositories/paymentStore.js';
 import { createHealthRouter } from './routes/health.js';
 import { createPaymentsRouter } from './routes/payments.js';
+import { createSepayWebhookHandler } from './routes/sepayWebhook.js';
 
 function parseAllowedOrigins(raw) {
   if (Array.isArray(raw)) {
@@ -36,6 +37,15 @@ export function createApp({
   internalApiKeyHash = process.env.INTERNAL_API_KEY_HASH,
   publicBaseUrl = process.env.PUBLIC_PAYMENT_URL || 'http://localhost:3001',
   allowedReturnOrigins = parseAllowedOrigins(process.env.ALLOWED_RETURN_ORIGINS),
+  paymentProvider = process.env.PAYMENT_PROVIDER || 'mock',
+  sepayConfig = {
+    environment: process.env.SEPAY_ENV || 'sandbox',
+    bankCode: process.env.SEPAY_BANK_CODE,
+    accountNumber: process.env.SEPAY_BANK_ACCOUNT_NUMBER,
+    vaNumber: process.env.SEPAY_VA_NUMBER,
+    prefix: process.env.SEPAY_PAYMENT_CODE_PREFIX || 'SR',
+    webhookSecret: process.env.SEPAY_WEBHOOK_SECRET,
+  },
   checkoutTokenSecret,
   nodeEnv = process.env.NODE_ENV || 'development',
   webhookMaxAttempts = Number(process.env.WEBHOOK_MAX_ATTEMPTS) || 3,
@@ -59,7 +69,7 @@ export function createApp({
     base: { service: 'payment' },
     // Keep credentials out of request logs.
     redact: {
-      paths: ['req.headers["x-api-key"]', 'req.headers.authorization', 'req.headers.cookie'],
+      paths: ['req.headers["x-api-key"]', 'req.headers.authorization', 'req.headers.cookie', 'req.headers["x-sepay-signature"]'],
       censor: '[REDACTED]',
     },
   }, logStream);
@@ -70,6 +80,7 @@ export function createApp({
       contentSecurityPolicy: {
         directives: {
           formAction: ["'self'", ...resolvedAllowedOrigins],
+          imgSrc: ["'self'", 'data:', 'https://vietqr.app'],
           upgradeInsecureRequests: nodeEnv === 'production' ? [] : null,
         },
       },
@@ -89,6 +100,13 @@ export function createApp({
       },
     }),
   );
+  app.post('/payments/webhooks/sepay', ...createSepayWebhookHandler({
+    store,
+    config: { ...sepayConfig, enabled: paymentProvider === 'sepay' },
+    webhookUrl,
+    webhookSecret,
+    fetchFn,
+  }));
   app.use(express.json({ limit: '100kb' }));
   app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
@@ -103,6 +121,8 @@ export function createApp({
       publicBaseUrl,
       allowedReturnOrigins: resolvedAllowedOrigins,
       checkoutTokenSecret: resolvedCheckoutTokenSecret,
+      paymentProvider,
+      sepayConfig,
       webhookMaxAttempts,
       webhookMaxTotalAttempts,
       webhookRetryDelaysMs,
