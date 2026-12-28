@@ -4,16 +4,22 @@ import { getAuthConfig, getBookingExpiryConfig, getHttpConfig, getNotificationCo
 // Validate the environment before serving any request (spec 3.5).
 getAuthConfig();
 getNotificationConfig();
-getHttpConfig();
+const httpConfig = getHttpConfig();
 const bookingExpiryConfig = getBookingExpiryConfig();
 
-const [{ default: app }, { default: db }, { createBookingExpirationStore }, { createBookingExpirationWorker }] =
-  await Promise.all([
-    import('./app.js'),
-    import('./db/knex.js'),
-    import('./bookings/expiration.js'),
-    import('./bookings/expirationWorker.js'),
-  ]);
+const [
+  { default: app },
+  { default: db },
+  { createBookingExpirationStore },
+  { createBookingExpirationWorker },
+  { attachSeatWebSocket },
+] = await Promise.all([
+  import('./app.js'),
+  import('./db/knex.js'),
+  import('./bookings/expiration.js'),
+  import('./bookings/expirationWorker.js'),
+  import('./seat-holds/websocket.js'),
+]);
 const PORT = process.env.PORT || 3000;
 
 const bookingExpirationWorker = createBookingExpirationWorker({
@@ -28,6 +34,13 @@ if (bookingExpiryConfig.intervalMs > 0) {
 
 const server = app.listen(PORT, () => {
   console.log(`API running on http://localhost:${PORT}`);
+});
+
+const seatWebSocket = attachSeatWebSocket(server, {
+  database: db,
+  seatEvents: app.locals.seatEventHub,
+  allowedOrigins: httpConfig.allowedOrigins,
+  trustProxy: app.get('trust proxy'),
 });
 
 let isShuttingDown = false;
@@ -46,7 +59,7 @@ async function shutdown(signal) {
   forceTimer.unref?.();
 
   try {
-    app.locals.seatEventHub?.closeAll();
+    await seatWebSocket.close();
     await Promise.all([
       bookingExpirationWorker.stop(),
       new Promise((resolve, reject) => {
