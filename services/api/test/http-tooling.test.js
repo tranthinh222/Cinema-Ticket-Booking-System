@@ -181,6 +181,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/api/showtimes/{id}/attendees',
     '/api/showtimes/{id}/holds',
     '/api/showtimes/{id}/seats',
+    '/api/showtimes/{id}/seats/stream',
     '/api/ticket-prices',
     '/api/ticket-prices/{id}',
     '/api/users/me',
