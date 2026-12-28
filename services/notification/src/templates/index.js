@@ -125,17 +125,23 @@ export const templates = {
       startsAt: z.iso.datetime({ offset: true }),
       refundAmount: z.number().int().nonnegative(),
       refundPercent: z.number().int().min(0).max(100),
+      refundPending: z.boolean().optional(),
     }),
     render: (data) => {
       const subject = `Đã hủy đặt chỗ ${data.bookingCode}`;
+      const refundText = data.refundPending
+        ? `Khoản hoàn ${formatCurrency(data.refundAmount)} (${data.refundPercent}%) đang chờ rạp xử lý thủ công. Vui lòng liên hệ rạp để cung cấp thông tin nhận tiền; chưa có khoản tiền nào được hoàn.`
+        : data.refundPercent
+          ? `Đã hoàn ${formatCurrency(data.refundAmount)} (${data.refundPercent}%) qua cổng thanh toán giả lập.`
+          : 'Đơn chưa thanh toán nên không phát sinh hoàn tiền.';
       const html = layout({
         title: 'Đặt chỗ đã được hủy',
         body: `<p>Xin chào ${escapeHtml(data.customerName)},</p>
     <p>Đặt chỗ <strong>${escapeHtml(data.bookingCode)}</strong> cho phim <strong>${escapeHtml(data.movieTitle)}</strong>
     (suất ${escapeHtml(formatDateTime(data.startsAt))}) đã được hủy.</p>
-    <p>${data.refundPercent ? `Đã hoàn ${escapeHtml(formatCurrency(data.refundAmount))} (${data.refundPercent}%) qua cổng thanh toán giả lập.` : 'Đơn chưa thanh toán nên không phát sinh hoàn tiền.'}</p>`,
+    <p>${escapeHtml(refundText)}</p>`,
       });
-      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.\n${data.refundPercent ? `Đã hoàn ${formatCurrency(data.refundAmount)} (${data.refundPercent}%) qua cổng thanh toán giả lập.` : 'Đơn chưa thanh toán nên không phát sinh hoàn tiền.'}`;
+      const text = `Xin chào ${data.customerName},\n\nĐặt chỗ ${data.bookingCode} (phim ${data.movieTitle}, suất ${formatDateTime(data.startsAt)}) đã được hủy.\n${refundText}`;
       return { subject, html, text };
     },
   },
