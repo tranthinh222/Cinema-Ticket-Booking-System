@@ -21,6 +21,15 @@ export function buildApiUrl(path, baseUrl = defaultBaseUrl) {
   return `${baseUrl.replace(/\/+$/, "")}${path}`;
 }
 
+export function buildWsUrl(path, baseUrl = defaultBaseUrl) {
+  const httpUrl = buildApiUrl(path, baseUrl);
+  if (/^https?:\/\//i.test(httpUrl)) {
+    return httpUrl.replace(/^http/i, "ws");
+  }
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}${httpUrl}`;
+}
+
 export class ApiError extends Error {
   constructor(status, data) {
     super(`Yêu cầu không thành công (HTTP ${status}).`);
