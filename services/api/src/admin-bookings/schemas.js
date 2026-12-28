@@ -12,6 +12,7 @@ const timestamp = z.iso.datetime();
 export const bookingListQuery = paginationQuerySchema.safeExtend({
   code: z.string().trim().min(1).refine(value => !value.includes('\0')).optional(),
   status: status.optional(),
+  refund: z.enum(['pending', 'completed']).optional(),
   cinema_id: numericParam.optional(),
 }).strict();
 
@@ -23,6 +24,7 @@ export const bookingSummary = z.object({
   status,
   created_at: timestamp,
   total_amount: amount,
+  refund_pending: z.boolean(),
   cinema: z.object({ id, name: z.string() }),
 }).meta({ id: 'AdminBookingSummary' });
 
@@ -53,4 +55,13 @@ export const bookingDetail = bookingSummary.extend({
   refund_amount: amount,
   refund_percent: z.union([z.literal(70), z.literal(100)]).nullable(),
   refunded_at: timestamp.nullable(),
+  manual_refund_reference: z.string().nullable(),
+  refund_demo_enabled: z.boolean(),
+  customer_name: z.string(),
+  customer_email: z.email(),
+  customer_phone: z.string(),
 }).meta({ id: 'AdminBookingDetail' });
+
+export const manualRefundBody = z.strictObject({
+  reference: z.string().trim().min(1).max(100),
+});

@@ -50,6 +50,7 @@ export function createApp({
   paymentWebhookStore,
   webhookConfig,
   seatEventHub,
+  refundDemoMode = process.env.REFUND_DEMO_MODE === 'true',
   assistant,
   rateLimits = null,
   jsonLimit = '100kb',
@@ -61,14 +62,14 @@ export function createApp({
   const logger = pino({
     level: logLevel,
     base: { service: 'api' },
-    redact: ['req.headers.authorization', 'req.headers["x-hold-token"]'],
+    redact: ['req.headers.authorization', 'req.headers["x-hold-token"]', 'req.headers["x-webhook-signature"]', 'req.headers["x-api-key"]'],
   });
   const seatEvents = seatEventHub ?? createSeatEventHub();
   app.locals.seatEventHub = seatEvents;
   const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
-  const adminBookings = createAdminBookingModule(database);
+  const adminBookings = createAdminBookingModule(database, { refundDemoMode });
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
   const customerBookings = createCustomerBookingModule(database, cancellationStore ? { cancellationStore } : { seatEvents });
   const users = createUserModule(database);

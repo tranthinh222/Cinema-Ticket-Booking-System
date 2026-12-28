@@ -48,6 +48,7 @@ jobs:
     env:
       NODE_ENV: test
       DATABASE_URL: postgres://postgres:postgres@localhost:5432/cinema_test
+      CUSTOMER_BOOKINGS_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/cinema_customer_bookings_test
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -58,11 +59,16 @@ jobs:
       # Extensions are database-wide. Install them once, so that test files running in
       # parallel do not race to create them inside their throwaway schemas.
       - name: Prepare the test database
-        run: >-
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1
-          -c 'CREATE EXTENSION IF NOT EXISTS btree_gist'
-          -c 'CREATE EXTENSION IF NOT EXISTS citext'
-          -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c 'CREATE EXTENSION IF NOT EXISTS btree_gist' \
+            -c 'CREATE EXTENSION IF NOT EXISTS citext' \
+            -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm' \
+            -c 'CREATE DATABASE cinema_customer_bookings_test'
+          psql "$CUSTOMER_BOOKINGS_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 \
+            -c 'CREATE EXTENSION IF NOT EXISTS btree_gist' \
+            -c 'CREATE EXTENSION IF NOT EXISTS citext' \
+            -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm'
       - name: Unit, integration and component tests
         run: npm test
       - name: Coverage (services/api >= 60%)

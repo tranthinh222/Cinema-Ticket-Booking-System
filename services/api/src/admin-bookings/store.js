@@ -2,7 +2,7 @@ import { HttpError } from '../errors/httpError.js';
 import { createPaginationMetadata } from '../middlewares/paginate.js';
 
 const summaryColumns = [
-  'b.id', 'b.code', 'b.status', 'b.created_at', 'b.total_amount',
+  'b.id', 'b.code', 'b.status', 'b.created_at', 'b.total_amount', 'b.refund_amount', 'b.refunded_at',
   'c.id as cinema_id', 'c.name as cinema_name',
 ];
 
@@ -13,11 +13,12 @@ function toSummary(row) {
     status: row.status,
     created_at: row.created_at,
     total_amount: row.total_amount,
+    refund_pending: row.status === 'cancelled' && row.refund_amount > 0 && row.refunded_at == null,
     cinema: { id: row.cinema_id, name: row.cinema_name },
   };
 }
 
-export function createAdminBookingStore(database) {
+export function createAdminBookingStore(database, { refundDemoMode = false } = {}) {
   function scopedBookings(scope, connection = database) {
     const query = connection('bookings as b')
       .join('showtimes as s', 's.id', 'b.showtime_id')
@@ -26,12 +27,14 @@ export function createAdminBookingStore(database) {
   }
 
   return {
-    list({ code, status, cinema_id: cinemaId }, pagination, scope) {
+    list({ code, status, refund, cinema_id: cinemaId }, pagination, scope) {
       // Keep the count and page on the same snapshot, even when a booking changes status.
       return database.transaction(async (trx) => {
         const query = scopedBookings(scope, trx);
         if (code !== undefined) query.where('b.code', code);
         if (status !== undefined) query.where('b.status', status);
+        if (refund === 'pending') query.where('b.status', 'cancelled').where('b.refund_amount', '>', 0).whereNull('b.refunded_at');
+        if (refund === 'completed') query.where('b.status', 'cancelled').where('b.refund_amount', '>', 0).whereNotNull('b.refunded_at');
         if (cinemaId !== undefined) query.where('s.cinema_id', cinemaId);
         const [{ count }] = await query.clone().count('b.id as count');
         const rows = await query.select(summaryColumns)
@@ -54,6 +57,7 @@ export function createAdminBookingStore(database) {
           's.id as showtime_id', 's.starts_at', 's.format', 'm.title as movie_title', 'r.name as room_name',
           'b.seats_amount', 'b.combos_amount', 'b.confirmed_at', 'b.cancelled_at',
           'b.refund_amount', 'b.refund_percent', 'b.refunded_at',
+          'b.manual_refund_reference', 'b.customer_name', 'b.customer_email', 'b.customer_phone',
         );
       if (!row) throw new HttpError(404, 'Resource not found', { code: 'NOT_FOUND' });
 
@@ -88,7 +92,34 @@ export function createAdminBookingStore(database) {
         refund_amount: row.refund_amount,
         refund_percent: row.refund_percent,
         refunded_at: row.refunded_at,
+        manual_refund_reference: row.manual_refund_reference,
+        refund_demo_enabled: refundDemoMode,
+        customer_name: row.customer_name,
+        customer_email: row.customer_email,
+        customer_phone: row.customer_phone,
       };
+    },
+
+    async confirmManualRefund(id, scope, userId, reference) {
+      if (/^DEMO-/i.test(reference) && !refundDemoMode) {
+        throw new HttpError(403, 'Mã hoàn tiền mô phỏng không được phép trong môi trường này.', { code: 'DEMO_REFUND_DISABLED' });
+      }
+      return database.transaction(async (trx) => {
+        const booking = await scopedBookings(scope, trx).where('b.id', id).forUpdate('b')
+          .first('b.id', 'b.status', 'b.refund_amount', 'b.refunded_at', 'b.manual_refund_reference');
+        if (!booking) throw new HttpError(404, 'Resource not found', { code: 'NOT_FOUND' });
+        if (booking.manual_refund_reference === reference && booking.refunded_at) {
+          return { id, refunded_at: booking.refunded_at, manual_refund_reference: reference };
+        }
+        if (booking.status !== 'cancelled' || booking.refund_amount <= 0 || booking.refunded_at) {
+          throw new HttpError(409, 'Khoản hoàn không còn chờ xử lý.', { code: 'REFUND_NOT_PENDING' });
+        }
+        const [updated] = await trx('bookings').where({ id }).update({
+          refunded_at: trx.fn.now(), manual_refund_reference: reference, manual_refund_by: userId,
+          updated_at: trx.fn.now(),
+        }).returning(['refunded_at', 'manual_refund_reference']);
+        return { id, ...updated };
+      });
     },
   };
 }
