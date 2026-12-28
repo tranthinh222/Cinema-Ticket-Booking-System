@@ -38,6 +38,24 @@ export function registerSeatHoldOperations(registry, shared) {
     },
   });
   registry.registerPath({
+    method: 'get',
+    path: '/api/showtimes/{id}/seats/stream',
+    tags: ['Seat holds'],
+    summary: 'Stream live seat status updates for a showtime via Server-Sent Events (public)',
+    description:
+      'Emits a connected event on open, periodic heartbeat comments, and seats_updated events whenever seats are held, released, expired, or booked.',
+    request: { params: showtimeParams },
+    responses: {
+      200: {
+        description: 'Server-Sent Events stream',
+        content: { 'text/event-stream': { schema: z.string() } },
+      },
+      404: jsonResponse('Showtime not found', errorCodes(shared, 'SHOWTIME_NOT_FOUND')),
+      429: jsonResponse('Too many concurrent stream connections from this IP', errorCodes(shared, 'SSE_CONNECTION_LIMIT')),
+      503: jsonResponse('Stream capacity reached', errorCodes(shared, 'SSE_CAPACITY_REACHED')),
+    },
+  });
+  registry.registerPath({
     method: 'post',
     path: '/api/showtimes/{id}/holds',
     tags: ['Seat holds'],
