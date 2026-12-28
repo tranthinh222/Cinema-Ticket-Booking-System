@@ -4,6 +4,13 @@
 {$SITE_DOMAIN} {
 	encode zstd gzip
 
+	# Realtime seat updates (SSE): disable proxy buffering so events flush immediately.
+	handle /api/showtimes/*/seats/stream {
+		reverse_proxy api:3000 {
+			flush_interval -1
+		}
+	}
+
 	# Core API and the SSR share pages.
 	handle /api/* {
 		reverse_proxy api:3000
