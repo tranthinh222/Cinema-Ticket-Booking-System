@@ -19,8 +19,13 @@ const EFFECTIVE_STATUS = `CASE WHEN ss.status = 'held'
   AND (h.released_at IS NOT NULL OR h.expires_at <= now())
   THEN 'available' ELSE ss.status END`;
 
-export function createSeatHoldStore(database) {
+export function createSeatHoldStore(database, { seatEvents } = {}) {
   return {
+    async showtimeExists(showtimeId) {
+      const showtime = await database('showtimes').where({ id: showtimeId }).first('id');
+      return Boolean(showtime);
+    },
+
     async listShowtimeSeats(showtimeId) {
       const showtime = await database('showtimes').where({ id: showtimeId }).first('id');
       if (!showtime) throw holdErrors.SHOWTIME_NOT_FOUND();
@@ -75,6 +80,12 @@ export function createSeatHoldStore(database) {
         return { hold };
       });
       if (result.error) throw holdErrors[result.error]();
+      seatEvents?.publish({
+        showtimeId,
+        reason: 'held',
+        seatIds,
+        status: 'held',
+      });
       return {
         id: result.hold.id,
         token,
@@ -89,16 +100,28 @@ export function createSeatHoldStore(database) {
       if (!token) throw new HttpError(400, 'X-Hold-Token header is required', { code: 'HOLD_TOKEN_REQUIRED' });
       const released = await database.transaction(async (tx) => {
         const hold = await tx('seat_holds')
-          .where({ id: holdId, token_hash: hashToken(token) }).first('id');
-        if (!hold) return false;
+          .where({ id: holdId, token_hash: hashToken(token) }).first('id', 'showtime_id');
+        if (!hold) return null;
 
         await tx('seat_holds').where({ id: holdId }).whereNull('released_at')
           .update({ released_at: tx.fn.now() });
-        await tx('showtime_seats').where({ hold_id: holdId, status: 'held' })
-          .update({ status: 'available', hold_id: null, updated_at: tx.fn.now() });
-        return true;
+        const updatedSeats = await tx('showtime_seats').where({ hold_id: holdId, status: 'held' })
+          .update({ status: 'available', hold_id: null, updated_at: tx.fn.now() })
+          .returning('seat_id');
+        return {
+          showtimeId: hold.showtime_id,
+          seatIds: updatedSeats.map((row) => (typeof row === 'object' ? row.seat_id : row)),
+        };
       });
       if (!released) throw new HttpError(404, 'Hold not found', { code: 'HOLD_NOT_FOUND' });
+      if (released.seatIds.length > 0) {
+        seatEvents?.publish({
+          showtimeId: released.showtimeId,
+          reason: 'released',
+          seatIds: released.seatIds,
+          status: 'available',
+        });
+      }
     },
   };
 }

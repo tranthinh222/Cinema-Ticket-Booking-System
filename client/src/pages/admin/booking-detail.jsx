@@ -1,3 +1,5 @@
+import { useId, useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Dialog } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { formatVietnamDateTime, formatVnd } from "@/lib/formatters";
@@ -24,7 +26,39 @@ function BookingFields({ fields }) {
   );
 }
 
-function BookingDetails({ booking, statusLabels }) {
+function ManualRefundAction({ booking, source, onCompleted }) {
+  const referenceId = useId();
+  const [reference, setReference] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const confirm = useMutation({ mutationFn: () => source.confirmManualRefund(booking.id, reference.trim()), onSuccess: onCompleted });
+  return <form className="space-y-3 rounded-lg border border-amber-400/50 bg-amber-500/10 p-4" onSubmit={(event) => {
+    event.preventDefault();
+    if (!confirming) { setConfirming(true); return; }
+    confirm.mutate();
+  }}>
+    <p className="font-semibold">Chờ hoàn tiền thủ công: {formatVnd(booking.refundAmount)}</p>
+    <p className="text-sm text-muted-foreground">{booking.refundDemoEnabled
+      ? "Tạo mã cho bài demo rồi xác nhận để đánh dấu khoản hoàn là đã hoàn."
+      : `Liên hệ ${booking.customerName} qua ${booking.customerEmail} hoặc ${booking.customerPhone} để xác nhận tài khoản nhận tiền. Chỉ ghi nhận sau khi rạp đã chuyển khoản.`}</p>
+    <div className="grid gap-1"><label htmlFor={referenceId} className="text-sm font-medium">Mã tham chiếu chuyển khoản</label>
+      <div className="flex flex-wrap gap-2"><input id={referenceId} required maxLength={100} value={reference} disabled={confirm.isPending} onChange={(event) => { setReference(event.target.value); setConfirming(false); confirm.reset(); }}
+        className="h-11 min-w-0 flex-1 rounded-lg border border-input bg-background px-3" placeholder="Nhập mã giao dịch đã chuyển" />
+      {booking.refundDemoEnabled && <Button type="button" variant="outline" className="h-11" onClick={() => {
+        setReference(`DEMO-${booking.code}-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 8).toUpperCase()}`);
+        setConfirming(false);
+        confirm.reset();
+      }} disabled={confirm.isPending}>Tạo mã hoàn tiền demo</Button>}</div>
+    </div>
+    {confirming && <p role="alert" className="text-sm font-medium">Xác nhận đã hoàn {formatVnd(booking.refundAmount)} cho khách? Hành động này không thể hoàn tác.</p>}
+    {confirm.isError && <p role="alert" className="text-sm text-destructive">{confirm.error.status === 409 ? "Khoản hoàn đã được xử lý. Vui lòng tải lại chi tiết." : "Chưa thể ghi nhận hoàn tiền. Vui lòng thử lại."}</p>}
+    <div className="flex flex-wrap gap-2">
+      <Button type="submit" disabled={confirm.isPending}>{confirm.isPending ? "Đang ghi nhận…" : confirming ? "Xác nhận đã hoàn" : "Ghi nhận hoàn tiền"}</Button>
+      {confirming && <Button type="button" variant="outline" disabled={confirm.isPending} onClick={() => setConfirming(false)}>Quay lại</Button>}
+    </div>
+  </form>;
+}
+
+function BookingDetails({ booking, statusLabels, source, onCompleted }) {
   const { showtime } = booking;
   return (
     <div className="space-y-5">
@@ -89,18 +123,28 @@ function BookingDetails({ booking, statusLabels }) {
           ["Tạo đơn", formatVietnamDateTime(booking.createdAt)],
           ["Xác nhận", optionalDate(booking.confirmedAt)],
           ["Hủy", optionalDate(booking.cancelledAt)],
-          ...(booking.status === "cancelled" ? [["Hoàn tiền", booking.refundPercent ? `${formatVnd(booking.refundAmount)} (${booking.refundPercent}%) · ${optionalDate(booking.refundedAt)}` : "Không phát sinh hoàn tiền"]] : []),
+          ...(booking.status === "cancelled" ? [["Hoàn tiền", booking.refundAmount && !booking.refundedAt ? `Chờ rạp hoàn thủ công ${formatVnd(booking.refundAmount)} (${booking.refundPercent}%)` : booking.refundPercent ? `${formatVnd(booking.refundAmount)} (${booking.refundPercent}%) · ${optionalDate(booking.refundedAt)}` : "Không phát sinh hoàn tiền"]] : []),
         ]} />
+        {booking.manualRefundReference && <p className="text-sm text-muted-foreground">Mã tham chiếu hoàn tiền: {booking.manualRefundReference}</p>}
       </section>
+      {booking.status === "cancelled" && booking.refundAmount > 0 && !booking.refundedAt &&
+        <ManualRefundAction booking={booking} source={source} onCompleted={onCompleted} />}
     </div>
   );
 }
 
 function BookingDetailContent({ bookingId, statusLabels, source, viewer }) {
   const detail = useBookingDetail(source, viewer, bookingId);
+  const queryClient = useQueryClient();
+  const [notice, setNotice] = useState("");
   if (detail.isPending) return <BookingLoading>Đang tải chi tiết đặt chỗ…</BookingLoading>;
   if (detail.isError) return <BookingError detail error={detail.error} onRetry={() => detail.refetch()} />;
-  return <BookingDetails booking={detail.data} statusLabels={statusLabels} />;
+  return <>{notice && <p role="status" className="mb-4 rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-800 dark:text-emerald-200">{notice}</p>}
+    <BookingDetails booking={detail.data} statusLabels={statusLabels} source={source} onCompleted={() => {
+      setNotice(`Đã hoàn tiền ${formatVnd(detail.data.refundAmount)}.`);
+      void detail.refetch();
+      void queryClient.invalidateQueries({ queryKey: ["admin-bookings", viewer.id, viewer.role, viewer.cinema_id, "list"] });
+    }} /></>;
 }
 
 export function BookingDetail({ booking, statusLabels, source, viewer }) {

@@ -1,10 +1,18 @@
 import { Router } from 'express';
 import { createAuthenticate } from '../middlewares/authenticate.js';
 import { validate } from '../middlewares/validate.js';
+import { createSeatEventHub } from './events.js';
 import { holdBody, holdParams, showtimeParams } from './schemas.js';
 import { createSeatHoldStore } from './store.js';
 
-export function createSeatHoldRouter(database, { store = createSeatHoldStore(database), tokenOptions } = {}) {
+export function createSeatHoldRouter(
+  database,
+  {
+    seatEvents = createSeatEventHub(),
+    store = createSeatHoldStore(database, { seatEvents }),
+    tokenOptions,
+  } = {},
+) {
   const router = Router();
   const authenticate = createAuthenticate(tokenOptions);
 

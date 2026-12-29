@@ -84,6 +84,7 @@ export async function deliverWebhookWithRetry({
   }
 
   const rawBody = normalizePayload(delivery.payload);
+  const isSepayOutcome = delivery.event_id.startsWith('sepay-');
   const attemptsInRun = Math.min(maxAttempts, remainingBudget);
   let finalAttempts = startingAttempts;
   let lastStatusCode = null;
@@ -113,6 +114,7 @@ export async function deliverWebhookWithRetry({
     let statusCode = null;
     let errorMessage = null;
     let delivered = false;
+    let coreOutcome = null;
 
     try {
       const response = await fetchFn(targetUrl, {
@@ -124,7 +126,14 @@ export async function deliverWebhookWithRetry({
 
       statusCode = response.status;
       if (response.ok) {
-        delivered = true;
+        if (isSepayOutcome) {
+          const body = await response.json();
+          coreOutcome = body?.outcome === 'applied' ? 'applied' : body?.outcome === 'ignored' ? 'ignored' : null;
+          delivered = coreOutcome !== null;
+          if (!delivered) errorMessage = 'Core API returned an unknown payment outcome';
+        } else {
+          delivered = true;
+        }
       } else {
         errorMessage = `Webhook target responded with HTTP ${statusCode}`;
       }
@@ -142,11 +151,13 @@ export async function deliverWebhookWithRetry({
         attempts: attemptNumber,
         statusCode,
         delivered: true,
+        coreOutcome,
         nextRetryAt: null,
       });
 
       return {
         delivered: true,
+        ...(isSepayOutcome ? { applied: coreOutcome === 'applied' } : {}),
         deliveryId: delivery.id,
         eventId: delivery.event_id,
         attempts: attemptNumber,
@@ -234,6 +245,12 @@ export async function retryPendingWebhooks({
         fetchFn,
         logger,
       });
+      if (outcome.delivered && typeof outcome.applied === 'boolean' && typeof store.finalizeSepayTransfer === 'function') {
+        const sepayId = /^sepay-(\d+)-payment\.succeeded$/.exec(delivery.event_id)?.[1];
+        const apiId = /^sepay-api-([0-9a-f-]{36})-payment\.succeeded$/.exec(delivery.event_id)?.[1];
+        if (sepayId) await store.finalizeSepayTransfer(sepayId, outcome.applied);
+        if (apiId) await store.finalizeSepayApiTransfer(apiId, outcome.applied);
+      }
       results.push(outcome);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

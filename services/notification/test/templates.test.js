@@ -58,6 +58,13 @@ describe('email templates', () => {
     assert.match(text, /70%/);
   });
 
+  test('cancellation email keeps a manual refund pending rather than claiming it was paid', () => {
+    const { text, html } = renderTemplate('booking_cancelled', { ...samples.booking_cancelled, refundPending: true });
+    assert.match(text, /đang chờ rạp xử lý thủ công/);
+    assert.match(text, /chưa có khoản tiền nào được hoàn/);
+    assert.doesNotMatch(html, /Đã hoàn/);
+  });
+
   test('e_ticket needs one valid, distinct QR token per seat', () => {
     const [first, second] = samples.e_ticket.tickets;
     for (const tickets of [[], [{ seat: 'A1' }], [{ ...first, qrToken: 'short' }], [first, { ...second, qrToken: first.qrToken }]]) {

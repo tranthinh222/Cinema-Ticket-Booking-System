@@ -229,6 +229,7 @@ export function createBookingStore(
         parsedExpiry && !Number.isNaN(parsedExpiry.getTime()) ? parsedExpiry.toISOString() : undefined;
       const payment = await paymentClient.createPayment({
         bookingId: persisted.booking.id,
+        bookingCode: persisted.booking.code,
         amount: persisted.booking.total_amount,
         idempotencyKey: `booking-${persisted.booking.id}`,
         returnUrl: resolvedReturnUrl,

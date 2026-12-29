@@ -245,4 +245,82 @@ describe("SeatSelectionPage (SeatMap)", () => {
     expect(alert.textContent).toContain("người khác giữ");
     await waitFor(() => expect(seatFetches).toBeGreaterThanOrEqual(2));
   });
+
+  it("subscribes to WebSocket seat updates, refreshes seat status, and closes on unmount", async () => {
+    const instances = [];
+    class FakeWebSocket {
+      static OPEN = 1;
+      static CLOSING = 2;
+      static CLOSED = 3;
+
+      constructor(url) {
+        this.url = url;
+        this.readyState = FakeWebSocket.OPEN;
+        this.listeners = new Map();
+        this.close = vi.fn(() => {
+          this.readyState = FakeWebSocket.CLOSED;
+        });
+        instances.push(this);
+      }
+
+      addEventListener(type, handler) {
+        if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+        this.listeners.get(type).add(handler);
+      }
+
+      removeEventListener(type, handler) {
+        this.listeners.get(type)?.delete(handler);
+      }
+
+      emitMessage(payload) {
+        for (const handler of this.listeners.get("message") ?? []) {
+          handler({ data: JSON.stringify(payload) });
+        }
+      }
+    }
+
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+
+    let currentSeats = SEATS;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url) => {
+        const path = new URL(String(url), "http://localhost").pathname;
+        if (path === "/api/showtimes/12") return jsonResponse(SHOWTIME);
+        if (path === "/api/showtimes/12/seats") return jsonResponse({ data: currentSeats });
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    const view = renderSeatSelection();
+
+    const a1Initial = await screen.findByRole("button", { name: /A1 \(Ghế thường\) - Còn trống/ });
+    expect(a1Initial.disabled).toBe(false);
+    expect(instances).toHaveLength(1);
+    expect(instances[0].url).toMatch(/^ws:\/\/.+\/api\/showtimes\/12\/seats\/ws$/);
+
+    currentSeats = SEATS.map((seat) =>
+      seat.seat_id === 1 ? { ...seat, status: "held" } : seat,
+    );
+    instances[0].emitMessage({ event: "seats_updated", showtime_id: 12, reason: "held", seat_ids: [1] });
+
+    const a1Held = await screen.findByRole("button", { name: /A1 \(Ghế thường\) - Đang được giữ/ });
+    expect(a1Held.disabled).toBe(true);
+
+    // Restoring from browser Back/Forward cache (bfcache) reconnects WebSocket and refreshes seats.
+    currentSeats = SEATS.map((seat) =>
+      seat.seat_id === 2 ? { ...seat, status: "sold" } : seat,
+    );
+    const pageShowEvent = new Event("pageshow");
+    Object.defineProperty(pageShowEvent, "persisted", { value: true });
+    window.dispatchEvent(pageShowEvent);
+
+    expect(instances).toHaveLength(2);
+    expect(instances[0].close).toHaveBeenCalledTimes(1);
+    const a2Sold = await screen.findByRole("button", { name: /A2 \(Ghế thường\) - Đã bán/ });
+    expect(a2Sold.disabled).toBe(true);
+
+    view.unmount();
+    expect(instances[1].close).toHaveBeenCalledTimes(1);
+  });
 });

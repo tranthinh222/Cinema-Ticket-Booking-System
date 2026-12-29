@@ -71,7 +71,7 @@ test('protected operations are marked with the bearer scheme in OpenAPI', async 
     '/api/bookings/mine',
     '/api/showtimes/{id}/attendees',
   ]);
-  const publicGuestWrites = new Set(['/api/showtimes/{id}/holds', '/api/holds/{id}', '/api/guest-bookings/{code}/cancel']);
+  const publicGuestWrites = new Set(['/api/showtimes/{id}/holds', '/api/holds/{id}', '/api/guest-bookings/{code}/cancel', '/api/assistant/chat']);
   for (const [path, operations] of Object.entries(document.paths)) {
     for (const [method, operation] of Object.entries(operations)) {
       const protectedWrite = method !== 'get'

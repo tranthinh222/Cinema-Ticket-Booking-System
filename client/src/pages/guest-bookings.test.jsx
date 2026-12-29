@@ -43,7 +43,7 @@ it("looks up an account booking with the signed-in customer's token", async () =
 
 it("cancels an eligible account booking from lookup without asking for a phone number", async () => {
   const eligible = { ...booking, cancellation: { ...booking.cancellation, eligible: true, refundAmount: 160000, refundPercent: 100 } };
-  const cancelled = { ...eligible, status: "cancelled", refundAmount: 160000, refundPercent: 100,
+  const cancelled = { ...eligible, status: "cancelled", refundAmount: 160000, refundPercent: 100, refundedAt: "2030-12-26T00:00:00.000Z",
     cancellation: { ...eligible.cancellation, eligible: false } };
   sessionRequest.mockResolvedValueOnce(eligible).mockResolvedValueOnce(cancelled);
   open({ session: { user: { id: 1, role: "customer" } }, restoring: false });
@@ -58,6 +58,43 @@ it("cancels an eligible account booking from lookup without asking for a phone n
   expect(await screen.findByText(/Đã hủy · Đã hoàn 160.000/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Hủy vé" })).toBeNull();
   expect(api).not.toHaveBeenCalled();
+});
+
+it("explains that a SePay refund is unavailable and keeps the booking active", async () => {
+  const eligible = { ...booking, cancellation: { ...booking.cancellation, eligible: true, refundAmount: 160000, refundPercent: 100 } };
+  sessionRequest.mockResolvedValueOnce(eligible).mockRejectedValueOnce({ status: 409, data: { code: "REFUND_UNAVAILABLE" } });
+  open({ session: { user: { id: 1, role: "customer" } }, restoring: false });
+  fireEvent.change(screen.getByLabelText("Mã đặt vé"), { target: { value: booking.code } });
+  fireEvent.click(screen.getByRole("button", { name: "Tra cứu" }));
+  await screen.findByText(booking.movieTitle);
+  fireEvent.click(screen.getByRole("button", { name: "Hủy vé" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy vé" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Vé chưa bị hủy/);
+  expect(screen.getByText("Hiệu lực")).toBeTruthy();
+});
+
+it("shows cancellation and a pending manual refund after a SePay payment", async () => {
+  const eligible = { ...booking, cancellation: { ...booking.cancellation, eligible: true, refundAmount: 160000, refundPercent: 100 } };
+  const cancelled = { ...eligible, status: "cancelled", refundAmount: 160000, refundPercent: 100, refundedAt: null,
+    cancellation: { ...eligible.cancellation, eligible: false } };
+  sessionRequest.mockResolvedValueOnce(eligible).mockResolvedValueOnce(cancelled);
+  open({ session: { user: { id: 1, role: "customer" } }, restoring: false });
+  fireEvent.change(screen.getByLabelText("Mã đặt vé"), { target: { value: booking.code } });
+  fireEvent.click(screen.getByRole("button", { name: "Tra cứu" }));
+  await screen.findByText(booking.movieTitle);
+  fireEvent.click(screen.getByRole("button", { name: "Hủy vé" }));
+  fireEvent.click(screen.getByRole("button", { name: "Xác nhận hủy vé" }));
+  expect((await screen.findByRole("status")).textContent).toMatch(/đang chờ rạp xử lý thủ công/);
+  expect(screen.getByText("Đã hủy")).toBeTruthy();
+});
+
+it("shows a completed demo refund as refunded on ticket lookup", async () => {
+  sessionRequest.mockResolvedValue({ ...booking, status: "cancelled", refundAmount: 160000, refundPercent: 100,
+    refundedAt: "2030-12-26T00:00:00.000Z", refundSimulated: true });
+  open({ session: { user: { id: 1, role: "customer" } }, restoring: false });
+  fireEvent.change(screen.getByLabelText("Mã đặt vé"), { target: { value: booking.code } });
+  fireEvent.click(screen.getByRole("button", { name: "Tra cứu" }));
+  expect(await screen.findByText(/Đã hoàn tiền 160\.000.*\(100%\)/)).toBeTruthy();
 });
 
 it("waits for session restoration before following a booking code link", async () => {

@@ -1,5 +1,5 @@
 import { REFRESH_TOKEN_TTL_DAYS } from './refreshTokens.js';
-import { RESEND_COOLDOWN_SECONDS, VERIFICATION_TTL_HOURS } from './verification.js';
+import { PASSWORD_RESET_TTL_MINUTES, RESEND_COOLDOWN_SECONDS, VERIFICATION_TTL_HOURS } from './verification.js';
 
 // Columns needed to sign a user in. password_hash never leaves the auth module:
 // responses go through toPublicUser.
@@ -7,6 +7,7 @@ const SIGN_IN_COLUMNS = [
   'id', 'email', 'password_hash', 'full_name', 'phone', 'role', 'cinema_id',
   'email_verified_at', 'locked_until', 'disabled_at',
 ];
+const GOOGLE_COLUMNS = [...SIGN_IN_COLUMNS, 'google_sub'];
 
 export function createAuthStore(database) {
   const insertVerificationToken = (trx, userId, tokenHash) => trx('user_tokens').insert({
@@ -89,6 +90,36 @@ export function createAuthStore(database) {
       });
     },
 
+    // A Google subject is stable even if its email later changes. Email linking
+    // and creation share one transaction so parallel first sign-ins cannot fork accounts.
+    findOrCreateGoogleCustomer({ sub, email, fullName, allowEmailLink }) {
+      return database.transaction(async (trx) => {
+        const linked = await trx('users').where({ google_sub: sub }).forUpdate().first(GOOGLE_COLUMNS);
+        if (linked) return { user: linked };
+
+        let user = await trx('users').where({ email }).forUpdate().first(GOOGLE_COLUMNS);
+        if (!user) {
+          const [created] = await trx('users').insert({
+            email, google_sub: sub, password_hash: null, full_name: fullName,
+            role: 'customer', email_verified_at: trx.fn.now(),
+          }).onConflict('email').ignore().returning(GOOGLE_COLUMNS);
+          if (created) return { user: created };
+          user = await trx('users').where({ email }).forUpdate().first(GOOGLE_COLUMNS);
+        }
+
+        if (user.role !== 'customer') return { status: 'not_customer' };
+        if (user.google_sub && user.google_sub !== sub) return { status: 'different_google_account' };
+        if (user.disabled_at) return { status: 'disabled' };
+        if (!allowEmailLink) return { status: 'link_requires_password' };
+        const [updated] = await trx('users').where({ id: user.id }).update({
+          google_sub: sub,
+          email_verified_at: user.email_verified_at ?? trx.fn.now(),
+          updated_at: trx.fn.now(),
+        }, GOOGLE_COLUMNS);
+        return { user: updated };
+      });
+    },
+
     // Replaces the pending verification token. Returns undefined when no email
     // should be sent: unknown, verified or disabled account, or cooldown.
     renewVerificationToken(email, tokenHash) {
@@ -123,6 +154,55 @@ export function createAuthStore(database) {
           .update({ email_verified_at: trx.fn.now(), updated_at: trx.fn.now() });
         await trx('user_tokens').where({ user_id: row.user_id, type: 'verify_email' }).whereNull('used_at')
           .update({ used_at: trx.fn.now() });
+        return true;
+      });
+    },
+
+    // Replaces any pending reset token with a new one valid for 30 minutes. Returns
+    // undefined when no email should be sent: unknown or disabled account, or cooldown.
+    renewPasswordResetToken(email, tokenHash) {
+      return database.transaction(async (trx) => {
+        // The row lock makes parallel requests respect the cooldown.
+        const user = await trx('users').where({ email }).forUpdate().first(SIGN_IN_COLUMNS);
+        if (!user || user.disabled_at) return undefined;
+        const tokens = () => trx('user_tokens').where({ user_id: user.id, type: 'reset_password' });
+        const recent = await tokens()
+          .where('created_at', '>', trx.raw('now() - make_interval(secs => ?)', [RESEND_COOLDOWN_SECONDS]))
+          .first('id');
+        if (recent) return undefined;
+        await tokens().whereNull('used_at').update({ used_at: trx.fn.now() });
+        await trx('user_tokens').insert({
+          user_id: user.id,
+          type: 'reset_password',
+          token_hash: tokenHash,
+          expires_at: trx.raw('now() + make_interval(mins => ?)', [PASSWORD_RESET_TTL_MINUTES]),
+        });
+        return user;
+      });
+    },
+
+    // Sets a new password with a reset token. The token works once; every session
+    // is signed out and a sign-in lock is lifted. Opening the link proves the email,
+    // so an unverified account becomes verified. Returns whether it succeeded.
+    resetPassword(tokenHash, passwordHash) {
+      return database.transaction(async (trx) => {
+        const row = await trx('user_tokens as t')
+          .join('users as u', 'u.id', 't.user_id')
+          .where({ 't.token_hash': tokenHash, 't.type': 'reset_password' })
+          .forUpdate()
+          .first('t.user_id', 'u.disabled_at', trx.raw('(t.used_at IS NULL AND t.expires_at > now()) AS usable'));
+        if (!row || !row.usable || row.disabled_at) return false;
+        await trx('users').where({ id: row.user_id }).update({
+          password_hash: passwordHash,
+          failed_login_count: 0,
+          locked_until: null,
+          email_verified_at: trx.raw('coalesce(email_verified_at, now())'),
+          updated_at: trx.fn.now(),
+        });
+        await trx('user_tokens').where({ user_id: row.user_id, type: 'reset_password' }).whereNull('used_at')
+          .update({ used_at: trx.fn.now() });
+        await trx('refresh_tokens').where({ user_id: row.user_id }).whereNull('revoked_at')
+          .update({ revoked_at: trx.fn.now() });
         return true;
       });
     },

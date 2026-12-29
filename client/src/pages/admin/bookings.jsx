@@ -16,7 +16,7 @@ const statuses = {
   cancelled: "Đã hủy",
   expired: "Hết hạn",
 };
-const initialQuery = { code: "", status: "", cinema: "", page: 1, pageSize: 20 };
+const initialQuery = { code: "", status: "", refund: "", cinema: "", page: 1, pageSize: 20 };
 const field = "h-11 w-full rounded-lg border border-input bg-background px-3";
 
 const CODE_SEARCH_DELAY_MS = 400;
@@ -26,6 +26,7 @@ function readFilters(form) {
   return {
     code: String(data.get("code")).trim(),
     status: data.get("status"),
+    refund: data.get("refund") ?? "",
     cinema: data.get("cinema") ?? "",
   };
 }
@@ -35,6 +36,7 @@ function readFilters(form) {
 function BookingFilters({ cinemaQuery, onSubmit }) {
   const statusId = useId();
   const cinemaId = useId();
+  const refundId = useId();
   const form = useRef(null);
   const typing = useRef(0);
   useEffect(() => () => window.clearTimeout(typing.current), []);
@@ -55,13 +57,21 @@ function BookingFilters({ cinemaQuery, onSubmit }) {
       <fieldset className="flex min-w-0 flex-wrap items-end gap-3 rounded-xl border bg-card p-4">
         <label className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
           Mã đặt chỗ
-          <input name="code" type="search" className={field} />
+          <input name="code" type="search" placeholder="Nhập mã đặt chỗ" className={field} />
         </label>
         <div className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
           <label htmlFor={statusId}>Trạng thái</label>
           <SelectField id={statusId} name="status" className={field}>
             <option value="">Tất cả</option>
             {Object.entries(statuses).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </SelectField>
+        </div>
+        <div className="grid min-w-40 flex-1 gap-1 text-sm font-medium">
+          <label htmlFor={refundId}>Hoàn tiền</label>
+          <SelectField id={refundId} name="refund" className={field}>
+            <option value="">Tất cả</option>
+            <option value="pending">Chờ hoàn tiền</option>
+            <option value="completed">Đã hoàn tiền</option>
           </SelectField>
         </div>
         {cinemaQuery && (
@@ -104,7 +114,12 @@ function BookingTable({ rows, source, viewer }) {
               <th scope="row" className="px-4 py-3 font-medium">{booking.code}</th>
               <td className="px-4 py-3">{booking.cinemaName ?? "—"}</td>
               <td className="whitespace-nowrap px-4 py-3">{formatVietnamDateTime(booking.createdAt)}</td>
-              <td className="px-4 py-3"><BookingStatusBadge status={booking.status} label={statuses[booking.status]} /></td>
+              <td className="px-4 py-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <BookingStatusBadge status={booking.status} label={statuses[booking.status]} />
+                  {booking.refundPending && <BookingStatusBadge status="pending" label="Chờ hoàn tiền" />}
+                </div>
+              </td>
               <td className="whitespace-nowrap px-4 py-3 font-medium tabular-nums">{formatVnd(booking.totalAmount)}</td>
               <td className="px-4 py-3">
                 <BookingDetail booking={booking} statusLabels={statuses} source={source} viewer={viewer} />
@@ -126,7 +141,7 @@ export function BookingWorkspace({ viewer, source = bookingSource }) {
   const cinemas = useBookingCinemas(source, viewer);
   const totalPages = Math.max(1, bookings.data?.totalPages ?? previousTotalPages);
   const showPager = totalPages > 1 || query.page > 1 || previousTotalPages > 1;
-  const emptyMessage = query.code || query.status || query.cinema ? "Không có đặt chỗ phù hợp" : "Chưa có đặt chỗ";
+  const emptyMessage = query.code || query.status || query.refund || query.cinema ? "Không có đặt chỗ phù hợp" : "Chưa có đặt chỗ";
   const isEmpty = bookings.isSuccess && bookings.data.rows.length === 0;
 
   function changePage(page) {
@@ -162,7 +177,7 @@ export function BookingWorkspace({ viewer, source = bookingSource }) {
           {bookings.data.rows.length > 0 ? <BookingTable rows={bookings.data.rows} source={source} viewer={viewer} /> : (
             <Empty className="border bg-card">
               <EmptyTitle>{emptyMessage}</EmptyTitle>
-              {(query.code || query.status || query.cinema) && <EmptyDescription>Hãy kiểm tra mã đặt chỗ hoặc thay đổi bộ lọc.</EmptyDescription>}
+              {(query.code || query.status || query.refund || query.cinema) && <EmptyDescription>Hãy kiểm tra mã đặt chỗ hoặc thay đổi bộ lọc.</EmptyDescription>}
             </Empty>
           )}
         </>

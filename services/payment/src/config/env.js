@@ -40,9 +40,27 @@ const envSchema = z.object({
     .optional(),
   WEBHOOK_HMAC_SECRET: z.string().min(16).optional(),
   INTERNAL_ED25519_PUBLIC_KEY: z.string().min(16).optional(),
+  PAYMENT_PROVIDER: z.enum(['mock', 'sepay']).default('mock'),
+  SEPAY_ENV: z.enum(['sandbox', 'production']).default('sandbox'),
+  SEPAY_BANK_ACCOUNT_ID: z.string().optional(),
+  SEPAY_BANK_CODE: z.string().optional(),
+  SEPAY_BANK_ACCOUNT_NUMBER: z.string().optional(),
+  SEPAY_VA_NUMBER: z.string().optional(),
+  SEPAY_PAYMENT_CODE_PREFIX: z.string().regex(/^[A-Z0-9]{1,8}$/).default('SR'),
+  SEPAY_WEBHOOK_SECRET: z.string().optional(),
+  SEPAY_API_TOKEN: z.string().optional(),
+  SEPAY_RECONCILE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(120_000),
 }).refine((data) => data.WEBHOOK_MAX_TOTAL_ATTEMPTS >= data.WEBHOOK_MAX_ATTEMPTS, {
   path: ['WEBHOOK_MAX_TOTAL_ATTEMPTS'],
   message: 'WEBHOOK_MAX_TOTAL_ATTEMPTS must be >= WEBHOOK_MAX_ATTEMPTS',
+}).refine((data) => data.PAYMENT_PROVIDER !== 'sepay' || (
+  Boolean(data.SEPAY_BANK_CODE && data.SEPAY_BANK_ACCOUNT_NUMBER && data.SEPAY_WEBHOOK_SECRET?.length >= 16 && data.WEBHOOK_HMAC_SECRET)
+), {
+  path: ['PAYMENT_PROVIDER'],
+  message: 'SePay requires bank, account, incoming webhook secret, and internal webhook secret',
+}).refine((data) => data.PAYMENT_PROVIDER !== 'sepay' || data.SEPAY_RECONCILE_INTERVAL_MS === 0 || Boolean(data.SEPAY_BANK_ACCOUNT_ID && data.SEPAY_API_TOKEN), {
+  path: ['SEPAY_RECONCILE_INTERVAL_MS'],
+  message: 'SePay reconciliation requires bank account ID and API token',
 });
 
 /**

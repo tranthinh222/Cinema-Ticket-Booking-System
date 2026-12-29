@@ -12,7 +12,7 @@ export function createCustomerBookingStore(database) {
           .join('movies as m', 'm.id', 's.movie_id')
           .join('cinemas as c', 'c.id', 's.cinema_id')
           .join('rooms as r', 'r.id', 's.room_id')
-          .select('b.id', 'b.code', 'b.status', 'b.created_at', 'b.total_amount', 'b.refund_amount', 'b.refund_percent', 'b.refunded_at',
+          .select('b.id', 'b.code', 'b.status', 'b.created_at', 'b.total_amount', 'b.refund_amount', 'b.refund_percent', 'b.refunded_at', 'b.manual_refund_reference',
             trx.raw('EXISTS (SELECT 1 FROM tickets t WHERE t.booking_id = b.id AND t.checked_in_at IS NOT NULL) AS checked_in'),
             's.starts_at', 's.format', 'm.title as movie_title', 'c.name as cinema_name', 'r.name as room_name')
           .orderBy('b.created_at', 'desc').orderBy('b.id', 'desc')
@@ -29,7 +29,7 @@ export function createCustomerBookingStore(database) {
 
         const now = new Date();
         return {
-          data: rows.map(({ id, code, status, created_at, total_amount, refund_amount, refund_percent, refunded_at, checked_in, ...showtime }) => ({
+          data: rows.map(({ id, code, status, created_at, total_amount, refund_amount, refund_percent, refunded_at, manual_refund_reference, checked_in, ...showtime }) => ({
             code,
             status,
             created_at,
@@ -37,6 +37,7 @@ export function createCustomerBookingStore(database) {
             refund_amount,
             refund_percent,
             refunded_at,
+            refund_simulated: manual_refund_reference?.toUpperCase().startsWith('DEMO-') ?? false,
             cancellation: { ...cancellationEligibility({ starts_at: showtime.starts_at, status, checked_in, total_amount }, now),
               fullRefundDeadline: new Date(new Date(showtime.starts_at).getTime() - 24 * 3_600_000).toISOString(),
               deadline: new Date(new Date(showtime.starts_at).getTime() - 3 * 3_600_000).toISOString() },

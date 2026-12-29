@@ -6,6 +6,7 @@ import pinoHttp from 'pino-http';
 import routes from './routes/index.js';
 import db from './db/knex.js';
 import { createAdminBookingModule } from './admin-bookings/router.js';
+import { createAssistantRouter, registerAssistantOperations } from './assistant/router.js';
 import { getHttpConfig } from './config/env.js';
 import { createAuthModule } from './auth/router.js';
 import { createBookingModule } from './bookings/router.js';
@@ -19,6 +20,7 @@ import { errorHandler } from './middlewares/errorHandler.js';
 import { applyRateLimits, rateLimitsFromEnv } from './middlewares/rateLimit.js';
 import { createMovieCatalogRouter } from './movie-catalog/router.js';
 import { createDocumentationRouter } from './openapi/router.js';
+import { createSeatEventHub } from './seat-holds/events.js';
 import { registerSeatHoldOperations } from './seat-holds/openapi.js';
 import { createSeatHoldRouter } from './seat-holds/router.js';
 import { registerShowtimeOperations } from './showtimes/openapi.js';
@@ -43,10 +45,14 @@ export function createApp({
   catalogWriteAccess,
   movieWriteAccess,
   sendVerificationEmail,
+  sendPasswordResetEmail,
   bookingStore,
   cancellationStore,
   paymentWebhookStore,
   webhookConfig,
+  seatEventHub,
+  refundDemoMode = process.env.REFUND_DEMO_MODE === 'true',
+  assistant,
   rateLimits = null,
   jsonLimit = '100kb',
   trustProxy = process.env.TRUST_PROXY,
@@ -57,16 +63,19 @@ export function createApp({
   const logger = pino({
     level: logLevel,
     base: { service: 'api' },
-    redact: ['req.headers.authorization', 'req.headers["x-hold-token"]'],
+    redact: ['req.headers.authorization', 'req.headers["x-hold-token"]', 'req.headers["x-webhook-signature"]', 'req.headers["x-api-key"]'],
   });
-  const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
+  const seatEvents = seatEventHub ?? createSeatEventHub();
+  app.locals.seatEventHub = seatEvents;
+  const auth = createAuthModule(database, { sendVerificationEmail, sendPasswordResetEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
-  const adminBookings = createAdminBookingModule(database);
+  const adminBookings = createAdminBookingModule(database, { refundDemoMode });
   const bookings = createBookingModule(database, bookingStore ? { store: bookingStore } : undefined);
-  const customerBookings = createCustomerBookingModule(database, cancellationStore ? { cancellationStore } : undefined);
+  const customerBookings = createCustomerBookingModule(database, cancellationStore ? { cancellationStore } : { seatEvents });
   const users = createUserModule(database);
   const paymentWebhooks = createPaymentWebhookModule(database, {
+    seatEvents,
     ...(paymentWebhookStore ? { store: paymentWebhookStore } : {}),
     ...(webhookConfig !== undefined ? { webhookConfig } : {}),
   });
@@ -83,6 +92,7 @@ export function createApp({
     registerShowtimeOperations,
     registerSeatHoldOperations,
     checkIn.registerOperations,
+    registerAssistantOperations,
   ];
   if (cinemaWriteAccess !== undefined) {
     documentation.push(registerCinemaOperations(cinemaWrites, { protectedWrites: true }));
@@ -124,12 +134,13 @@ export function createApp({
   app.use('/api', catalog.router);
   app.use('/api', createMovieCatalogRouter({ database, writeAccess: movieWriteAccess }));
   app.use('/api', createShowtimeRouter(database));
-  app.use('/api', createSeatHoldRouter(database));
+  app.use('/api', createSeatHoldRouter(database, { seatEvents }));
   app.use('/api', checkIn.router);
   app.use('/api', bookings.router);
   app.use('/api', paymentWebhooks.router);
-  app.use('/api', createGuestBookingRouter(database, cancellationStore ? { store: cancellationStore } : undefined));
+  app.use('/api', createGuestBookingRouter(database, cancellationStore ? { store: cancellationStore } : { seatEvents }));
   app.use('/api', createReportsRouter(database));
+  app.use('/api', createAssistantRouter(database, assistant));
   app.use(createDocumentationRouter(documentation));
   app.use(errorHandler);
   return app;

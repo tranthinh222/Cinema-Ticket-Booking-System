@@ -149,14 +149,19 @@ test('OpenAPI documents existing routes and accepts module registrations', {
     '/',
     '/api/admin/bookings',
     '/api/admin/bookings/{id}',
+    '/api/admin/bookings/{id}/manual-refund',
     '/api/admin/users',
     '/api/admin/users/{id}',
+    '/api/assistant/chat',
+    '/api/auth/forgot-password',
+    '/api/auth/google',
     '/api/auth/login',
     '/api/auth/logout',
     '/api/auth/me',
     '/api/auth/refresh',
     '/api/auth/register',
     '/api/auth/resend-verification',
+    '/api/auth/reset-password',
     '/api/auth/verify-email',
     '/api/bookings',
     '/api/bookings/mine',
@@ -194,7 +199,7 @@ test('OpenAPI documents existing routes and accepts module registrations', {
   }
   assert.ok(paths['/api/admin/bookings/{id}'].get.responses[404]);
   const bookingQuery = paths['/api/admin/bookings'].get.parameters;
-  assert.deepEqual(bookingQuery.map(({ name }) => name).sort(), ['cinema_id', 'code', 'limit', 'page', 'status']);
+  assert.deepEqual(bookingQuery.map(({ name }) => name).sort(), ['cinema_id', 'code', 'limit', 'page', 'refund', 'status']);
   assert.equal(bookingQuery.find(({ name }) => name === 'limit').schema.maximum, 100);
   assert.deepEqual(bookingQuery.find(({ name }) => name === 'status').schema.enum,
     ['pending', 'confirmed', 'cancelled', 'expired']);

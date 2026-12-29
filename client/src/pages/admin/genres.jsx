@@ -191,7 +191,7 @@ export function Component() {
     </div>}
     <div className="flex flex-wrap items-end justify-between gap-3">
       <label className="w-full max-w-sm text-sm font-medium"><span className="flex items-center gap-1.5"><Search aria-hidden="true" className="size-4 text-violet-600" />Tìm thể loại</span>
-        <input type="search" maxLength={100} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Ví dụ: hanh dong" className={`${inputClass} mt-1`} />
+        <input type="search" maxLength={100} value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Ví dụ: Hành động" className={`${inputClass} mt-1`} />
       </label>
       {genres.data && <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
         {genres.data.pagination.totalPages <= 1 && <span className="text-sm text-muted-foreground">{genres.data.pagination.total} thể loại{search ? " phù hợp" : ""}</span>}

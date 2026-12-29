@@ -13,6 +13,8 @@ export const loginBody = z.strictObject({
   password: loginPasswordSchema,
 });
 
+export const googleLoginBody = z.strictObject({ credential: z.string().min(1).max(8192) });
+
 export const MIN_PASSWORD_LENGTH = 8;
 
 // A new password uses printable keyboard characters only: no accents, emoji or control
@@ -35,6 +37,13 @@ export const verifyEmailBody = z.strictObject({
 });
 
 export const resendVerificationBody = z.strictObject({ email: emailSchema });
+
+export const forgotPasswordBody = z.strictObject({ email: emailSchema });
+
+export const resetPasswordBody = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid reset token'),
+  password: newPasswordSchema,
+});
 
 // The only user fields the API ever returns (no password_hash, lock or token data).
 export const publicUserSchema = z.object({

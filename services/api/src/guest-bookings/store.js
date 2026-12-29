@@ -26,7 +26,7 @@ async function findBooking(db, code, { phone, userId, lockTickets = false } = {}
     })
     .first('b.id', 'b.code', 'b.user_id', 'b.customer_name', 'b.customer_email', 'b.customer_phone', 'b.status', 'b.cancelled_at',
       'b.seats_amount', 'b.combos_amount', 'b.total_amount', 'b.showtime_id', 'b.hold_id',
-      'b.payment_transaction_id', 'b.refund_amount', 'b.refund_percent', 'b.refunded_at',
+      'b.payment_transaction_id', 'b.refund_amount', 'b.refund_percent', 'b.refunded_at', 'b.manual_refund_reference',
       's.starts_at', 's.ends_at', 'm.title as movie_title', 'm.poster_url',
       'c.name as cinema_name', 'r.name as room_name');
   if (!booking || (phone !== undefined && !samePhone(booking.customer_phone, phone))) throw missing();
@@ -67,6 +67,7 @@ function publicBooking(booking, now) {
     refundAmount: booking.refund_amount,
     refundPercent: booking.refund_percent,
     refundedAt: booking.refunded_at,
+    refundSimulated: booking.manual_refund_reference?.toUpperCase().startsWith('DEMO-') ?? false,
     cancellation: {
       ...cancellation,
       fullRefundDeadline: new Date(new Date(booking.starts_at).getTime() - 24 * 3_600_000).toISOString(),
@@ -77,7 +78,7 @@ function publicBooking(booking, now) {
 
 export function createGuestBookingStore(database, {
   now = () => new Date(), paymentClient = createPaymentClient(),
-  sendCancellationEmail = createCancellationMailer(), logger = console,
+  sendCancellationEmail = createCancellationMailer(), logger = console, seatEvents,
 } = {}) {
   async function cancelBooking(code, credentials) {
     const candidate = await findBooking(database, code, credentials);
@@ -92,8 +93,12 @@ export function createGuestBookingStore(database, {
       let refundedAt = null;
       if (quote.refundAmount > 0) {
         if (!booking.payment_transaction_id) throw new HttpError(409, 'Không tìm thấy giao dịch thanh toán để hoàn tiền.', { code: 'PAYMENT_NOT_FOUND' });
-        const payment = await paymentClient.refundPayment({ transactionId: booking.payment_transaction_id, bookingId: booking.id, refundAmount: quote.refundAmount });
-        refundedAt = payment.refunded_at;
+        try {
+          const payment = await paymentClient.refundPayment({ transactionId: booking.payment_transaction_id, bookingId: booking.id, refundAmount: quote.refundAmount });
+          refundedAt = payment.refunded_at;
+        } catch (error) {
+          if (error.code !== 'REFUND_UNAVAILABLE') throw error;
+        }
       } else if (quote.refundPercent > 0) {
         refundedAt = now();
       }
@@ -113,8 +118,14 @@ export function createGuestBookingStore(database, {
       return { booking, view: publicBooking({ ...booking, status: 'cancelled', cancelled_at: updated.cancelled_at,
         checked_in: false, refund_amount: quote.refundAmount, refund_percent: quote.refundPercent || null, refunded_at: refundedAt }, now()) };
     });
+    seatEvents?.publish({
+      showtimeId: result.booking.showtime_id,
+      reason: 'released',
+      status: 'available',
+    });
     try {
-      await sendCancellationEmail({ booking: result.booking, refundAmount: result.view.refundAmount, refundPercent: result.view.refundPercent ?? 0 });
+      await sendCancellationEmail({ booking: result.booking, refundAmount: result.view.refundAmount,
+        refundPercent: result.view.refundPercent ?? 0, refundPending: result.view.refundAmount > 0 && !result.view.refundedAt });
     } catch (error) {
       logger.warn?.({ err: error, bookingId: result.booking.id }, 'Failed to send cancellation email');
     }

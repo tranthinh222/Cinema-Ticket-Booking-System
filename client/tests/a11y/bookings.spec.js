@@ -38,6 +38,24 @@ test("booking statuses have distinct badges with readable labels", async ({ page
   expect(violations).toEqual([]);
 });
 
+for (const width of [360, 768, 1280]) test(`refund badges have matching height and spacing at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 800 });
+  await page.route("**/api/cinemas?*", route => route.fulfill({ json: { data: [] } }));
+  await page.route("**/api/admin/bookings?*", route => route.fulfill({
+    json: bookingPage([{ ...booking, status: "cancelled", refund_pending: true }]),
+  }));
+  await openAdmin(page, "/admin/bookings");
+
+  const badges = page.getByRole("row", { name: /DEMOBK01/ }).getByText("Chờ hoàn tiền").locator("..").locator("span");
+  await expect(badges).toHaveCount(2);
+  const [status, refund] = await badges.evaluateAll(elements => elements.map(element => {
+    const { x, y, width: badgeWidth, height } = element.getBoundingClientRect();
+    return { x, y, width: badgeWidth, height };
+  }));
+  expect(Math.abs(status.height - refund.height)).toBeLessThan(1);
+  expect(refund.y >= status.y + status.height || refund.x >= status.x + status.width + 4).toBe(true);
+});
+
 for (const width of [360, 768, 1280]) test(`manager can open and close booking detail at ${width}px without gaining other admin permissions`, async ({ page }) => {
   await page.setViewportSize({ width, height: 800 });
   await page.route("**/api/cinemas?*", route => route.fulfill({ json: { data: [] } }));
@@ -127,6 +145,8 @@ for (const width of [360, 768, 1280]) {
     await page.getByRole("searchbox", { name: "Mã đặt chỗ" }).fill("MISSING");
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Trạng thái")).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Hoàn tiền")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Cụm rạp", { exact: true })).toBeFocused();
     await page.keyboard.press("Tab");

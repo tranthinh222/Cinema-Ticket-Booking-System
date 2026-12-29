@@ -7,6 +7,10 @@ export function requestLogin(email, password) {
   return api("/auth/login", { ...withCookie, body: { email, password } });
 }
 
+export function requestGoogleLogin(credential) {
+  return api("/auth/google", { ...withCookie, body: { credential } });
+}
+
 let pending = null;
 
 /**

@@ -111,6 +111,8 @@ test('public JSON endpoints ignore cross-site form and text/plain posts', async 
     '/api/auth/register',
     '/api/auth/verify-email',
     '/api/auth/resend-verification',
+    '/api/auth/forgot-password',
+    '/api/auth/reset-password',
     '/api/showtimes/1/holds',
     '/api/bookings',
     '/api/guest-bookings/ABC123/cancel',

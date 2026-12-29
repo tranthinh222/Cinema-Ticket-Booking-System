@@ -26,7 +26,7 @@ function getIgnoreReason(booking, { transactionId, amount }) {
  */
 export function createPaymentWebhookStore(
   database,
-  { sendETicketEmail = createTicketMailer(), generateToken = generateQrToken, logger = console } = {},
+  { sendETicketEmail = createTicketMailer(), generateToken = generateQrToken, logger = console, seatEvents } = {},
 ) {
   return {
     async handlePaymentEvent({ eventId, type, transactionId, bookingId, amount, requestId }) {
@@ -160,6 +160,9 @@ export function createPaymentWebhookStore(
             booking_id: booking.id,
             booking_status: 'confirmed',
             tickets_created: insertedTickets.length,
+            seatEvent: seatIds.length > 0
+              ? { showtimeId: booking.showtime_id, reason: 'booked', seatIds, status: 'sold' }
+              : null,
             emailPayload:
               showtimeMeta && seatRows.length > 0
                 ? {
@@ -207,8 +210,13 @@ export function createPaymentWebhookStore(
           booking_id: booking.id,
           booking_status: 'cancelled',
           tickets_created: 0,
+          seatEvent: { showtimeId: booking.showtime_id, reason: 'released', status: 'available' },
         };
       });
+
+      if (outcomeResult.seatEvent) {
+        seatEvents?.publish(outcomeResult.seatEvent);
+      }
 
       let emailSent;
       if (outcomeResult.emailPayload) {

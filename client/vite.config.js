@@ -12,7 +12,14 @@ export default defineConfig({
     setupFiles: ["./src/test/setup.js"],
     testTimeout: 20_000,
   },
-  server: { proxy: { "/api": process.env.E2E_API_BASE_URL ? new URL(process.env.E2E_API_BASE_URL).origin : "http://127.0.0.1:3000" } },
+  server: {
+    proxy: {
+      "/api": {
+        target: process.env.E2E_API_BASE_URL ? new URL(process.env.E2E_API_BASE_URL).origin : "http://127.0.0.1:3000",
+        ws: true,
+      },
+    },
+  },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {

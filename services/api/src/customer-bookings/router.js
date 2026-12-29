@@ -19,6 +19,7 @@ const booking = z.object({
   refund_amount: z.number().int().nonnegative(),
   refund_percent: z.union([z.literal(70), z.literal(100)]).nullable(),
   refunded_at: z.iso.datetime().nullable(),
+  refund_simulated: z.boolean(),
   cancellation: z.object({ eligible: z.boolean(), refundPercent: z.number(), refundAmount: z.number(), fullRefundDeadline: z.iso.datetime(), deadline: z.iso.datetime() }),
   showtime: z.object({
     starts_at: z.iso.datetime(),
@@ -61,7 +62,7 @@ function registerOperations(registry, shared) {
   });
 }
 
-export function createCustomerBookingModule(database, { cancellationStore = createGuestBookingStore(database) } = {}) {
+export function createCustomerBookingModule(database, { seatEvents, cancellationStore = createGuestBookingStore(database, { seatEvents }) } = {}) {
   const router = Router();
   const store = createCustomerBookingStore(database);
   router.get(path, (req, res, next) => {

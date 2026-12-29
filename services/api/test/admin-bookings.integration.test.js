@@ -17,6 +17,7 @@ import { up as createSeatHolds } from '../src/db/migrations/20261205000100_creat
 import { up as createBookings } from '../src/db/migrations/20261206000000_create_booking_and_ticket_tables.js';
 import { up as removeRefunds } from '../src/db/migrations/20261220000001_remove_refunds.js';
 import { up as addRefunds } from '../src/db/migrations/20261227000000_add_booking_refunds.js';
+import { up as addManualRefunds } from '../src/db/migrations/20261229000000_add_manual_refunds.js';
 import { seed as seedCinemas } from '../src/db/seeds/20261203000100_cinema_setup.js';
 import { seed as seedUsers } from '../src/db/seeds/20261204000000_users.js';
 import { seed as seedBookings } from '../src/db/seeds/20261206000000_bookings.js';
@@ -40,7 +41,7 @@ async function setup(trx) {
   await trx.raw('SET LOCAL search_path TO ??, public', [schema]);
   for (const migration of [
     installPrerequisites, createCinemas, createRooms, createMovies, createUsers, createTokens,
-    createShowtimes, createSeatHolds, createBookings, removeRefunds, addRefunds,
+    createShowtimes, createSeatHolds, createBookings, removeRefunds, addRefunds, addManualRefunds,
   ]) {
     await migration(trx);
   }
@@ -106,7 +107,7 @@ test('admin booking reads on local PostgreSQL', {
   try {
     trx = await db.transaction();
     const { cinemaA, cinemaB, confirmed, pending, cancelled, bookingB, combo, password } = await setup(trx);
-    server = createApp({ database: trx }).listen(0, '127.0.0.1');
+    server = createApp({ database: trx, refundDemoMode: true }).listen(0, '127.0.0.1');
     await once(server, 'listening');
     const base = 'http://127.0.0.1:' + server.address().port;
 
@@ -164,7 +165,7 @@ test('admin booking reads on local PostgreSQL', {
       const match = await get(path + '?code=%20DEMOBK01%20', { token: admin });
       assert.deepEqual(match.data, [{
         id: confirmed.id, code: confirmed.code, status: 'confirmed', created_at: sameTime,
-        total_amount: confirmed.total_amount, cinema: { id: cinemaA.id, name: cinemaA.name },
+        total_amount: confirmed.total_amount, refund_pending: false, cinema: { id: cinemaA.id, name: cinemaA.name },
       }]);
       for (const query of ['code=DEMOBK', 'code=demobk01', 'code=DEMOBK01&status=pending']) {
         const result = await get(path + '?' + query, { token: admin });
@@ -214,7 +215,7 @@ test('admin booking reads on local PostgreSQL', {
       const savedCombo = await trx('combos').where({ id: combo.combo_id }).first();
       assert.deepEqual(result, {
         id: confirmed.id, code: confirmed.code, status: 'confirmed', created_at: sameTime,
-        total_amount: confirmed.total_amount, cinema: { id: cinemaA.id, name: cinemaA.name },
+        total_amount: confirmed.total_amount, refund_pending: false, cinema: { id: cinemaA.id, name: cinemaA.name },
         showtime: {
           id: showtime.id, starts_at: showtime.starts_at.toISOString(), format: showtime.format,
           movie_title: 'Booking fixture movie', room_name: room.name,
@@ -225,7 +226,8 @@ test('admin booking reads on local PostgreSQL', {
         })),
         combos: [{ name: savedCombo.name, quantity: combo.quantity, unit_price: combo.unit_price }],
         confirmed_at: confirmed.confirmed_at.toISOString(), cancelled_at: null,
-        refund_amount: 0, refund_percent: null, refunded_at: null,
+        refund_amount: 0, refund_percent: null, refunded_at: null, manual_refund_reference: null, refund_demo_enabled: true,
+        customer_name: confirmed.customer_name, customer_email: confirmed.customer_email, customer_phone: confirmed.customer_phone,
       });
 
       // A pending booking may already have a payment reference and amount.
@@ -247,6 +249,46 @@ test('admin booking reads on local PostgreSQL', {
       const empty = await get(path + '/' + bookingB.id, { token: admin });
       assert.deepEqual(empty.seats, []);
       assert.deepEqual(empty.combos, []);
+    });
+
+    await t.test('lists pending manual refunds and records a transfer once within cinema scope', async () => {
+      const amount = Math.floor(cancelled.total_amount * 0.7);
+      await trx('bookings').where({ id: cancelled.id }).update({ refund_amount: amount, refund_percent: 70, refunded_at: null });
+      const pendingRefunds = await get(path + '?refund=pending', { token: manager });
+      assert.deepEqual(pendingRefunds.data.map(row => row.id), [cancelled.id]);
+      assert.equal(pendingRefunds.data[0].refund_pending, true);
+
+      async function record(token, reference, expectedStatus) {
+        const response = await fetch(base + path + '/' + cancelled.id + '/manual-refund', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ reference }),
+        });
+        assert.equal(response.status, expectedStatus);
+        return response.json();
+      }
+      assert.equal((await record(otherManager, 'BANK-REF-1', 404)).code, 'NOT_FOUND');
+      assert.equal((await record(manager, '', 400)).code, 'VALIDATION_ERROR');
+      const completed = await record(manager, 'BANK-REF-1', 200);
+      assert.equal(completed.manual_refund_reference, 'BANK-REF-1');
+      assert.ok(completed.refunded_at);
+      assert.deepEqual((await get(path + '?refund=pending', { token: manager })).data, []);
+      assert.deepEqual((await get(path + '?refund=completed', { token: manager })).data.map(row => row.id), [cancelled.id]);
+      assert.equal((await record(manager, 'BANK-REF-1', 200)).manual_refund_reference, 'BANK-REF-1');
+      assert.equal((await record(manager, 'OTHER-REF', 409)).code, 'REFUND_NOT_PENDING');
+      const saved = await trx('bookings').where({ id: cancelled.id }).first('manual_refund_by', 'manual_refund_reference');
+      assert.ok(saved.manual_refund_by);
+      assert.equal(saved.manual_refund_reference, 'BANK-REF-1');
+    });
+
+    await t.test('accepts a clearly marked simulated refund only in demo mode', async () => {
+      await trx('bookings').where({ id: cancelled.id }).update({ refunded_at: null, manual_refund_reference: null, manual_refund_by: null });
+      const response = await fetch(base + path + '/' + cancelled.id + '/manual-refund', {
+        method: 'POST', headers: { Authorization: 'Bearer ' + manager, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference: 'DEMO-REFUND-123' }),
+      });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).manual_refund_reference, 'DEMO-REFUND-123');
+      assert.equal((await get(path + '/' + cancelled.id, { token: manager })).manual_refund_reference, 'DEMO-REFUND-123');
     });
 
     await t.test('validates list filters, pagination and detail ids', async () => {
@@ -286,6 +328,12 @@ test('admin booking reads on local PostgreSQL', {
   }
 });
 
+test('rejects simulated refund references when demo mode is off', async () => {
+  const store = createAdminBookingStore({}, { refundDemoMode: false });
+  await assert.rejects(store.confirmManualRefund(1, null, 1, 'DEMO-REFUND-123'),
+    { status: 403, code: 'DEMO_REFUND_DISABLED' });
+});
+
 test('booking pagination uses one snapshot across a concurrent status update', {
   skip: !connection && 'Set ADMIN_BOOKINGS_TEST_DATABASE_URL to a dedicated local test database',
 }, async (t) => {
@@ -300,11 +348,13 @@ test('booking pagination uses one snapshot across a concurrent status update', {
       CREATE TABLE showtimes (id integer PRIMARY KEY, cinema_id integer REFERENCES cinemas);
       CREATE TABLE bookings (
         id integer PRIMARY KEY, code text, status text, created_at timestamptz, total_amount integer,
+        refund_amount integer NOT NULL DEFAULT 0, refunded_at timestamptz,
         showtime_id integer REFERENCES showtimes
       );
       INSERT INTO cinemas VALUES (1, 'Fixture cinema');
       INSERT INTO showtimes VALUES (1, 1);
-      INSERT INTO bookings VALUES (1, 'SNAPSHOT', 'pending', now(), 65000, 1);
+      INSERT INTO bookings (id, code, status, created_at, total_amount, showtime_id)
+        VALUES (1, 'SNAPSHOT', 'pending', now(), 65000, 1);
     `);
 
     let updateCount = 0;

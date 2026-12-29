@@ -57,6 +57,17 @@ const newPassword = z.string().min(8, "Mật khẩu cần ít nhất 8 ký tự.
 
 export const profileSchema = z.object({ full_name: fullName, phone });
 
+export const resetPasswordSchema = z
+  .object({
+    password: newPassword,
+    confirm_password: z.string().min(1, "Vui lòng nhập lại mật khẩu mới."),
+  })
+  .refine((value) => value.password === value.confirm_password, {
+    path: ["confirm_password"],
+    message: "Mật khẩu nhập lại chưa khớp.",
+    when: ({ value }) => Boolean(value?.password && value?.confirm_password),
+  });
+
 export const passwordChangeSchema = z
   .object({
     current_password: z.string().min(1, "Vui lòng nhập mật khẩu hiện tại.").refine(fitsBcrypt, "Mật khẩu quá dài."),

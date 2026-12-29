@@ -1,10 +1,10 @@
-import { useMemo, useState } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, RefreshCw, TimerOff } from "lucide-react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api-client";
+import { api, buildWsUrl } from "@/lib/api-client";
 import { formatVietnamDateTime } from "@/lib/formatters";
 import { useAuth } from "@/lib/session";
 
@@ -68,6 +68,7 @@ export function Component() {
   const showtimeId = Number(id);
   const validId = Number.isSafeInteger(showtimeId) && showtimeId > 0;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const holdExpired = useLocation().state?.holdExpired === true;
   const { session } = useAuth();
 
@@ -84,9 +85,93 @@ export function Component() {
   const seatsQuery = useQuery({
     queryKey: ["public", "showtime-seats", showtimeId],
     enabled: validId,
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchInterval: 15_000,
     queryFn: ({ signal }) => api(`/showtimes/${showtimeId}/seats`, { signal }),
   });
+
+  useEffect(() => {
+    if (!validId || typeof WebSocket === "undefined") return undefined;
+
+    const queryKey = ["public", "showtime-seats", showtimeId];
+    const socketUrl = buildWsUrl(`/showtimes/${showtimeId}/seats/ws`);
+    let socket = null;
+    let reconnectTimer = null;
+    let disposed = false;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const handleMessage = (event) => {
+      try {
+        const payload = JSON.parse(event.data);
+        if (payload?.event === "seats_updated") {
+          void queryClient.invalidateQueries({ queryKey });
+        }
+      } catch {
+        // Ignore malformed frames; 15s polling remains as fallback.
+      }
+    };
+
+    const closeSocket = () => {
+      clearReconnectTimer();
+      if (!socket) return;
+      const current = socket;
+      socket = null;
+      current.removeEventListener("message", handleMessage);
+      current.close();
+    };
+
+    const openSocket = () => {
+      if (disposed) return;
+      closeSocket();
+      const nextSocket = new WebSocket(socketUrl);
+      socket = nextSocket;
+      nextSocket.addEventListener("message", handleMessage);
+      nextSocket.addEventListener("close", () => {
+        if (disposed || socket !== nextSocket) return;
+        socket = null;
+        clearReconnectTimer();
+        reconnectTimer = window.setTimeout(() => {
+          reconnectTimer = null;
+          openSocket();
+        }, 3_000);
+      });
+    };
+
+    openSocket();
+
+    // Browser Back/Forward cache (bfcache) or tab suspension can close WebSocket
+    // without remounting React, so reconnect and resync when the page returns.
+    const handlePageShow = (event) => {
+      if (event.persisted) {
+        openSocket();
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        if (!socket || socket.readyState === WebSocket.CLOSED || socket.readyState === WebSocket.CLOSING) {
+          openSocket();
+        }
+        void queryClient.invalidateQueries({ queryKey });
+      }
+    };
+
+    window.addEventListener("pageshow", handlePageShow);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      disposed = true;
+      window.removeEventListener("pageshow", handlePageShow);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      closeSocket();
+    };
+  }, [validId, showtimeId, queryClient]);
 
   const seats = useMemo(() => seatsQuery.data?.data ?? [], [seatsQuery.data]);
   const rows = useMemo(() => groupRows(seats), [seats]);
@@ -109,6 +194,7 @@ export function Component() {
     onSuccess: (hold) => {
       setHoldError("");
       setActiveHold(hold);
+      void queryClient.invalidateQueries({ queryKey: ["public", "showtime-seats", showtimeId] });
       const showtime = showtimeQuery.data;
       navigate(`/booking/${showtimeId}`, {
         state: {
