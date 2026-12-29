@@ -38,6 +38,13 @@ export const verifyEmailBody = z.strictObject({
 
 export const resendVerificationBody = z.strictObject({ email: emailSchema });
 
+export const forgotPasswordBody = z.strictObject({ email: emailSchema });
+
+export const resetPasswordBody = z.strictObject({
+  token: z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid reset token'),
+  password: newPasswordSchema,
+});
+
 // The only user fields the API ever returns (no password_hash, lock or token data).
 export const publicUserSchema = z.object({
   id: z.number().int().positive(),

@@ -3,7 +3,9 @@ import { hashPassword, verifyPassword } from './password.js';
 import { toPublicUser } from './store.js';
 import { signAccessToken } from './tokens.js';
 import { createRefreshToken, isRefreshToken, newFamilyId } from './refreshTokens.js';
-import { createVerificationMailer, createVerificationToken, hashToken } from './verification.js';
+import {
+  createPasswordResetMailer, createVerificationMailer, createVerificationToken, hashToken,
+} from './verification.js';
 import { verifyGoogleIdToken } from './google.js';
 import { emailSchema } from './schemas.js';
 
@@ -20,6 +22,7 @@ function accountLocked(lockedUntil, now) {
 
 export function createAuthService({
   store, tokenOptions = {}, clock = Date.now, sendVerificationEmail = createVerificationMailer(),
+  sendPasswordResetEmail = createPasswordResetMailer(),
   googleClientId = process.env.GOOGLE_CLIENT_ID?.trim(), verifyGoogleToken = verifyGoogleIdToken,
 }) {
   // A mail failure must not undo a sign-up: the customer can ask for a new link.
@@ -89,6 +92,27 @@ export function createAuthService({
       const user = await store.renewVerificationToken(email, tokenHash);
       if (user) void trySendVerification(user, token);
       return { message: 'If this account still needs verification, a new email is on its way' };
+    },
+
+    // Same answer whether or not the account exists, and the email is sent in the
+    // background, so neither the body nor the timing reveals registered emails.
+    async forgotPassword({ email }) {
+      const { token, tokenHash } = createVerificationToken();
+      const user = await store.renewPasswordResetToken(email, tokenHash);
+      if (user) {
+        void sendPasswordResetEmail(user, token).catch((error) => {
+          console.error('Password reset email not sent', { userId: user.id, reason: error.message });
+        });
+      }
+      return { message: 'If this email is registered, a password reset link is on its way' };
+    },
+
+    async resetPassword({ token, password }) {
+      const passwordHash = await hashPassword(password);
+      if (!await store.resetPassword(hashToken(token), passwordHash)) {
+        throw new HttpError(400, 'This password reset link is invalid or has expired', { code: 'INVALID_RESET_TOKEN' });
+      }
+      return { message: 'Password updated. Please sign in with your new password' };
     },
 
     async login({ email, password }) {

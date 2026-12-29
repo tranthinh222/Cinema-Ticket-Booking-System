@@ -8,8 +8,8 @@ import { requireTrustedOrigin } from '../middlewares/requireTrustedOrigin.js';
 import { validate } from '../middlewares/validate.js';
 import { jsonResponse } from '../openapi/schemas.js';
 import {
-  googleLoginBody, loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
-  registerBody, registerResponseSchema, resendVerificationBody, verifyEmailBody,
+  forgotPasswordBody, googleLoginBody, loginBody, loginResponseSchema, messageResponseSchema, publicUserSchema,
+  registerBody, registerResponseSchema, resendVerificationBody, resetPasswordBody, verifyEmailBody,
 } from './schemas.js';
 import { REFRESH_COOKIE, refreshCookieMaxAge, refreshCookieOptions } from './refreshTokens.js';
 import { createAuthService } from './service.js';
@@ -24,10 +24,12 @@ function noStore(req, res, next) {
 }
 
 export function createAuthModule(database, { store = createAuthStore(database), tokenOptions, sendVerificationEmail,
-  googleClientId, verifyGoogleToken,
+  sendPasswordResetEmail, googleClientId, verifyGoogleToken,
   allowedOrigins = getHttpConfig().allowedOrigins,
 } = {}) {
-  const service = createAuthService({ store, tokenOptions, sendVerificationEmail, googleClientId, verifyGoogleToken });
+  const service = createAuthService({
+    store, tokenOptions, sendVerificationEmail, sendPasswordResetEmail, googleClientId, verifyGoogleToken,
+  });
   const router = Router();
   router.use(noStore);
   router.use(cookieParser());
@@ -44,6 +46,14 @@ export function createAuthModule(database, { store = createAuthStore(database), 
 
   router.post('/resend-verification', validate({ body: resendVerificationBody }), async (req, res) => {
     res.status(202).json(await service.resendVerification(res.locals.validated.body));
+  });
+
+  router.post('/forgot-password', validate({ body: forgotPasswordBody }), async (req, res) => {
+    res.status(202).json(await service.forgotPassword(res.locals.validated.body));
+  });
+
+  router.post('/reset-password', validate({ body: resetPasswordBody }), async (req, res) => {
+    res.json(await service.resetPassword(res.locals.validated.body));
   });
 
   router.post('/login', validate({ body: loginBody }), async (req, res) => {
@@ -128,6 +138,30 @@ export function createAuthModule(database, { store = createAuthStore(database), 
         + 'At most one email per account per minute; a new link replaces the previous one.',
       request: jsonBody(resendVerificationBody),
       responses: { 202: jsonResponse('Request accepted', message), 400: invalidRequest },
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/forgot-password',
+      tags: ['Auth'],
+      summary: 'Request a password reset email',
+      description: 'Always answers 202, so it does not reveal which emails are registered. '
+        + 'The link is valid for 30 minutes and works once; a new request replaces the previous link. '
+        + 'At most one email per account per minute.',
+      request: jsonBody(forgotPasswordBody),
+      responses: { 202: jsonResponse('Request accepted', message), 400: invalidRequest },
+    });
+    registry.registerPath({
+      method: 'post',
+      path: '/api/auth/reset-password',
+      tags: ['Auth'],
+      summary: 'Set a new password with the token from the reset link',
+      description: 'Sets the new password, signs out every session of the account and lifts a sign-in lock.',
+      request: jsonBody(resetPasswordBody),
+      responses: {
+        200: jsonResponse('Password updated', message),
+        400: jsonResponse('Invalid request, or unknown, used or expired token (INVALID_RESET_TOKEN)',
+          z.union([shared.validationError, shared.invalidJson, authError])),
+      },
     });
     registry.registerPath({
       method: 'post',
