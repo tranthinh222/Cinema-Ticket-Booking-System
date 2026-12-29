@@ -2,6 +2,10 @@
 
 Core REST API for authentication, cinema setup, pricing, movie catalog, scheduling, seat holds, check-in, attendee lists, admin booking reads, guest booking lookup and cancellation, and sales reports. It uses Express 5, Knex with PostgreSQL 17, Zod validation, `pino-http` structured JSON logging, JWT authentication, and OpenAPI 3.1. Run `npm ci` at the repository root with Node.js 22 or newer.
 
+## Place in the architecture
+
+Core is the only service the browser calls. It calls Payment to open transactions and refunds (`X-API-Key`), receives Payment's HMAC-signed `payment.succeeded` webhook at `POST /api/webhooks/payment`, and calls Notification to send emails (`X-API-Key` plus an Ed25519 service token). It owns the `cinema_api` database. See the [architecture overview](../../docs/architecture.md).
+
 ## Module map
 
 | Location | Responsibility |
