@@ -56,6 +56,7 @@ export function Component() {
       <form noValidate onSubmit={handleSubmit(submit)} className="flex flex-col gap-4">
         <FormField label="Email" type="email" autoComplete="username" error={errors.email?.message} {...register("email")} />
         <FormField label="Mật khẩu" type="password" autoComplete="current-password" error={errors.password?.message} {...register("password")} />
+        <Link to="/forgot-password" className={`${authLinkClass} -mt-2 self-end text-sm`}>Quên mật khẩu?</Link>
         {errors.root && <p role="alert" className="text-sm text-destructive">{errors.root.message}</p>}
         <Button disabled={isSubmitting}>{isSubmitting ? "Đang đăng nhập…" : "Đăng nhập"}</Button>
       </form>

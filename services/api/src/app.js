@@ -45,6 +45,7 @@ export function createApp({
   catalogWriteAccess,
   movieWriteAccess,
   sendVerificationEmail,
+  sendPasswordResetEmail,
   bookingStore,
   cancellationStore,
   paymentWebhookStore,
@@ -66,7 +67,7 @@ export function createApp({
   });
   const seatEvents = seatEventHub ?? createSeatEventHub();
   app.locals.seatEventHub = seatEvents;
-  const auth = createAuthModule(database, { sendVerificationEmail, allowedOrigins });
+  const auth = createAuthModule(database, { sendVerificationEmail, sendPasswordResetEmail, allowedOrigins });
   const catalog = createCatalogModule(database, catalogWriteAccess);
   const checkIn = createCheckInModule(database);
   const adminBookings = createAdminBookingModule(database, { refundDemoMode });

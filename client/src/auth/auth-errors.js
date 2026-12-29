@@ -7,9 +7,10 @@ const messages = {
   GOOGLE_LOGIN_NOT_CONFIGURED: "Đăng nhập Google hiện chưa sẵn sàng. Vui lòng thử lại sau.",
   EMAIL_NOT_VERIFIED: "Email chưa được xác thực. Vui lòng mở liên kết trong email đã nhận.",
   ACCOUNT_DISABLED: "Tài khoản đã bị khóa. Vui lòng liên hệ rạp để được hỗ trợ.",
-  ACCOUNT_LOCKED: "Tài khoản tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút.",
+  ACCOUNT_LOCKED: "Tài khoản tạm khóa do nhập sai nhiều lần. Vui lòng thử lại sau 15 phút hoặc đặt lại mật khẩu.",
   EMAIL_TAKEN: "Email này đã được đăng ký.",
   INVALID_CURRENT_PASSWORD: "Mật khẩu hiện tại chưa đúng.",
+  INVALID_RESET_TOKEN: "Liên kết đặt lại mật khẩu sai, đã dùng hoặc đã quá 30 phút.",
   VALIDATION_ERROR: "Thông tin chưa hợp lệ. Vui lòng kiểm tra lại.",
 };
 
