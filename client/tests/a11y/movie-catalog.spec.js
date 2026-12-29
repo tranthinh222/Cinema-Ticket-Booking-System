@@ -91,6 +91,8 @@ test("lọc nhiều thể loại giữ URL và vô hiệu hóa đặt vé khi ch
   await expect(page).toHaveURL(/genre=hanh-dong/);
   await page.getByRole("checkbox", { name: "Hoạt hình" }).click();
   await expect(page).toHaveURL(/genre=hanh-dong&genre=hoat-hinh/);
+  await expect(page.getByRole("checkbox", { name: "Hành động" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Hoạt hình" })).toBeChecked();
   await expect.poll(() => requests.at(-1)).toEqual(["hanh-dong", "hoat-hinh"]);
   await page.getByRole("button", { name: /Hành động/ }).click();
   await expect(page).toHaveURL(/genre=hoat-hinh/);
