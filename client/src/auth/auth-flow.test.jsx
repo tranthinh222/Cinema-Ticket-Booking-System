@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { StrictMode } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryRouter } from "react-router";
 import { RouterProvider } from "react-router/dom";
@@ -239,4 +239,58 @@ it("offers a new link when the verification link is invalid", async () => {
   type("Email đã đăng ký", "a@example.com");
   fireEvent.click(screen.getByRole("button", { name: "Nhận liên kết mới" }));
   await screen.findByRole("button", { name: "Gửi lại email xác thực" });
+});
+
+it("requests a password reset from the login page with the same answer for any email", async () => {
+  answers["/auth/forgot-password"] = { message: "If this email is registered, a password reset link is on its way" };
+  open("/login");
+  await screen.findByRole("heading", { name: "Đăng nhập" });
+  fireEvent.click(screen.getByRole("link", { name: "Quên mật khẩu?" }));
+  await screen.findByRole("heading", { name: "Quên mật khẩu" });
+  type("Email", "not-an-email");
+  fireEvent.click(screen.getByRole("button", { name: "Gửi liên kết đặt lại" }));
+  await screen.findByText("Email không hợp lệ.");
+  expect(calls("/auth/forgot-password")).toHaveLength(0);
+  type("Email", " A@Example.com ");
+  fireEvent.click(screen.getByRole("button", { name: "Gửi liên kết đặt lại" }));
+  await screen.findByRole("heading", { name: "Kiểm tra email của bạn" });
+  expect(calls("/auth/forgot-password")[0][1]).toEqual({ method: "POST", body: { email: "a@example.com" } });
+});
+
+const resetToken = "r".repeat(43);
+
+it("sets a new password with the reset link, then offers to sign in", async () => {
+  answers["/auth/reset-password"] = { message: "Password updated" };
+  open(`/reset-password?token=${resetToken}`);
+  await screen.findByRole("heading", { name: "Đặt mật khẩu mới" });
+  type("Mật khẩu mới", "NewPass@123");
+  type("Nhập lại mật khẩu mới", "Different@123");
+  fireEvent.click(screen.getByRole("button", { name: "Lưu mật khẩu mới" }));
+  await screen.findByText("Mật khẩu nhập lại chưa khớp.");
+  expect(calls("/auth/reset-password")).toHaveLength(0);
+  type("Nhập lại mật khẩu mới", "NewPass@123");
+  fireEvent.click(screen.getByRole("button", { name: "Lưu mật khẩu mới" }));
+  await screen.findByRole("heading", { name: "Đã đặt lại mật khẩu" });
+  expect(calls("/auth/reset-password")[0][1]).toEqual({ method: "POST", body: { token: resetToken, password: "NewPass@123" } });
+  expect(within(screen.getByRole("main")).getByRole("link", { name: "Đăng nhập" }).getAttribute("href")).toBe("/login");
+});
+
+it("offers a new reset link when the link is missing, malformed, used or expired", async () => {
+  open("/reset-password");
+  await screen.findByRole("heading", { name: "Liên kết không còn hiệu lực" });
+  cleanup();
+  router.dispose();
+  open("/reset-password?token=short");
+  await screen.findByRole("heading", { name: "Liên kết không còn hiệu lực" });
+  cleanup();
+  router.dispose();
+
+  answers["/auth/reset-password"] = failure(400, "INVALID_RESET_TOKEN");
+  open(`/reset-password?token=${resetToken}`);
+  await screen.findByRole("heading", { name: "Đặt mật khẩu mới" });
+  type("Mật khẩu mới", "NewPass@123");
+  type("Nhập lại mật khẩu mới", "NewPass@123");
+  fireEvent.click(screen.getByRole("button", { name: "Lưu mật khẩu mới" }));
+  await screen.findByRole("heading", { name: "Liên kết không còn hiệu lực" });
+  expect(screen.getByRole("link", { name: "Nhận liên kết mới" }).getAttribute("href")).toBe("/forgot-password");
 });
