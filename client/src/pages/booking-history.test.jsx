@@ -44,6 +44,7 @@ beforeEach(() => {
         id: 10, email: "test@example.invalid", full_name: "Khách thử", role,
       } });
     }
+    if (url.pathname === "/api/auth/refresh") return json({ code: "INVALID_REFRESH_TOKEN" }, 401);
     if (url.pathname === historyPath) {
       historyRequests.push({ url, options });
       return reply(url);

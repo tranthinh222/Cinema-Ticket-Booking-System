@@ -156,12 +156,74 @@ it("asks to sign in again when the API answers 401, but not on 403", async () =>
   await screen.findByText(/Phiên đã hết hạn/);
 });
 
-it("expires the session when the token lifetime ends", async () => {
-  answers["/auth/login"] = { ...account("admin"), expires_in: 1 };
+it("renews and retries an admin request when its access token expires", async () => {
+  answers["/auth/login"] = account("admin");
+  open("/admin");
+  await signIn();
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+
+  answers["/auth/refresh"] = { ...account("admin"), access_token: "renewed" };
+  api.mockImplementation(async (path, options) => {
+    if (path === "/combos" && options?.token === "token") throw failure(401, "TOKEN_EXPIRED");
+    return answers[path] ?? { data: [], pagination: { page: 1, total: 0, totalPages: 0 } };
+  });
+
+  await expect(adminRequest("/combos", {})).resolves.toEqual({ data: [], pagination: { page: 1, total: 0, totalPages: 0 } });
+  expect(calls("/combos").map(([, options]) => options.token)).toEqual(["token", "renewed"]);
+  expect(screen.getByRole("heading", { name: "Tổng quan quản trị" })).toBeTruthy();
+});
+
+it("ends the session when renewal confirms the refresh cookie is invalid", async () => {
+  answers["/auth/login"] = { ...account("admin"), expires_in: 61 };
   open("/admin");
   await signIn();
   await screen.findByRole("heading", { name: "Tổng quan quản trị" });
   await screen.findByText(/Phiên đã hết hạn/, {}, { timeout: 2500 });
+});
+
+it("keeps the admin signed in after a temporary refresh failure", async () => {
+  answers["/auth/login"] = account("admin");
+  open("/admin");
+  await signIn();
+  await screen.findByRole("heading", { name: "Tổng quan quản trị" });
+
+  answers["/auth/refresh"] = failure(503, "SERVICE_UNAVAILABLE");
+  api.mockImplementation(async (path, options) => {
+    if (path === "/combos" && options?.token === "token") throw failure(401, "TOKEN_EXPIRED");
+    const answer = answers[path];
+    if (answer instanceof Error) throw answer;
+    return answer ?? { data: [], pagination: { page: 1, total: 0, totalPages: 0 } };
+  });
+
+  await expect(adminRequest("/combos", {})).rejects.toMatchObject({ status: 503 });
+  expect(screen.getByRole("heading", { name: "Tổng quan quản trị" })).toBeTruthy();
+
+  answers["/auth/refresh"] = { ...account("admin"), access_token: "renewed" };
+  await expect(adminRequest("/combos", {})).resolves.toMatchObject({ data: [] });
+  expect(screen.getByRole("heading", { name: "Tổng quan quản trị" })).toBeTruthy();
+});
+
+it("retries renewal at the token deadline after a temporary failure", async () => {
+  answers["/auth/login"] = { ...account("admin"), expires_in: 1 };
+  let refreshCount = 0;
+  api.mockImplementation(async (path) => {
+    if (path === "/auth/refresh") {
+      refreshCount++;
+      if (refreshCount === 1) throw failure(401, "REFRESH_TOKEN_MISSING");
+      if (refreshCount === 2) throw failure(503, "SERVICE_UNAVAILABLE");
+      return { ...account("admin"), access_token: "renewed" };
+    }
+    return answers[path] ?? { data: [], pagination: { page: 1, total: 0, totalPages: 0 } };
+  });
+
+  open("/admin");
+  await signIn();
+  await vi.waitFor(() => expect(refreshCount).toBeGreaterThanOrEqual(3), { timeout: 2500 });
+  await vi.waitFor(async () => {
+    await adminRequest("/combos", {});
+    expect(api).toHaveBeenLastCalledWith("/combos", { token: "renewed" });
+  });
+  expect(screen.getByRole("heading", { name: "Tổng quan quản trị" })).toBeTruthy();
 });
 
 it("renews the access token before it expires", async () => {
