@@ -4,6 +4,10 @@ Mock payment gateway and HMAC-SHA256 webhook delivery service for the Cinema Tic
 
 SePay VietQR, webhook configuration, and manual-refund operations are documented in [SePay Test mode setup](../../docs/sepay-sandbox-setup.md). The default `mock` provider uses a simulated checkout and refund; `sepay` uses bank-transfer confirmation and does not simulate refunds.
 
+## Place in the architecture
+
+Payment is called only by Core (`X-API-Key`) and by the customer's browser on the checkout page. It reports results back to Core with signed, retried webhooks and never reads Core's database. It owns the `cinema_payment` database. See the [architecture overview](../../docs/architecture.md).
+
 ## Architecture & Key Modules
 
 - [`src/app.js`](src/app.js) — Express app factory with Helmet CSP (`formAction` restricted to `'self'` + `ALLOWED_RETURN_ORIGINS`), `pino-http` request correlation (`x-request-id`), and JSON size limits (`100kb`).

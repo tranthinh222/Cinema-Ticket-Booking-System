@@ -9,7 +9,7 @@ Web Programming course project – an online movie ticket booking platform for a
 ├── client/                # React SPA (Vite, Tailwind CSS, shadcn/ui)
 ├── services/
 │   ├── api/               # Core service: auth, cinemas, movies, showtimes, bookings, reports
-│   ├── payment/           # Mock payment service
+│   ├── payment/           # Payment service: mock checkout and SePay VietQR
 │   └── notification/      # Notification service: emails, QR e-tickets
 └── packages/
     └── shared/            # Shared zod schemas and constants (frontend & backend)
@@ -17,10 +17,12 @@ Web Programming course project – an online movie ticket booking platform for a
 
 This project uses **npm workspaces**. Run `npm ci` once at the repository root.
 
+- [Architecture](docs/architecture.md) explains the service-oriented design, service contracts and the booking-payment flow.
+- [Team workflow](docs/workflow.md) describes branching, commits, Pull Request review and CI/CD.
 - [Frontend](client/README.md) provides the customer and admin SPA and calls Core over HTTP.
 - [Frontend architecture report](client/docs/frontend-architecture.md) documents its rendering flow and CSR/SSR tradeoffs.
 - [Core API](services/api/README.md) owns the cinema catalog, identity, scheduling, holds, booking reads and sales reporting. It calls Notification for email verification.
-- [Payment](services/payment/README.md) owns simulated transactions and outgoing webhook delivery. Its configured destination is the Core payment webhook.
+- [Payment](services/payment/README.md) owns payment transactions (mock checkout or SePay VietQR) and outgoing webhook delivery. Its configured destination is the Core payment webhook.
 - [Notification](services/notification/README.md) owns email delivery records and sends mail through SMTP. Local Compose uses Mailpit.
 - [Database design](docs/database-design.md) documents the current ERD, columns, constraints and indexes across all three databases.
 - [Security report](docs/security-report.md) documents Section 3.1 security verification results and server-to-server security mechanisms.
@@ -120,13 +122,16 @@ Run `npm.cmd test` for workspace tests. Before running PostgreSQL integration su
 
 ## Integration status
 
-This baseline integrates the full end-to-end cinema booking platform across all workspaces: cinema setup and pricing, movie catalog and SSR share preview, scheduling and seat holds, booking creation (`POST /api/bookings`), mock payment checkout redirect (`services/payment`), HMAC-signed payment webhook confirmation (`POST /api/webhooks/payment`) with QR ticket issuance and e-ticket email delivery (`services/notification`), customer booking history (`GET /api/bookings/mine`), guest lookup and cancellation, scoped Admin Booking, QR check-in, and sales reporting. Cookie-based refresh token rotation (`/api/auth/refresh`, `/api/auth/logout`) remains pending merge on top of the existing `refresh_tokens` schema. See the [database design](docs/database-design.md) and [security report](docs/security-report.md) for architecture and verification details.
+This baseline integrates the full end-to-end cinema booking platform across all workspaces: cinema setup and pricing, movie catalog and SSR share preview, scheduling and seat holds, booking creation (`POST /api/bookings`), mock payment checkout redirect (`services/payment`), HMAC-signed payment webhook confirmation (`POST /api/webhooks/payment`) with QR ticket issuance and e-ticket email delivery (`services/notification`), customer booking history (`GET /api/bookings/mine`), guest lookup and cancellation, scoped Admin Booking, QR check-in, and sales reporting. Extensions include cookie-based refresh token rotation, password reset by email, Google sign-in, real-time seat updates over WebSocket, SePay VietQR payment and an AI assistant. See the [database design](docs/database-design.md) and [security report](docs/security-report.md) for architecture and verification details.
 
 ## Workflow
 
-- Never push directly to `main`; create a branch (`feature/...`, `fix/...`) and open a Pull Request.
-- Every Pull Request needs at least one approving review from another member before merging.
+- Never push directly to `dev` or `main`; create a branch from `dev` (`feature/...`, `fix/...`, `test/...`, `docs/...`) and open a Pull Request.
+- Every Pull Request needs a green CI run and at least one approving review from another member before merging.
+- Write commit messages as Conventional Commits in English.
 - Never commit secrets (database passwords, JWT keys, API keys); use environment variables and commit only `.env.example`.
+
+Details are in [team workflow](docs/workflow.md).
 
 ## Conventions
 

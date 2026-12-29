@@ -4,6 +4,10 @@ Sends transactional emails (email verification, password reset, e-tickets, booki
 for the other services. It has its own database, `cinema_notification`, which stores the history
 of every email in the `notifications` table.
 
+## Place in the architecture
+
+Notification is called only by Core, which must send both `X-API-Key` and an Ed25519-signed service token. It renders the email from a template, records it in `cinema_notification` and sends it through SMTP (Mailpit locally). It never calls other services. See the [architecture overview](../../docs/architecture.md).
+
 ## Running
 
 With Docker Compose (from the repository root; migrations run automatically):
