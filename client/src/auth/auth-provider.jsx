@@ -24,6 +24,7 @@ export function AuthProvider({ children }) {
       // Bound before rendering so that pages can send requests on mount.
       bindSession(next, expire);
       dispatch({ type: "signed_in", session: next });
+      return next;
     },
     [expire],
   );
@@ -67,23 +68,31 @@ export function AuthProvider({ children }) {
 
   const updateUser = useCallback((user) => dispatch({ type: "user_updated", user }), []);
 
+  const renew = useCallback(async () => {
+    const id = attempt.current;
+    const result = await refreshSession();
+    return id === attempt.current ? adopt(result) : null;
+  }, [adopt]);
+
   useEffect(() => {
     if (!session) return undefined;
     // Again here: the cleanup of a replaced session has just cleared the binding.
-    bindSession(session, expire);
-    const id = attempt.current;
+    bindSession(session, expire, renew);
     const left = session.expiresAt - Date.now();
-    const renew = setTimeout(() => {
-      // On failure the session simply ends at its deadline below.
-      refreshSession().then((result) => id === attempt.current && adopt(result), () => {});
-    }, Math.max(0, left - RENEW_BEFORE_MS));
-    const end = setTimeout(() => expire(session.token), Math.max(0, left));
+    const tryRenew = () => {
+      renew().catch((error) => {
+        if (error.status === 401) expire(session.token);
+      });
+    };
+    const beforeExpiry = setTimeout(tryRenew, Math.max(0, left - RENEW_BEFORE_MS));
+    // A slow or temporarily failed refresh should not discard a valid cookie.
+    const atExpiry = setTimeout(tryRenew, Math.max(0, left));
     return () => {
-      clearTimeout(renew);
-      clearTimeout(end);
+      clearTimeout(beforeExpiry);
+      clearTimeout(atExpiry);
       bindSession(null);
     };
-  }, [session, expire, adopt]);
+  }, [session, expire, renew]);
 
   // Clear private data when an established session ends or changes owners.
   // Resetting refetches active public queries; clearing left them stuck loading.

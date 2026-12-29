@@ -18,21 +18,41 @@ export function useSession() {
 // writer; the token stays in memory and is never put in browser storage.
 let current = null;
 let expireSession = () => {};
+let renewSession = async () => null;
 
-export function bindSession(session, onExpired = () => {}) {
+export function bindSession(session, onExpired = () => {}, onRenew) {
   current = session;
   expireSession = onExpired;
+  if (!session) renewSession = async () => null;
+  else if (onRenew) renewSession = onRenew;
 }
 
 export async function sessionRequest(path, options) {
   const session = current;
   const onExpired = expireSession;
+  const onRenew = renewSession;
   if (!session) throw new ApiError(401, {});
   try {
     return await api(path, { ...options, token: session.token });
   } catch (error) {
-    if (error.status === 401) onExpired(session.token);
-    throw error;
+    if (error.status !== 401) throw error;
+    let refreshed;
+    try {
+      refreshed = current?.token !== session.token ? current : await onRenew();
+    } catch (refreshError) {
+      if (refreshError.status === 401) onExpired(session.token);
+      throw refreshError;
+    }
+    if (!refreshed || refreshed.user.id !== session.user.id) {
+      if (current?.token === session.token) onExpired(session.token);
+      throw error;
+    }
+    try {
+      return await api(path, { ...options, token: refreshed.token });
+    } catch (retryError) {
+      if (retryError.status === 401) expireSession(refreshed.token);
+      throw retryError;
+    }
   }
 }
 
