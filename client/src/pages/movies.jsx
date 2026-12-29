@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useLayoutEffect, useRef } from "react";
 import { Activity, ArrowUpDown, ChevronDown, Clapperboard, Film, ShieldCheck, Tags, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { cn } from "@/lib/utils";
@@ -24,6 +25,8 @@ const sortOptions = {
 
 export function Component() {
   const [params, setParams] = useSearchParams();
+  const latestParams = useRef(params);
+  useLayoutEffect(() => { latestParams.current = params; }, [params]);
   const q = params.get("q")?.trim().slice(0, 100) ?? "";
   const status = params.get("status") ?? "";
   const selectedGenres = [...new Set(params.getAll("genre"))].slice(0, 10);
@@ -39,30 +42,39 @@ export function Component() {
   const movies = useQuery({ queryKey: ["movies", "list", queryParams.toString()], queryFn: ({ signal }) => api(`/movies?${queryParams}`, { signal }) });
 
   function update(key, value) {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latestParams.current);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== "page") next.delete("page");
+    latestParams.current = next;
     setParams(next);
   }
 
   function toggleGenre(slug) {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latestParams.current);
+    const selected = [...new Set(next.getAll("genre"))].slice(0, 10);
     next.delete("genre");
-    const values = selectedGenres.includes(slug)
-      ? selectedGenres.filter((value) => value !== slug)
-      : [...selectedGenres, slug].slice(0, 10);
+    const values = selected.includes(slug)
+      ? selected.filter((value) => value !== slug)
+      : [...selected, slug].slice(0, 10);
     for (const value of values) next.append("genre", value);
     next.delete("page");
+    latestParams.current = next;
+    setParams(next);
+  }
+
+  function clearFilters() {
+    const next = new URLSearchParams();
+    latestParams.current = next;
     setParams(next);
   }
 
   const genreNames = new Map((genres.data?.data ?? []).map(({ slug, name }) => [slug, name]));
   const activeFilters = [
-    ...(q ? [{ label: `Tìm: ${q}`, clear: () => update("q", "") }] : []),
-    ...(status ? [{ label: movieStatuses[status] ?? status, clear: () => update("status", "") }] : []),
-    ...selectedGenres.map((slug) => ({ label: genreNames.get(slug) ?? slug, clear: () => toggleGenre(slug) })),
-    ...(age ? [{ label: `Độ tuổi: ${age}`, clear: () => update("age_rating", "") }] : []),
+    ...(q ? [{ label: `Tìm: ${q}`, key: "q" }] : []),
+    ...(status ? [{ label: movieStatuses[status] ?? status, key: "status" }] : []),
+    ...selectedGenres.map((slug) => ({ label: genreNames.get(slug) ?? slug, key: "genre", value: slug })),
+    ...(age ? [{ label: `Độ tuổi: ${age}`, key: "age_rating" }] : []),
   ];
 
   return <section className="flex flex-col gap-7">
@@ -109,7 +121,7 @@ export function Component() {
       {genres.isError && <p role="alert" className="text-sm text-destructive sm:col-span-2 lg:col-span-4">Chưa tải được thể loại. <Button variant="link" onClick={() => genres.refetch()}>Thử lại</Button></p>}
     </fieldset>
     </div>
-    {activeFilters.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Bộ lọc đang áp dụng"><span className="text-sm text-muted-foreground">Đang lọc:</span>{activeFilters.map((filter) => <Button key={filter.label} variant="outline" size="sm" onClick={filter.clear}>{filter.label}<X aria-hidden="true" /></Button>)}<Button variant="link" onClick={() => setParams({})}>Xóa tất cả bộ lọc</Button></div>}
+    {activeFilters.length > 0 && <div className="flex flex-wrap items-center gap-2" aria-label="Bộ lọc đang áp dụng"><span className="text-sm text-muted-foreground">Đang lọc:</span>{activeFilters.map((filter) => <Button key={filter.label} variant="outline" size="sm" onClick={() => filter.key === "genre" ? toggleGenre(filter.value) : update(filter.key, "")}>{filter.label}<X aria-hidden="true" /></Button>)}<Button variant="link" onClick={clearFilters}>Xóa tất cả bộ lọc</Button></div>}
     {movies.isPending ? <div role="status" aria-label="Đang tải phim" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{Array.from({ length: 8 }, (_, n) => <Skeleton key={n} className="aspect-[2/3]" />)}</div>
       : movies.isError ? <div role="alert" className="rounded-xl border bg-card p-6">Không tải được danh sách phim. <Button variant="link" onClick={() => movies.refetch()}>Thử lại</Button></div>
         : movies.data.data.length ? <>
@@ -124,6 +136,6 @@ export function Component() {
             })}
             <Button variant="outline" disabled={page >= movies.data.pagination.totalPages} onClick={() => update("page", String(page + 1))}>Trang sau</Button>
           </nav>
-        </> : <Empty className="min-h-72 border bg-card"><EmptyHeader><EmptyMedia variant="icon"><Film aria-hidden="true" /></EmptyMedia><EmptyTitle>Chưa tìm thấy phim</EmptyTitle><EmptyDescription>Thử tên phim khác hoặc bỏ bớt bộ lọc để xem thêm kết quả.</EmptyDescription></EmptyHeader><EmptyContent><Button variant="outline" onClick={() => setParams({})}>Xóa bộ lọc</Button></EmptyContent></Empty>}
+        </> : <Empty className="min-h-72 border bg-card"><EmptyHeader><EmptyMedia variant="icon"><Film aria-hidden="true" /></EmptyMedia><EmptyTitle>Chưa tìm thấy phim</EmptyTitle><EmptyDescription>Thử tên phim khác hoặc bỏ bớt bộ lọc để xem thêm kết quả.</EmptyDescription></EmptyHeader><EmptyContent><Button variant="outline" onClick={clearFilters}>Xóa bộ lọc</Button></EmptyContent></Empty>}
   </section>;
 }

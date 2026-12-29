@@ -202,7 +202,11 @@ test("the new session survives a reload and ends on sign-out", async ({ page }) 
   await expect(accountMenu(page, account)).toBeVisible();
 
   await accountMenu(page, account).click();
-  await page.getByRole("button", { name: "Đăng xuất" }).click();
+  const [logoutResponse] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/auth/logout" && response.request().method() === "POST"),
+    page.getByRole("button", { name: "Đăng xuất" }).click(),
+  ]);
+  expect(logoutResponse.status()).toBe(204);
   await expect(page.getByRole("link", { name: "Đăng nhập", exact: true }).first()).toBeVisible();
 
   const user = await findUser(account.email);
