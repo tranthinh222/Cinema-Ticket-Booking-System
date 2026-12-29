@@ -1,6 +1,6 @@
 # Auth API: registration, sign-in, sessions and route protection
 
-Customer registration with email verification, sign-in with refresh token sessions for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
+Customer registration with email verification, password reset by email, sign-in with refresh token sessions for the four roles (`customer`, `staff`, `manager`, `admin`) and the two middlewares every protected endpoint uses. Guests have no account.
 
 Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`, `services/api/src/middlewares/authorize.js`.
 
@@ -11,7 +11,7 @@ Source: `services/api/src/auth/`, `services/api/src/middlewares/authenticate.js`
 | `JWT_ACCESS_SECRET` | yes | none | HS256 signing key, at least 32 bytes. The API refuses to start without it. Generate one with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. |
 | `NOTIFICATION_API_KEY` | yes | none | Shared key sent to the notification service, at least 16 characters. The API refuses to start without it. |
 | `NOTIFICATION_SERVICE_URL` | no | `http://localhost:3002` | Set by Docker Compose |
-| `CLIENT_ORIGIN` | no | `http://localhost:5173` | Public client URL used in the verification link |
+| `CLIENT_ORIGIN` | no | `http://localhost:5173` | Public client URL used in the verification and password reset links |
 | `CORS_ORIGINS` | no | `CLIENT_ORIGIN` | Comma-separated browser origins allowed to call the API with cookies. `*` is refused. |
 | `JWT_ISSUER` | no | `cinema-api` | `iss` claim |
 | `JWT_AUDIENCE` | no | `cinema-client` | `aud` claim |
@@ -37,6 +37,14 @@ Body `{ "token": "<token from the link>" }`. Returns `200`, also when the link o
 ### `POST /api/auth/resend-verification`
 
 Body `{ "email": "..." }`. Always returns `202`, so it does not reveal which emails are registered. A new link replaces the previous one, with at most one email per account per minute.
+
+### `POST /api/auth/forgot-password`
+
+Body `{ "email": "..." }`. Always returns `202` with the same message, and the email is sent in the background, so neither the answer nor its timing reveals which emails are registered. Any role can ask, but disabled accounts get no email. The link is `<CLIENT_ORIGIN>/reset-password?token=...`, valid for 30 minutes and usable once; a new request replaces the previous link, with at most one email per account per minute. Only the SHA-256 hash of the token is stored, in `user_tokens` with type `reset_password`.
+
+### `POST /api/auth/reset-password`
+
+Body `{ "token": "<token from the link>", "password": "<new password>" }`. The password follows the sign-up rules (8 characters to 72 bytes, printable keyboard characters). Returns `200` and, in one transaction: stores the new bcrypt hash, marks the token used, revokes every refresh token of the account (signs out all devices), clears the failed sign-in counter and lock, and marks an unverified email as verified, because opening the link proves the address. An unknown, used or expired token, or a disabled account, returns `400 INVALID_RESET_TOKEN`. Both endpoints share the auth rate limit.
 
 ### `POST /api/auth/login`
 
